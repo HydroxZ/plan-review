@@ -1,18 +1,21 @@
 // Drift: does a change touch code that an approved decision protects? Cheap, no AI.
-// Anchors come from plan.anchors plus the files of every todo already done.
+// Anchors come from plan.anchors plus the files of every todo already done. "Done" is known from state.json
+// (this machine) or from outcome.json, which is committed: other machines and CI only have the second.
 import fs from "node:fs";
 import { listPlans, loadPlan, loadState, repoDir } from "./store.mjs";
 import { diffNames, diffText } from "./git.mjs";
 import { matchesAny } from "./util.mjs";
 import { loadTeam } from "./bootstrap.mjs";
+import { loadOutcome } from "./outcome.mjs";
 
-function anchorsOf(plan, state) {
+function anchorsOf(plan, state, outcome) {
   const approved = new Map((plan.decisions ?? []).filter((d) => d.status === "approved").map((d) => [d.id, d]));
   const out = [];
   for (const a of plan.anchors ?? []) if (approved.has(a.decision)) out.push({ ...a, paths: [].concat(a.path ?? a.paths ?? []) });
   for (const t of plan.todos ?? []) {
-    if (state.todos?.[t.id]?.status !== "done") continue;
-    for (const ref of t.refs ?? []) if (approved.has(ref)) out.push({ decision: ref, repo: t.repo, paths: t.allowedFiles, via: t.id });
+    const past = outcome?.done?.find((d) => d.id === t.id);
+    if (state.todos?.[t.id]?.status !== "done" && !past) continue;
+    for (const ref of t.refs ?? []) if (approved.has(ref)) out.push({ decision: ref, repo: t.repo, paths: [...new Set([...t.allowedFiles, ...(past?.files ?? [])])], via: t.id });
   }
   return out.map((a) => ({ ...a, title: approved.get(a.decision)?.title }));
 }
@@ -22,7 +25,7 @@ export async function driftReport(root, { base = "origin/main", head = "HEAD", r
   const diffCache = new Map();
   for (const id of listPlans(root)) {
     const plan = loadPlan(root, id);
-    const anchors = anchorsOf(plan, loadState(root, id));
+    const anchors = anchorsOf(plan, loadState(root, id), loadOutcome(root, id));
     for (const a of anchors) {
       const dir = repoOverride[a.repo] ?? (plan.repos?.[a.repo] !== undefined ? repoDir(root, plan, a.repo) : null);
       if (!dir || !fs.existsSync(dir)) continue;

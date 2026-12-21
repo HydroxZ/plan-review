@@ -16,3 +16,7 @@ export * from "./template.mjs";
 export * from "./bootstrap.mjs";
 export * from "./history.mjs";
 export * from "./azure.mjs";
+export * from "./approval.mjs";
+export * from "./outcome.mjs";
+export * from "./contract.mjs";
+export * from "./insight.mjs";

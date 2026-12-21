@@ -138,6 +138,7 @@ Altre opzioni:
   - `current`: resta sul branch corrente;
   - un nome fisso, per esempio `"feature/PLAN-{id}"`.
 - `checkpoint`: `commit` (un commit per voce) oppure `stage` (solo `git add`).
+- `acceptance`: `true` lancia i test del piano a fine esecuzione, `false` li lascia al bottone.
 - `port`: porta della pagina HTML live.
 
 Le stesse opzioni si possono passare come `options` del plugin in `opencode.json`. Se ci sono entrambe, vince
@@ -164,8 +165,13 @@ locale all'inizio, oppure versionarlo in un piccolo repo "planning". Da escluder
 .plans/*/plan.html
 .plans/*/feedback.json
 .plans/*/similar.json
+.plans/*/shots/
+.plans/*/closing/
 .plans/history.json
 ```
+
+Da committare invece `outcome.json`: senza, il controllo drift su altri PC e in pipeline non vede le decisioni
+già realizzate.
 
 `history.json` e `similar.json` contengono titoli di PR e commenti di review e si ricostruiscono: meglio non
 committarli.
@@ -186,6 +192,7 @@ committarli.
 | "Azure: saltato" in `/plan-calibrate` | MCP non visibile da questa cartella, domini mancanti, login scaduto | vedi la sezione 3; il messaggio dice quale chiamata è fallita |
 | Mancano i commenti di review o le PR senza ticket | il server non ha il dominio `repositories` | aggiungi `repositories` dopo `-d` |
 | La pagina HTML non si apre | porta 7420 occupata | cambia `port` in `.plans\config.json` |
+| "Piano da approvare" | manca il tuo ok, o il piano è cambiato dopo | «Rivedi e approva» nella pagina (`/plan-open <id>`) |
 | "modifiche non committate" | il repo ha file modificati | commit o stash prima di `/plan-run` |
 | Un controllo fallisce su Windows con `mvnw` | il comando nel profilo è sbagliato | `/plan-calibrate` usa `mvnw.cmd` su Windows; correggi in `overrides` di `.plans\stack.json` |
 

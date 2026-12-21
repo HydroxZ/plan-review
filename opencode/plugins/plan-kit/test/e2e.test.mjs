@@ -40,7 +40,7 @@ function workspace() {
     "tsconfig.json": "{}",
     "src/features/customer/CustomerDetail.tsx": "import { Modal } from '@acme/ui';\nimport { TextField } from '@acme/ui';\nexport const CustomerDetail = () => null; // Scheda cliente\n",
     "src/features/customer/DeleteDialog.tsx": "import { Modal, Alert } from '@acme/ui';\n",
-    "src/locales/it.json": "{}",
+    "src/locales/it.json": "{}", ".gitignore": "test-results/\n",
   });
   return ws;
 }
@@ -62,7 +62,7 @@ const PLAN = {
     { id: "T4", repo: "web-portal", text: "campo FE", refs: ["C-API"], allowedFiles: ["src/features/**"], doneWhen: [{ run: "node -e 0", label: "tipi" }, { run: "node -e \"process.exit(process.argv.length > 1 ? 0 : 1)\" {tsFiles}", label: "lint dei file toccati" }] },
     { id: "T5", repo: "web-portal", text: "dopo T3", dependsOn: ["T3"], allowedFiles: ["src/pages/**"], doneWhen: [{ run: has("src/pages/x.tsx", "x") }] },
   ],
-  tests: [{ id: "E1", repo: "web-portal", text: "e2e", covers: ["AC1"], run: "node -e 0" }, { id: "E2", repo: "web-portal", text: "e2e rosso", covers: ["AC2"], run: "node -e \"console.log('boom');process.exit(1)\"" }],
+  tests: [{ id: "E1", repo: "web-portal", text: "e2e", covers: ["AC1"], run: `node -e "const f=require('fs');f.mkdirSync('test-results',{recursive:true});f.writeFileSync('test-results/a.png','x')"` }, { id: "E2", repo: "web-portal", text: "e2e rosso", covers: ["AC2"], run: "node -e \"console.log('boom');process.exit(1)\"" }],
   evidence: [
     { id: "EV1", claim: "controller esiste", type: "file", repo: "customer-service", path: "src/**/CustomerController.java" },
     { id: "EV2", claim: "dto ha sap", type: "grep", repo: "customer-service", path: "src/**/*.java", pattern: "sapCode" },
@@ -114,6 +114,17 @@ function fakeAgent(sessions) {
   await assert.rejects(K.runPlan({ root, id: "4821", executor }), /Decisioni ancora da approvare: D1, D2/);
   K.patchPlan(root, "4821", [{ op: "set", path: "decisions/D1/status", value: "approved" }, { op: "set", path: "decisions/D2/status", value: "approved" }], { reason: "ok" });
 
+  step("senza l'approvazione dell'utente il piano non parte");
+  await assert.rejects(K.runPlan({ root, id: "4821", executor }), /Piano da approvare/);
+  assert.throws(() => K.patchPlan(root, "4821", [{ op: "set", path: "approval", value: { hash: "x" } }]), /non si modifica/);
+  const approve = () => K.approvePlan(root, "4821", { problems: K.readiness(K.loadPlan(root, "4821"), { approval: false }) });
+  approve();
+  K.patchPlan(root, "4821", [{ op: "set", path: "todos/T1/instructions", value: "con rollback" }], { by: "agent" });
+  assert.ok(K.isApproved(K.loadPlan(root, "4821")), "le istruzioni non richiedono un nuovo ok");
+  K.patchPlan(root, "4821", [{ op: "set", path: "contracts/C-DB/title", value: "colonna SAP" }], { by: "user", byUser: true });
+  const last = K.loadPlan(root, "4821").history.at(-1).changes[0];
+  assert.deepEqual([last.before, last.after], ["colonna", "colonna SAP"], "prima e dopo nella linea delle versioni");
+
   step("repo con modifiche non committate: non parte su quel repo");
   write(path.join(root, "web-portal"), "scratch.txt", "wip\n");
   let r = await K.runPlan({ root, id: "4821", executor, only: ["T4"] });
@@ -147,10 +158,26 @@ function fakeAgent(sessions) {
   const prop = K.loadProposal(root, "4821", pid);
   const eff = K.patchPlan(root, "4821", prop.ops, { by: "worker", reason: prop.title }).effects;
   K.closeProposal(root, "4821", pid, "applied");
+  await assert.rejects(K.runPlan({ root, id: "4821", executor }), /Piano da riapprovare/, "contratto cambiato da un agente");
+  approve();
   assert.ok(eff.stale.includes("T2") && eff.stale.includes("T3") && eff.reset.includes("T4"), JSON.stringify(eff));
   sessions.length = 0;
   r = await K.runPlan({ root, id: "4821", executor, model: "fast/model", escalateModel: "strong/model" });
+  assert.equal(r.status, "needs-attention", "E2 rosso: AC2 non è soddisfatto");
+  const acc = () => Object.fromEntries(K.acceptanceStatus(K.loadPlan(root, "4821"), K.loadState(root, "4821")).map((a) => [a.id, a.status]));
+  assert.deepEqual(acc(), { AC1: "ok", AC2: "fail" });
+  assert.deepEqual(K.loadState(root, "4821").tests.E1.shots, ["E1-1.png"], "immagini del test accanto al piano");
+  K.patchPlan(root, "4821", [{ op: "set", path: "tests/E2/run", value: "node -e 0" }], { reason: "test corretto" });
+  r = await K.runPlan({ root, id: "4821", executor });
   assert.equal(r.status, "done", JSON.stringify(K.loadState(root, "4821").todos));
+  assert.deepEqual(acc(), { AC1: "ok", AC2: "ok" });
+
+  step("testi di chiusura e misure");
+  const close = K.writeClosing(root, "4821");
+  assert.match(close.prs["customer-service"].text, /AB#4821[\s\S]*## Decisioni[\s\S]*PATCH dedicato[\s\S]*✓ AC2/);
+  assert.equal(close.files.length, 3);
+  const mx = K.metricsOf(K.loadPlan(root, "4821"), K.loadState(root, "4821"));
+  assert.ok(mx.rows.find((x) => x.id === "T3").fails >= 2 && mx.total.tokens === null, JSON.stringify(mx));
   assert.ok(!sessions.some((x) => x.first === "T1"), "T1 non riparte");
 
   step("ripresa senza modifiche: non parte nessun agente");
@@ -163,7 +190,7 @@ function fakeAgent(sessions) {
   assert.equal(ch.EV1.status, "ok"); assert.equal(ch.EV2.status, "ok"); assert.equal(ch.EV3.status, "skipped");
   assert.equal((await K.checkEvidence(root, K.loadPlan(root, "4821"))).EV1.at, ch.EV1.at, "in cache");
   assert.equal((await K.runTest(root, K.loadPlan(root, "4821"), "E1")).status, "ok");
-  assert.equal((await K.runTest(root, K.loadPlan(root, "4821"), "E2")).status, "fail");
+
   K.todoAction(root, "4821", "T5", "skip"); assert.equal(st("T5"), "skipped");
   K.todoAction(root, "4821", "T5", "unskip");
 
@@ -173,6 +200,12 @@ function fakeAgent(sessions) {
   git(cs, "commit", "-qam", "pr 912");
   const hits = await K.driftReport(root, { base: "feature/4821" });
   assert.equal(hits[0]?.decision, "D2");
+  step("drift su un altro PC: senza state.json basta outcome.json");
+  const noAnchors = K.loadPlan(root, "4821"); delete noAnchors.anchors;
+  write(root, ".plans/4821/plan.json", JSON.stringify(noAnchors));
+  fs.renameSync(K.stateFile(root, "4821"), K.stateFile(root, "4821") + ".bak");
+  assert.ok((await K.driftReport(root, { base: "feature/4821" })).some((x) => x.decision === "D2"));
+  fs.renameSync(K.stateFile(root, "4821") + ".bak", K.stateFile(root, "4821"));
   git(cs, "switch", "-q", "feature/4821");
   console.log("✓ orchestratore");
 }
@@ -183,7 +216,8 @@ function fakeAgent(sessions) {
   const plan = { ...structuredClone(PLAN), todos: PLAN.todos.slice(0, 2).map((t) => ({ ...t })), decisions: PLAN.decisions.map((d) => ({ ...d, status: "approved" })), finalChecks: {} };
   plan.contracts = plan.contracts.map((c) => ({ ...c, consumers: c.consumers.filter((x) => ["T1", "T2"].includes(x)) }));
   write(root, ".plans/4821/plan.json", JSON.stringify(plan, null, 2));
-  const r = await K.runPlan({ root, id: "4821", executor: fakeAgent([]), checkpointMode: "stage", branch: "current" });
+  K.approvePlan(root, "4821");
+  const r = await K.runPlan({ root, id: "4821", executor: fakeAgent([]), checkpointMode: "stage", branch: "current", acceptance: false });
   assert.equal(r.status, "done");
   const cs = path.join(root, "customer-service");
   assert.equal(git(cs, "rev-parse", "--abbrev-ref", "HEAD"), "main");
@@ -476,11 +510,61 @@ function richWorkspace() {
   console.log("✓ casi simili e storico (MCP Azure DevOps)");
 }
 
+// ======================= 3b. empty todo, contract mirror, legacy rules, risk, template ideas
+{
+  step("voce dichiarata fatta senza modifiche: fallisce");
+  const root = workspace();
+  const mini = { id: "1", version: 1, title: "Customer: sapCode", repos: { "customer-service": "customer-service", "web-portal": "web-portal" }, contracts: [{ id: "C1", kind: "api", body: "sapCode: string, obbligatorio" }],
+    todos: [{ id: "T1", repo: "customer-service", text: "Customer dto", allowedFiles: ["src/main/java/**"], doneWhen: [{ run: "node -e 0" }] }, { id: "T2", repo: "web-portal", text: "verifica", verifyOnly: true, allowedFiles: ["src/**"], doneWhen: [{ run: "node -e 0" }] }] };
+  K.savePlan(root, mini); K.approvePlan(root, "1");
+  const seen = [];
+  const r = await K.runPlan({ root, id: "1", maxAttempts: 2, executor: { async work({ unit }) { for (let i = 0; i < 3 && unit.currentId; i++) seen.push(await unit.report({ status: "done", summary: "ok" })); } } });
+  assert.equal(r.status, "needs-attention"); assert.match(seen.join("\n"), /no file changed/);
+  const s = K.loadState(root, "1").todos;
+  assert.equal(s.T1.failure.kind, "empty"); assert.equal(s.T2.status, "done", "verifyOnly può non cambiare file");
+
+  step("contratto a specchio");
+  write(root, "customer-service/src/main/java/app/CustomerDto.java", 'class CustomerDto { private static final long V = 1L; @NotBlank(message = "Il codice (SAP) serve") private String sapCode; Integer age; List<String> tags; }');
+  write(root, "web-portal/src/features/customer/types.ts", "export interface Customer { sapCode?: string; age: string; tags: string[] }\nexport const customerSchema = z.object({ sapCode: z.string().min(1, 'a, b') });\n");
+  const c = K.runContractCheck(root, "1");
+  assert.equal(c.open, 1, JSON.stringify(c)); assert.equal(c.rows[0].diff, "obbligatorietà diversa"); assert.equal(c.rows[0].fe, "Customer.sapCode");
+  assert.equal(c.others, 2, "age e tags differiscono, ma sono fuori piano: contati a parte");
+  assert.match(K.formatContract(c), /BE string obbligatorio, FE string facoltativo/);
+
+  step("regole di business dal codice: proposte, confermate, nel prompt");
+  write(root, "customer-service/src/main/java/app/CustomerService.java", "class CustomerService {\n  void close(Customer c) {\n    if (c.status == 3) throw new IllegalStateException(\"fatture aperte\");\n  }\n}\n");
+  const hit = K.scanBusinessRules(root, "Customer")[0];
+  assert.equal(hit.line, 3);
+  const pr = K.proposeBusinessRules(root, [{ entity: "Customer", text: "Un cliente con fatture aperte non si chiude", ...hit }, { entity: "Customer", text: "inventata", repo: "customer-service", file: "No.java", line: 9 }]);
+  assert.equal(pr.added.length, 1); assert.equal(pr.refused.length, 1, "senza riga vera viene rifiutata");
+  assert.equal(K.businessRulesFor(root, mini)[0].status, "proposed");
+  K.setBusinessRule(root, pr.added[0].id, "confirmed");
+  assert.match(K.unitPrompt(mini, "customer-service", ["T1"], { business: K.businessRulesFor(root, mini).map((x) => x.text) }), /Business rules confirmed[\s\S]*fatture aperte/);
+  write(root, "customer-service/src/main/java/app/CustomerService.java", "class CustomerService {}\n");
+  assert.equal(K.businessRulesFor(root, mini)[0].moved, true);
+
+  step("rischio e idee di template dallo storico");
+  const cs = path.join(root, "customer-service"); git(cs, "add", "-A"); git(cs, "commit", "-qm", "wip");
+  for (const n of ["clienti", "fatture", "ordini"]) { write(cs, `src/main/java/app/export/${n}Export.java`, "x"); write(cs, "src/main/java/app/CustomerService.java", `// ${n}\n`); git(cs, "add", "-A"); git(cs, "commit", "-qm", `Correzione stampa elenco ${n}`); }
+  await K.buildHistory(root, { azure: false });
+  const risk = K.riskMap(root, mini);
+  assert.ok(risk[0].file.endsWith("CustomerService.java") && risk[0].fixes === 3, JSON.stringify(risk));
+  const ideas = K.templateIdeas(root);
+  assert.equal(ideas[0].count, 3, JSON.stringify(ideas));
+  const tpl = { id: "stampa", title: "Stampa", description: "Nuova stampa", params: [{ id: "nome", label: "Nome", required: true }], plan: { title: "Stampa {{nome}}", todos: [{ id: "T1", repo: "be", text: "{{nomee}}", allowedFiles: ["src/**"] }] } };
+  assert.throws(() => K.saveTemplate(root, tpl), /segnaposto sconosciuto {{nomee}}/);
+  assert.throws(() => K.saveTemplate(root, { ...tpl, id: "campo" }), /è un template di plan-kit/);
+  tpl.plan.todos[0].text = "{{nome}}"; K.saveTemplate(root, tpl);
+  assert.ok(K.instantiate(root, "stampa", { id: "9", params: { nome: "X" } }).plan);
+  console.log("✓ voce vuota, contratto, regole legacy, rischio, idee di template");
+}
+
 // ======================= 4. the opencode plugin with a fake context
 {
   const root = workspace();
   const plan = structuredClone(PLAN);
   plan.contracts.find((c) => c.id === "C-API").body += " v2";
+  delete plan.tests[1].run;
   plan.todos.find((t) => t.id === "T3").doneWhen = [{ run: has("src/main/java/app/CustomerDto.java", "code") }];
   write(root, ".plans/4821/plan.json", JSON.stringify(plan));
   const tools = {}, hooks = {};
@@ -524,6 +608,7 @@ function richWorkspace() {
         })();
         return {};
       },
+      get: async ({ sessionID }) => ({ id: sessionID, cost: 0.01, tokens: { input: 1000, output: 100, reasoning: 0, cache: { read: 50, write: 0 } } }),
       wait: async ({ sessionID }) => { await sessions.get(sessionID).done; },
       interrupt: async () => {},
     },
@@ -567,9 +652,18 @@ function richWorkspace() {
   assert.ok(data.state.runs.some((x) => x.kind === "ask" && x.status === "answer"));
   r = await req("POST", `/api/plans/4821/proposals/${data.proposals[0].id}/apply`); assert.equal(r.body.version, 3);
   r = await req("GET", "/api/plans/4821/packets/T2"); assert.ok(r.body.step.includes("## T2") && r.body.shared.includes("# Plan 4821"));
+  assert.match(await T("plan_run", { plan: "4821" }), /Piano da approvare/, "l'agente non può saltare l'ok");
+  assert.equal((await req("POST", "/api/plans/4821/approve")).code, 200);
   r = await req("POST", "/api/plans/4821/run", {}); assert.equal(r.code, 202);
   for (let i = 0; i < 150; i++) { await new Promise((res) => setTimeout(res, 100)); data = (await req("GET", "/api/plans/4821/data")).body; if (["done", "needs-attention"].includes(data.state.execution.status)) break; }
   assert.equal(data.state.execution.status, "done", JSON.stringify(data.state.todos));
+  assert.equal(data.acceptance.find((a) => a.id === "AC2").status, "manual");
+  await req("POST", "/api/plans/4821/manual/AC2", { ok: true });
+  assert.equal(K.loadOutcome(root, "4821").acceptance.find((a) => a.id === "AC2").status, "ok");
+  assert.equal(await new Promise((res) => http.get({ host: "127.0.0.1", port: u.port, path: `/api/plans/4821/shots/E1-1.png?t=${token}` }, (x) => res(x.headers["content-type"]))), "image/png");
+  assert.equal((await req("GET", "/api/plans/4821/shots/..%2Fplan.json")).code, 404);
+  assert.match(await T("plan_metrics", { plan: "4821" }), /totale: .*3450 token/, "3 sessioni, contate una volta");
+  assert.match(await T("plan_close", { plan: "4821" }), /pr-customer-service\.md/);
   const workers = [...sessions.values()].filter((s) => s.agent === "plan-worker");
   assert.equal(workers.length, 3, "una sessione per repo + la seconda ondata per T5");
   assert.equal(workers[0].permissions[0].effect, "deny");

@@ -2,6 +2,9 @@
 import fs from "node:fs";
 import { loadTeam } from "./bootstrap.mjs";
 import { loadSimilar } from "./history.mjs";
+import { isApproved } from "./approval.mjs";
+import { acceptanceStatus, metricsOf, closingTexts } from "./outcome.mjs";
+import { screensOf, riskMap, businessRulesFor } from "./insight.mjs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadPlan, loadState, listVersions, loadProposal, planDir, loadRun } from "./store.mjs";
@@ -27,6 +30,14 @@ export function planData(root, id) {
     validation: validatePlan(plan),
     readiness: readiness(plan),
     executionLog: exec?.log?.slice(-30) ?? [],
+    approved: isApproved(plan),
+    canApprove: !readiness(plan, { approval: false }).length,
+    acceptance: acceptanceStatus(plan, state),
+    metrics: metricsOf(plan, state),
+    screens: screensOf(plan),
+    risk: riskMap(root, plan),
+    businessRules: businessRulesFor(root, plan),
+    closing: (plan.todos ?? []).some((t) => state.todos?.[t.id]?.status === "done") ? closingTexts(root, id) : null,
     similar: loadSimilar(root, id),
     team: (() => { const t = loadTeam(root); return t ? { lines: (t.common?.length ?? 0) + (t.be?.length ?? 0) + (t.fe?.length ?? 0), decisions: t.decisions?.length ?? 0, updatedAt: t.updatedAt } : null; })(),
     generatedAt: new Date().toISOString(),

@@ -218,6 +218,7 @@ export function instantiate(root, templateId, { id, params: given = {}, title } 
     evidence: body.evidence ?? [],
     anchors: body.anchors ?? [],
     finalChecks,
+    ...(body.screens?.length ? { screens: body.screens } : {}),
     history: [{ version: 1, at: now(), by: `template ${tpl.id}`, reason: "piano generato dal template", ops: [] }],
   };
   // What the team's past changes of this kind usually touched and this plan does not: a check, with the numbers.

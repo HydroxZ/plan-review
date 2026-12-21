@@ -141,7 +141,40 @@ per correggerli: `repos.<nome>.overrides.azure = { "url": "...", "project": "...
   le vostre scelte passate (*"obbligatorio solo da ora 5/6"*): è un suggerimento, non una risposta automatica.
 - **Per `team.json`.** I commenti di review che tornano spesso sono regole non scritte: il bootstrap li propone.
 
+## Approvazione
+
+Un piano parte solo dopo il tuo **«Rivedi e approva»** nella pagina: una cosa per volta (obiettivo, decisioni,
+cosa cambia, prove) e all'ultimo passo l'ok. Senza pagina live: `plan.mjs approve <id>`.
+Le tue modifiche dalla pagina mantengono l'ok. Se invece un agente cambia decisioni, contratti, criteri o
+perimetro di una voce, il piano va riapprovato. Istruzioni e comandi di verifica non lo richiedono.
+
+I piani creati con la versione precedente vanno approvati una volta.
+
+## Cosa mostra la pagina
+
+- **Schermata prima e dopo**: schizzo dal template, o la schermata descritta in `screens` nel piano.
+- **Mappa delle modifiche**: database, API, schermata, e ciò che di solito cambia ma qui nessuno tocca.
+- **Contratto a specchio**: DTO Java contro tipi TypeScript e schemi zod, senza AI. Parte a fine esecuzione.
+  Legge le forme comuni: quello che non riconosce non lo segnala. Non blocca, avvisa.
+- **Griglia delle prove**: ogni criterio con i suoi test e le immagini di Playwright o Cypress.
+- **Regole di business nel codice**: proposte da `/plan-legacy`, arrivano agli agenti solo se le confermi.
+- **Mappa del rischio**: file del piano con più modifiche, correzioni e commenti di review nello storico.
+- **Corsie**: tempo, tentativi falliti e token per voce, se la vostra versione di opencode li fornisce.
+- **Chiusura**: testi per PR e work item. **Linea delle versioni**: prima e dopo di ogni modifica.
+
+## Fine esecuzione
+
+Finite tutte le voci, partono da soli i test del piano (`tests` con un comando), uno alla volta. Un criterio con
+un test rosso lascia il piano «Da guardare». Un criterio senza test resta «Da provare»: lo segni a mano.
+Se gli e2e vogliono l'applicazione accesa, il comando deve avviarla (con Playwright: `webServer`); per non farli
+partire: `"acceptance": false` in `.plans/config.json`. `test-results/` va nel `.gitignore` del repo.
+
+L'esito finisce in `.plans/<id>/outcome.json`: **va committato**, perché il controllo drift su altri PC e in
+pipeline si basa su quello.
+
 ## Quando una voce fallisce
+
+Una voce dichiarata fatta senza nessun file modificato fallisce. Se deve solo verificare qualcosa: `"verifyOnly": true`.
 
 | Motivo | Cosa succede prima di fermarsi |
 |---|---|
@@ -216,6 +249,10 @@ In `.plans/config.json` (oppure come `options` del plugin nella configurazione d
 .plans/stack.json             profilo dello stack (scansione + correzioni + commit di esempio + extra)
 .plans/team.json              convenzioni del team, glossario, decisioni già prese
 .plans/history.json           indice dei casi passati (cache, da non committare)
+.plans/<id>/outcome.json      esito e file toccati (da committare: serve al drift)
+.plans/<id>/closing/          testi per PR e work item
+.plans/<id>/shots/            immagini dei test
+.plans/business-rules.json    regole di business trovate nel codice
 .plans/<id>/similar.json      casi simili di un piano (pagina e agenti)
 .plans/templates/*.json       template del team (facoltativi)
 .plans/<id>/plan.json         piano corrente

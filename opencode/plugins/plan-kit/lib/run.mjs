@@ -12,11 +12,16 @@ import { matchesAny, now, clip, byId } from "./util.mjs";
 import { loadStack, exampleText } from "./stack.mjs";
 import { loadTeam, teamForUnit } from "./bootstrap.mjs";
 import { lessonsFor } from "./history.mjs";
+import { approvalProblem } from "./approval.mjs";
+import { verifyAcceptance, writeOutcome } from "./outcome.mjs";
+import { runContractCheck } from "./contract.mjs";
+import { businessRulesFor } from "./insight.mjs";
 
 const RUNNABLE = new Set(["pending", "stale", "running"]);
 const SATISFIED = new Set(["done", "skipped"]);
 
-export function readiness(plan) {
+// approval: false leaves out the user's explicit yes (used when giving it).
+export function readiness(plan, { approval = true } = {}) {
   const problems = [];
   const v = validatePlan(plan);
   if (!v.ok) problems.push(`Il piano non è valido:\n${formatErrors(v)}`);
@@ -25,6 +30,7 @@ export function readiness(plan) {
   // Placeholders a template could not fill ("⟨…⟩") must be completed before anyone writes code.
   const gaps = [...(plan.contracts ?? []), ...(plan.todos ?? [])].filter((x) => JSON.stringify(x).includes("⟨")).map((x) => x.id);
   if (gaps.length) problems.push(`Da completare prima di eseguire: ${gaps.join(", ")}`);
+  if (approval && !problems.length) { const a = approvalProblem(plan); if (a) problems.push(a); }
   return problems;
 }
 
@@ -61,7 +67,7 @@ export function planWaves(plan, ids) {
  * The agent (or a test double) calls unit.report({ todo, status, summary, contractChange }) after each todo.
  */
 export async function runPlan({ root, id, executor, parallel = 3, only, maxAttempts = 3, signal, onLog = () => {},
-  branch = "auto", branchPattern = "feature/{id}", checkpointMode = "commit", rollAfter = 6, model, escalateModel }) {
+  branch = "auto", branchPattern = "feature/{id}", checkpointMode = "commit", rollAfter = 6, model, escalateModel, acceptance = true }) {
   const plan = loadPlan(root, id);
   const problems = readiness(plan);
   if (problems.length) throw new Error(problems.join("\n"));
@@ -132,7 +138,8 @@ export async function runPlan({ root, id, executor, parallel = 3, only, maxAttem
     // Team conventions: common lines, this repo's role, glossary terms the work mentions.
     const team = teamForUnit(loadTeam(root), role, plan, todoIds);
     const lessons = lessonsFor(root, id, repo);
-    const unit = new Unit({ root, id, plan, repo, dir, todoIds, maxAttempts, mode: checkpointMode, log: ulog, example, versions, team, lessons,
+    const business = businessRulesFor(root, plan).filter((r) => r.status === "confirmed").map((r) => r.text);
+    const unit = new Unit({ root, id, plan, repo, dir, todoIds, maxAttempts, mode: checkpointMode, log: ulog, example, versions, team, lessons, business,
       model: byId(plan.todos, todoIds[0]).model ?? model, escalateModel, rollAfter });
     let completed = 0;
     try {
@@ -163,6 +170,17 @@ export async function runPlan({ root, id, executor, parallel = 3, only, maxAttem
     if (!res.ok) { log(`${repo} ✗ controllo finale: ${res.failure.command}`); updateState(root, id, (s) => { s.execution.final[repo] = { ...res.failure, at: now() }; }); }
   }
 
+  // Everything written: do the plan's own tests prove the criteria, and do BE and FE agree?
+  const before = loadState(root, id);
+  const complete = plan.todos.every((t) => SATISFIED.has(todoState(before, t.id).status)) && !Object.keys(before.execution.final ?? {}).length;
+  let red = [];
+  if (complete && !signal?.aborted) {
+    const testsGreen = (plan.tests ?? []).filter((t) => t.run).every((t) => before.tests?.[t.id]?.status === "ok");
+    if (acceptance && (touched.size || !testsGreen)) red = (await verifyAcceptance(root, id, { signal, onLog: log })).filter((a) => a.status === "fail").map((a) => a.id);
+    if (red.length) log(`criteri non soddisfatti: ${red.join(", ")}`);
+    try { const c = runContractCheck(root, id); if (c.open) log(`contratto BE/FE · ${c.open} differenze sui campi del piano`); } catch (err) { log(`contratto BE/FE non controllato: ${clip(err.message, 120)}`); }
+  }
+
   // Reconciliation: what changed in each repo against what the plan allowed.
   const s = loadState(root, id);
   const reconcile = {};
@@ -174,19 +192,20 @@ export async function runPlan({ root, id, executor, parallel = 3, only, maxAttem
   }
   const statuses = plan.todos.map((t) => todoState(s, t.id).status);
   const finalFailed = Object.keys(s.execution.final ?? {}).length > 0;
-  const status = signal?.aborted ? "stopped" : statuses.every((x) => SATISFIED.has(x)) && !finalFailed && !s.execution.error ? "done" : "needs-attention";
+  const status = signal?.aborted ? "stopped" : statuses.every((x) => SATISFIED.has(x)) && !finalFailed && !red.length && !s.execution.error ? "done" : "needs-attention";
   updateState(root, id, (st) => { st.execution = { ...st.execution, status, finishedAt: now(), reconcile }; });
   const counts = statuses.reduce((a, x) => ((a[x] = (a[x] ?? 0) + 1), a), {});
   const summary = `${status} · ${Object.entries(counts).map(([k, v]) => `${v} ${k}`).join(", ")}`;
   log(summary);
   finishRun(root, id, execRun.id, { status: status === "done" ? "ok" : status, summary });
+  writeOutcome(root, id);
   return { status, counts, reconcile };
 }
 
 // One repo, its todos in order, one agent session.
 class Unit {
-  constructor({ root, id, plan, repo, dir, todoIds, maxAttempts, mode, log, example, versions, team, lessons, model, escalateModel, rollAfter = 6 }) {
-    Object.assign(this, { root, id, plan, repo, dir, todoIds, maxAttempts, mode, log, example, versions, team, lessons, escalateModel, rollAfter });
+  constructor({ root, id, plan, repo, dir, todoIds, maxAttempts, mode, log, example, versions, team, lessons, business, model, escalateModel, rollAfter = 6 }) {
+    Object.assign(this, { root, id, plan, repo, dir, todoIds, maxAttempts, mode, log, example, versions, team, lessons, business, escalateModel, rollAfter });
     this.baseModel = model;
     this.model = model;
     this.pendingModel = null;
@@ -220,7 +239,7 @@ class Unit {
     if (!first) { this.prompt = null; return; }
     this.begin(first);
     const rest = this.todoIds.filter((t) => t !== first && !SATISFIED.has(this.state(t).status));
-    const prompt = unitPrompt(this.plan, this.repo, [first, ...rest].slice(0, this.limit), { cwd: this.dir, example: this.example, versions: this.versions, team: this.team, lessons: this.lessons });
+    const prompt = unitPrompt(this.plan, this.repo, [first, ...rest].slice(0, this.limit), { cwd: this.dir, example: this.example, versions: this.versions, team: this.team, lessons: this.lessons, business: this.business });
     this.prompt = prompt + this.previousFailure(first);
   }
   begin(tid) {
@@ -251,6 +270,16 @@ class Unit {
     return `${prefix}\nNext:\n${stepText(p)}${this.previousFailure(nid)}`;
   }
 
+  // Session totals read at each report; the growth since the last one belongs to the current todo.
+  meter(sessionID, total) {
+    const cur = this.currentId;
+    if (!cur || !total) return;
+    const last = this.meters?.[sessionID] ?? {};
+    (this.meters ??= {})[sessionID] = total;
+    const u = this.state(cur).usage ?? {};
+    setTodo(this.root, this.id, cur, { usage: Object.fromEntries(["input", "output", "cache", "cost"].map((k) => [k, (u[k] ?? 0) + Math.max(0, (total[k] ?? 0) - (last[k] ?? 0))])) });
+  }
+
   // Called by plan_report. Returns the text the agent reads.
   async report({ todo, status, summary, contractChange }) {
     const cur = this.currentId;
@@ -274,17 +303,17 @@ class Unit {
       return this.advance(`${cur} is blocked and waits for the user.`);
     }
 
-    const gate = await runGate({ plan: this.plan, todo: t, dir: this.dir, mode: this.mode, onLog: this.log });
+    const gate = await runGate({ plan: this.plan, todo: t, dir: this.dir, mode: this.mode, onLog: this.log, allowEmpty: !!this.state(cur).doneBefore });
     if (gate.ok) {
       const sha = await checkpoint(this.dir, `[plan ${this.id}] ${cur}: ${clip(t.text, 60)}`, { mode: this.mode });
-      setTodo(this.root, this.id, cur, { status: "done", proof: (gate.ran ?? []).map((x) => `✓ ${x}`), files: gate.files, commit: sha ?? undefined, finishedAt: now(), failure: undefined, lastFailure: undefined, blocked: undefined, hint: undefined });
+      setTodo(this.root, this.id, cur, { status: "done", doneBefore: true, proof: (gate.ran ?? []).map((x) => `✓ ${x}`), ...(gate.files.length ? { files: gate.files } : {}), ...(sha ? { commit: sha } : {}), finishedAt: now(), failure: undefined, lastFailure: undefined, blocked: undefined, hint: undefined });
       this.completed++;
       this.log(`${cur} fatta · ${gate.files.length} file${sha ? ` · commit ${sha}` : ""}`);
       return this.advance(`✓ ${cur} passed${gate.ran?.length ? ` (${gate.ran.join(", ")})` : ""}.`);
     }
 
     const attempts = this.state(cur).attempts + 1;
-    setTodo(this.root, this.id, cur, { attempts });
+    setTodo(this.root, this.id, cur, { attempts, fails: (this.state(cur).fails ?? 0) + 1 });
     if (attempts < this.maxAttempts) {
       this.log(`${cur} · controllo fallito (${gate.failure.kind}), tentativo ${attempts + 1}/${this.maxAttempts}`);
       return retryPrompt(gate.failure, this.state(cur).hint);

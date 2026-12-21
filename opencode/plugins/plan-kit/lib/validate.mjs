@@ -57,6 +57,10 @@ export function validatePlan(plan) {
     for (const r of t.covers ?? []) if (!exists(r)) err(`tests/${t.id}/covers`, `riferimento sconosciuto ${r}`);
     if (t.repo && !repos.has(t.repo)) err(`tests/${t.id}/repo`, `repo "${t.repo}" sconosciuto`);
   }
+  for (const s of plan.screens ?? []) {
+    if (!s.id || !s.title || !Array.isArray(s.items)) { err("screens", "ogni schermata vuole { id, title, items }"); continue; }
+    for (const i of s.items) if (!i.label || !["field", "button", "alert", "modal", "text"].includes(i.kind) || !["same", "new", "changed", "removed"].includes(i.state ?? "same")) err(`screens/${s.id}`, "items: { kind: field|button|alert|modal|text, label, state: same|new|changed|removed }");
+  }
   for (const r of plan.rules ?? []) {
     if (!["semgrep", "eslint"].includes(r.engine)) err(`rules/${r.id}/engine`, "semgrep|eslint");
     if (!r.config) err(`rules/${r.id}/config`, "manca la configurazione della regola");

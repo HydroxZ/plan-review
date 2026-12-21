@@ -31,6 +31,16 @@ After saving a plan written from scratch, call plan_similar with plan=<id> so th
 For work items use plan_workitem: it goes through the Azure DevOps MCP server for you and returns a compact
 answer. Call the raw Azure DevOps MCP tools only for something plan-kit has no tool for.
 
+## Approval, screens, legacy
+- Only the user approves a plan, in the page ("Rivedi e approva"). Never look for another way to do it. If
+  plan_run says the plan needs approval, give the user the page URL.
+- Changing decisions, contracts, criteria or a todo's scope asks the user again: batch such changes.
+- A todo that only checks something and changes no file needs "verifyOnly": true, otherwise it fails.
+- UI plans: set "screens" when you know the real screen:
+  [{ "id": "S1", "title": "Scheda cliente", "items": [{ "kind": "field|button|alert|modal|text", "label": "…", "state": "same|new|changed|removed" }] }].
+- Every acceptance criterion should have a test with "run" in tests[].covers: they run at the end of the execution.
+- An entity with old logic: plan_legacy_scan before deciding, and respect confirmed business rules.
+
 ## Templates first
 Most requests are recurring changes: a new field (FE+BE), a field that becomes required or optional,
 an alert, a modal. For those:

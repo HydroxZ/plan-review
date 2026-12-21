@@ -68,6 +68,17 @@ label.f{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--mu
 .msg-q{align-self:flex-end;max-width:85%;background:#F4F4F1;border-radius:12px;padding:9px 13px}
 .msg-a{white-space:pre-wrap}
 .toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 16px;border-radius:10px;font-size:13px;z-index:20;max-width:90vw}
+.viz{background:#F4F4F1;border-radius:8px;padding:14px;display:flex;flex-direction:column;gap:8px}
+.cell{background:#fff;border:1px solid #D4D4CC;border-radius:8px;padding:8px 10px;overflow-wrap:anywhere}
+.cell.new{background:var(--blue-bg);border:2px solid var(--blue);color:var(--blue-ink)}.cell.gone{text-decoration:line-through;color:var(--mute)}.cell.diff{background:#F6C26B;border-color:#D99A2B}
+.sq{display:block;min-width:44px;height:30px;line-height:30px;border-radius:6px;text-align:center;font-weight:600;background:#fff;border:1px dashed var(--faint);color:var(--mute);padding:0 6px}
+.sq.ok{background:var(--green-ink);border:0;color:#fff}.sq.bad{background:#F6C26B;border:0;color:var(--ink)}
+.lane{position:relative;height:36px;background:#F4F4F1;border-radius:6px}
+.lane span{position:absolute;top:3px;height:30px;line-height:30px;border-radius:5px;padding:0 6px;font:600 12px/30px 'JetBrains Mono',monospace;overflow:hidden;white-space:nowrap;background:var(--green-ink);color:#fff;box-sizing:border-box;min-width:34px}
+.lane span.run{background:var(--blue)}.lane span.bad{background:#F6C26B;color:var(--ink)}
+.steps{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:6px}.steps i{height:6px;border-radius:3px;background:#D4D4CC}.steps i.on{background:var(--blue)}
+.guide{max-width:820px;width:100%;margin:0 auto}.guide button{min-height:44px}
+.shot{width:100%;border:1px solid var(--line);border-radius:8px}
 .hl{outline:2px solid var(--blue);outline-offset:3px;border-radius:8px}
 @media (max-width:700px){main{padding:16px}header.top{position:static}.bar{top:0}}
 @media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
@@ -216,18 +227,20 @@ function topbar() {
   const ex = S().execution || {};
   const running = ex.status === "running";
   const ready = !D.readiness.length && !pending.length;
+  const toApprove = !D.approved && (P().todos || []).length;
   return h("header", { class: "top" },
     h("div", { class: "meta" },
       h("strong", { style: "font-size:14px" }, "plan-kit"),
       h("span", { class: "mono" }, `.plans/${ID} · v${P().version}`),
-      chip(P().status === "approved" || !D.readiness.length ? "Pronto" : "Da approvare", D.readiness.length ? "dark" : "ok"),
+      chip(D.approved ? "Approvato" : "Da approvare", D.approved ? "ok" : "warn"),
       ex.status && ex.status !== "idle" ? chip("Esecuzione: " + (RUN[ex.status] || [ex.status])[0], (RUN[ex.status] || ["", ""])[1]) : null,
       h("span", { class: "mono", style: "color:" + (LIVE ? "#8FD8B0" : "#B8B8B0") + ";font-size:12px" }, LIVE ? "● runner collegato" : "○ offline: i bottoni copiano i comandi")),
     h("div", { class: "actions" },
       h("button", { class: "ghost", onclick: () => act(() => api("/check", { force: true }).then(() => toast("Controlli avviati")), `${CLI} check ${ID} --force`) }, "Controlla le prove"),
+      toApprove && !ui.guide ? h("button", { class: "primary", onclick: () => { ui.guide = 1; render(); window.scrollTo(0, 0); } }, "Rivedi e approva") : null,
       running
         ? h("button", { class: "danger", onclick: () => act(() => api("/stop"), "") }, "Ferma")
-        : h("button", { class: "go", disabled: !ready, title: ready ? "" : "Applica le modifiche e approva le decisioni", onclick: () => act(() => api("/run", {}).then(() => toast("Esecuzione avviata")), `opencode: /plan-run ${ID}`) },
+        : h("button", { class: "go", disabled: !ready, title: ready ? "" : pending.length ? "Applica prima le modifiche" : D.readiness.join("\n"), onclick: () => act(() => api("/run", {}).then(() => toast("Esecuzione avviata")), `opencode: /plan-run ${ID}`) },
           ex.status && ex.status !== "idle" ? "▶ Riprendi esecuzione" : "▶ Esegui piano")));
 }
 
@@ -532,6 +545,7 @@ function execution() {
       h("div", { class: "group label" }, g.name),
       g.items.map((t) => todoRow(t)),
     ])),
+    lanes(),
     D.executionLog?.length ? h("details", null, h("summary", { class: "small muted" }, "Log dell'orchestratore"), h("pre", { class: "out" }, D.executionLog.map((l) => (l.at || "").slice(11, 19) + "  " + l.line).join("\n"))) : null);
 }
 
@@ -567,7 +581,7 @@ function todoRow(t0) {
 }
 const open = (key) => () => { ui.edit[key] = true; render(); };
 
-const KIND = { allowlist: "File fuori dal perimetro", command: "Comando di verifica fallito", rules: "Regole di dominio violate", conflict: "Conflitto di merge", error: "Errore" };
+const KIND = { empty: "Nessun file modificato",  allowlist: "File fuori dal perimetro", command: "Comando di verifica fallito", rules: "Regole di dominio violate", conflict: "Conflitto di merge", error: "Errore" };
 function failurePanel(t0, ts) {
   const f = ts.failure;
   const hint = h("input", { type: "text", placeholder: "Nota per l'agente (facoltativa), es. «usa SapCodeService esistente»" });
@@ -640,9 +654,147 @@ function proposals() {
   return h("section", { id: "proposte" }, h("h2", null, "Proposte di modifica"), D.proposals.map((p) => proposalCard(p)));
 }
 
+// ---------- views worked out from the plan
+const secs = (ms) => ms == null ? "—" : ms < 60000 ? Math.round(ms / 1000) + " s" : Math.round(ms / 60000) + " min";
+const num = (n) => n == null ? "—" : n >= 1000 ? (n / 1000).toFixed(n >= 1e5 ? 0 : 1).replace(".", ",") + "k" : String(n);
+
+function screens() {
+  const list = D.screens || [];
+  if (!list.length) return null;
+  const item = (i, after) => h("div", { class: "cell" + (after && (i.state === "new" || i.state === "changed") ? " new" : !after && i.state === "removed" ? " gone" : ""),
+    style: i.kind === "button" ? "align-self:flex-start;font-weight:600" : i.kind === "modal" ? "padding:16px;text-align:center;font-weight:600" : "" },
+    i.kind === "alert" ? "⚠ " : null, i.label, i.required && after ? " *" : null, after && i.note ? h("div", { class: "small", style: "font-weight:400" }, i.note) : null);
+  return h("section", { id: "schermate" }, h("h2", null, "Schermata prima e dopo"), h("div", { class: "grid2" }, list.map((s) => h("div", { class: "card" },
+    h("strong", null, s.title),
+    h("div", { class: "viz" }, h("div", { style: "display:grid;grid-template-columns:1fr 1fr;gap:12px" },
+      h("div", { style: "display:flex;flex-direction:column;gap:8px" }, h("span", { class: "label" }, "Oggi"), s.items.filter((i) => i.state !== "new").map((i) => item(i, false))),
+      h("div", { style: "display:flex;flex-direction:column;gap:8px" }, h("span", { class: "label" }, "Dopo"), s.items.filter((i) => i.state !== "removed").map((i) => item(i, true))))),
+    s.sketch ? h("span", { class: "small muted" }, "Schizzo ricavato dal template: la posizione esatta la decide la voce del frontend.") : null))));
+}
+
+function changeMap() {
+  const cs = P().contracts || [];
+  if (!cs.length) return null;
+  const order = { db: 0, event: 1, api: 1, other: 2 }, name = { 0: "Database", 1: "API", 2: "Schermata" };
+  const cols = [0, 1, 2].map((n) => cs.filter((c) => (order[c.kind] ?? 2) === n));
+  const others = (P().assumptions || []).filter((a) => a.source === "history" && !a.checked);
+  const cell = (c) => h("a", { class: "cell new", style: "text-decoration:none;display:block", href: "#item-" + c.id, onclick: (e) => { e.preventDefault(); focusItem(c.id); } }, h("strong", null, c.title || c.id), h("div", { class: "small" }, [c.producer, ...(c.consumers || [])].filter(Boolean).join(" → ")));
+  const parts = [];
+  cols.forEach((list, n) => { if (!list.length) return; if (parts.length) parts.push(h("span", { "aria-hidden": "true", style: "align-self:center;font-size:20px" }, "→")); parts.push(h("div", { style: "flex:1 1 190px;display:flex;flex-direction:column;gap:8px" }, h("span", { class: "label" }, name[n]), list.map(cell))); });
+  return h("section", null, h("h2", null, "Mappa delle modifiche"), h("div", { class: "card" }, h("div", { style: "display:flex;flex-wrap:wrap;gap:12px" }, parts),
+    others.length ? h("div", { style: "display:flex;flex-direction:column;gap:8px" }, h("span", { class: "label" }, "Di solito cambia anche, qui nessuno lo tocca"), others.map((a) => h("div", { class: "cell small" }, a.text))) : null));
+}
+
+function mirror() {
+  const c = S().contractCheck;
+  if (!c && !LIVE) return null;
+  const side = (x) => x ? `${x.type} · ${x.required ? "obbligatorio" : "facoltativo"}` : "manca";
+  return h("section", null, h("div", { class: "actions", style: "justify-content:space-between" }, h("h2", null, "Contratto a specchio"),
+    h("button", { class: "sm", onclick: () => act(() => api("/contract").then((r) => { toast(r.pairs ? `${r.open} differenze sui campi del piano` : "Nessuna coppia DTO/tipo riconosciuta"); refresh(); }), `${CLI} contract ${ID}`) }, "▶ Confronta ora")),
+    !c ? h("p", { class: "muted", style: "margin:0" }, "Confronta i DTO Java con tipi TypeScript e schemi zod. Parte da solo a fine esecuzione.")
+      : !c.pairs ? h("p", { class: "muted", style: "margin:0" }, "Nessuna coppia DTO/tipo riconosciuta: qui il controllo non dice nulla, verifica a mano.")
+        : h("div", { class: "scroll" }, h("table", { class: "t", style: "min-width:620px" }, h("thead", null, h("tr", null, ["Campo", "Backend", "Frontend", "Esito"].map((x) => h("th", { scope: "col" }, x)))),
+          h("tbody", null, c.rows.map((r) => h("tr", null, h("td", null, h("strong", null, r.name), r.planned ? null : h("span", { class: "small faint" }, " fuori piano"), h("div", { class: "small faint mono" }, `${r.be} ↔ ${r.fe}`)),
+            h("td", { style: r.diff && r.planned ? "background:#F6C26B" : "" }, side(r.left)), h("td", { style: r.diff && r.planned ? "background:#F6C26B" : "" }, side(r.right)), h("td", { class: r.diff ? "warn" : "ok" }, r.diff || "uguali")))))));
+}
+
+function proofGrid() {
+  const list = D.acceptance || [];
+  if (!list.length) return null;
+  const test = (id) => byId(P().tests, id), st = (id) => (S().tests[id] || {}).status;
+  return h("section", { id: "griglia" }, h("div", { class: "actions", style: "justify-content:space-between" }, h("h2", null, "Griglia delle prove"), h("span", { class: "small muted" }, "Tratteggiato: manca la prova · i test partono da soli a fine esecuzione")),
+    h("div", { class: "card", style: "padding:0;gap:0" }, list.map((a) => h("div", { class: "todo" },
+      h("div", { style: "flex:1 1 320px" }, h("strong", null, a.id + " "), a.text),
+      h("div", { class: "actions" }, a.tests.map((t) => h("a", { href: "#item-" + t, title: test(t).text, style: "text-decoration:none", onclick: (e) => { e.preventDefault(); focusItem(t); } }, h("span", { class: "sq " + ({ ok: "ok", fail: "bad" }[st(t)] || "") }, t + ({ ok: " ✓", fail: " ✕" }[st(t)] || "")))),
+        a.shots.length ? h("button", { class: "sm", onclick: () => { ui.drawer = { type: "shots", list: a.shots, title: a.id }; render(); } }, a.shots.length === 1 ? "1 immagine" : `${a.shots.length} immagini`) : null,
+        a.status === "fail" ? null : h("button", { class: "sm", "aria-pressed": String(!!a.byHand), onclick: () => act(() => api("/manual/" + a.id, { ok: !a.byHand }).then(refresh), `${CLI} manual ${ID} ${a.id}${a.byHand ? " --undo" : ""}`) }, a.byHand ? "✓ Provato a mano" : "Provato a mano")),
+      chip({ ok: "Provato", fail: "Non soddisfatto", manual: "Da provare" }[a.status], { ok: "ok", fail: "bad", manual: "warn" }[a.status])))));
+}
+
+function lanes() {
+  const rows = (P().todos || []).map((t) => ({ t, s: todoSt(t.id) })).filter((x) => x.s.startedAt);
+  if (!rows.length) return null;
+  const end = (x) => x.s.status === "running" ? Date.now() : Date.parse(x.s.finishedAt || x.s.updatedAt || x.s.startedAt);
+  // Idle time between runs would flatten everything: only the last execution is drawn to scale.
+  const from = Date.parse((S().execution || {}).startedAt || 0);
+  const now = rows.filter((x) => Date.parse(x.s.startedAt) >= from - 1000), show = now.length ? now : rows;
+  const a = Math.min(...show.map((x) => Date.parse(x.s.startedAt))), b = Math.max(...show.map(end), a + 1);
+  const m = D.metrics.total;
+  return h("div", { class: "card" }, h("div", { class: "actions", style: "justify-content:space-between" }, h("strong", null, "Corsie"),
+    h("span", { class: "small muted" }, `tempo ${secs(m.ms)} · tentativi falliti ${m.fails} · token ${m.tokens == null ? "non forniti da opencode" : num(m.tokens)}${m.cost ? ` · costo $${m.cost.toFixed(2)}` : ""}`)),
+    [...new Set(show.map((x) => x.t.repo))].map((repo) => h("div", null, h("div", { class: "small", style: "font-weight:600;margin-bottom:4px" }, repo), h("div", { class: "lane" }, show.filter((x) => x.t.repo === repo).map((x) => {
+      const l = (Date.parse(x.s.startedAt) - a) / (b - a) * 100, w = Math.max(2, (end(x) - Date.parse(x.s.startedAt)) / (b - a) * 100);
+      const r = D.metrics.rows.find((q) => q.id === x.t.id);
+      return h("span", { class: x.s.status === "running" ? "run" : ["done", "stale"].includes(x.s.status) ? "" : "bad", style: `left:min(${l.toFixed(1)}%, calc(100% - 34px));width:${Math.min(w, 100 - l).toFixed(1)}%`, title: `${x.t.id} ${x.t.text} · ${secs(r.ms)} · ${r.fails} tentativi falliti · ${num(r.tokens)} token` }, x.t.id + (r.fails ? " ↻" + r.fails : ""));
+    })))), h("span", { class: "small muted" }, "↻ = tentativi che non hanno passato il controllo · passa sopra una voce per tempo e token"));
+}
+
+function riskView() {
+  const r = D.risk || [];
+  if (!r.length) return null;
+  const top = r[0].score;
+  return h("section", null, h("div", { class: "actions", style: "justify-content:space-between" }, h("h2", null, "Mappa del rischio"), h("span", { class: "small muted" }, "File nel perimetro del piano: più scuro, più modifiche, correzioni e commenti di review in passato")),
+    h("div", { style: "display:flex;flex-wrap:wrap;gap:6px" }, r.map((f) => {
+      const k = f.score / top, [bg, ink] = k > .66 ? ["#A34E08", "#fff"] : k > .33 ? ["#F6C26B", "#1A1A18"] : ["#FBE7C4", "#1A1A18"];
+      return h("div", { style: `flex:${Math.max(1, Math.round(k * 5))} 1 ${Math.round(150 + k * 130)}px;min-height:${Math.round(64 + k * 40)}px;background:${bg};color:${ink};border-radius:8px;padding:10px 12px`, title: f.repo + "/" + f.file },
+        h("strong", { class: "wrap" }, f.file.split("/").pop()), h("div", { class: "small" }, `${f.changes} modifiche · ${f.fixes} correzioni · ${f.reviews} commenti`));
+    })));
+}
+
+function businessRules() {
+  const list = D.businessRules || [];
+  if (!list.length) return null;
+  const set = (r, status) => act(() => api("/business/" + r.id, { status }).then(refresh), "Apri la pagina con /plan-open " + ID);
+  return h("section", null, h("div", { class: "actions", style: "justify-content:space-between" }, h("h2", null, "Regole di business nel codice"), h("span", { class: "small muted" }, "Solo quelle che confermi arrivano agli agenti")),
+    h("div", { class: "card", style: "padding:0;gap:0" }, list.map((r) => h("div", { class: "todo" },
+      h("div", { style: "flex:1 1 400px;min-width:0" }, h("strong", null, r.text), h("div", { class: "small faint mono wrap" }, `${r.repo}/${r.file}:${r.line} · ${r.code}`), r.moved ? h("div", { class: "small warn" }, "Questa riga non c'è più nel file: ricontrolla la regola") : null),
+      r.status === "confirmed" ? chip("Confermata", "ok") : h("div", { class: "actions" }, h("button", { class: "sm go", onclick: () => set(r, "confirmed") }, "Confermo"), h("button", { class: "sm", onclick: () => set(r, "rejected") }, "Non è una regola"))))));
+}
+
+function closing() {
+  const c = D.closing;
+  if (!c) return null;
+  const box = (title, text) => h("details", { class: "card" }, h("summary", null, h("strong", null, title)), h("pre", { class: "out" }, text),
+    h("div", null, h("button", { class: "sm primary", onclick: () => navigator.clipboard.writeText(text).then(() => toast("✓ copiato"), () => toast("✗ copia non permessa dal browser: seleziona il testo")) }, "Copia")));
+  return h("section", null, h("div", { class: "actions", style: "justify-content:space-between" }, h("h2", null, "Chiusura"), h("span", { class: "small muted" }, "Testi pronti: li pubblichi tu")),
+    h("div", { class: "grid2" }, Object.entries(c.prs).map(([repo, p]) => box(`PR · ${repo}${p.branch ? " · " + p.branch : ""}`, p.text)), box("Commento al work item", c.workItem)));
+}
+
+// ---------- guided review: one thing at a time, the yes at the end
+function guide() {
+  const p = P(), ds = (p.decisions || []).filter((d) => !["rejected", "superseded"].includes(decisionStatus(d)));
+  const own = ds.filter((d) => d.approvedBy !== "template"), std = ds.filter((d) => d.approvedBy === "template");
+  const list = (items) => h("ul", { style: "margin:0;padding-left:20px;display:flex;flex-direction:column;gap:8px;font-size:15px" }, items.map((x) => h("li", null, x)));
+  const exit = (id) => { ui.guide = null; render(); if (id) focusItem(id); };
+  const steps = [["Obiettivo", () => [h("h1", null, p.title), p.why ? h("p", { style: "margin:0;font-size:16px" }, p.why) : null, h("div", { class: "label" }, "Fatto quando"), list((p.acceptance || []).map((a) => a.text)), (p.constraints || []).length ? [h("div", { class: "label" }, "Vincoli"), list(p.constraints.map((v) => v.text))] : null]]];
+  own.forEach((d, i) => steps.push([`Decisione ${i + 1} di ${own.length}`, () => [h("h1", null, d.title), d.why ? h("p", { style: "margin:0;font-size:16px" }, d.why) : null, d.rejected ? h("p", { class: "muted", style: "margin:0" }, h("strong", null, "Scartata: "), d.rejected) : null], d]));
+  if (std.length) steps.push(["Scelte standard", () => [h("h1", null, "Queste le fa sempre il template"), list(std.map((d) => [d.title, d.why ? h("div", { class: "small muted" }, d.why) : null]))]]);
+  if ((p.contracts || []).length || D.screens.length) steps.push(["Cosa cambia", () => [screens(), (p.contracts || []).map((c) => h("div", null, h("strong", null, c.title || c.id), h("pre", { class: "code", style: "margin-top:6px" }, pendingValue("contracts/" + c.id + "/body", c.body))))]]);
+  const gaps = (D.acceptance || []).filter((a) => !a.tests.some((t) => (byId(p.tests, t) || {}).run)), checks = (p.assumptions || []).filter((a) => a.kind === "check" && !a.checked);
+  steps.push(["Prove", () => [h("h1", null, "Come sapremo che funziona"), list((p.tests || []).map((t) => [t.text, t.run ? null : h("span", { class: "warn" }, " (nessun comando: da provare a mano)")])), gaps.length ? h("div", { class: "alert warn" }, "Senza un test automatico: " + gaps.map((a) => a.id + " " + a.text).join(" · ")) : null, checks.length ? [h("div", { class: "label" }, "Da non dimenticare"), list(checks.map((a) => a.text))] : null]]);
+  const left = own.filter((d) => decisionStatus(d) === "proposed"), stop = [...left.map((d) => `Decisione aperta: ${d.title}`), ...D.readiness.filter((r) => !/^Decisioni ancora|^Piano da/.test(r))];
+  steps.push(["Approva", () => [h("h1", null, stop.length ? "Manca ancora qualcosa" : "Tutto visto"), stop.length ? list(stop) : h("p", { style: "margin:0;font-size:16px" }, `Approvi la v${pending.length ? p.version + 1 : p.version}: ${(p.todos || []).length} voci su ${Object.keys(p.repos || {}).join(" e ")}. Se dopo cambiano decisioni, contratti o perimetro per mano di un agente, te lo richiedo.`), pending.length ? h("p", { class: "muted", style: "margin:0" }, "Modifiche che applico prima: " + pending.map((x) => x.label).join(" · ")) : null]]);
+  const n = Math.min(ui.guide, steps.length), [name, body, dec] = steps[n - 1], go = (k) => { ui.guide = k; render(); window.scrollTo(0, 0); };
+  const approve = () => act(async () => { if (pending.length) { await api("/patch", { ops: pending.map((x) => x.op), reason: "revisione guidata" }); pending = []; savePending(); } await api("/approve"); ui.guide = null; toast("✓ piano approvato: puoi eseguirlo"); refresh(); }, `${CLI} approve ${ID}`);
+  return h("section", { class: "guide", "aria-label": "Revisione guidata" },
+    h("div", { class: "actions", style: "justify-content:space-between" }, h("strong", null, `${n} · ${name}`), h("div", { class: "actions" }, h("span", { class: "muted" }, `${n} di ${steps.length}`), h("button", { onclick: () => exit() }, "Vista completa"))),
+    h("div", { class: "steps", "aria-hidden": "true" }, steps.map((_, i) => h("i", { class: i < n ? "on" : "" }))),
+    h("div", { class: "card", style: "padding:26px;gap:16px" }, body()),
+    h("div", { class: "actions", style: "justify-content:space-between" }, n > 1 ? h("button", { onclick: () => go(n - 1) }, "Indietro") : h("span"),
+      h("div", { class: "actions" },
+        dec ? h("button", { onclick: () => { ui.edit["d-" + dec.id] = true; exit(dec.id); } }, "Cambia") : null,
+        n < steps.length ? h("button", { class: "primary", onclick: () => { if (dec && decisionStatus(dec) !== "approved") queue({ op: "set", path: "decisions/" + dec.id + "/status", value: "approved" }, dec.id + " approvata"); go(n + 1); } }, dec ? "Va bene" : "Avanti")
+          : h("button", { class: "go", disabled: !!stop.length, onclick: approve }, "Approva piano"))));
+}
+
 function history() {
   const hist = P().history || [];
-  return h("section", { class: "side" }, h("h2", null, "Storico versioni"), h("div", { class: "card", style: "gap:12px" },
+  const cur = Math.min(ui.ver ?? hist.length - 1, hist.length - 1), v = hist[cur];
+  const line = hist.length > 1 && v ? h("div", { class: "viz" },
+    h("div", { class: "actions" }, hist.map((x, i) => h("button", { class: "sm" + (i === cur ? " primary" : ""), "aria-pressed": String(i === cur), onclick: () => { ui.ver = i; render(); } }, "v" + x.version))),
+    (v.changes || []).length ? v.changes.map((c) => h("div", { style: "display:flex;flex-direction:column;gap:4px" }, h("span", { class: "small mono muted" }, c.path), c.before ? h("div", { class: "cell gone small" }, c.before) : null, c.after ? h("div", { class: "cell new small" }, c.after) : null)) : h("span", { class: "small muted" }, v.reason || "Nessuna modifica registrata"),
+    Object.values(S().todos || {}).some((t) => t.status === "stale") && cur === hist.length - 1 ? h("span", { class: "small warn" }, "Da rifare: " + (P().todos || []).filter((t) => todoSt(t.id).status === "stale").map((t) => t.id).join(", ")) : null) : null;
+  return h("section", { class: "side" }, h("h2", null, "Linea delle versioni"), line, h("div", { class: "card", style: "gap:12px" },
     hist.slice().reverse().map((x) => h("div", null,
       h("div", null, h("strong", null, "v" + x.version), h("span", { class: "small faint" }, ` · ${(x.at || "").slice(0, 16).replace("T", " ")} · ${x.by || ""}`)),
       x.reason ? h("div", { class: "small muted" }, x.reason) : null,
@@ -689,6 +841,9 @@ function drawer() {
     title = "Comando";
     body = [h("p", { style: "margin:0" }, "Il runner non è collegato. Esegui questo comando (già copiato negli appunti):"), h("pre", { class: "code" }, d.cmd || "—"),
       h("p", { class: "small muted", style: "margin:0" }, "Per i bottoni dal vivo apri il piano da opencode con /plan-open " + ID + ".")];
+  } else if (d.type === "shots") {
+    title = "Immagini di " + d.title;
+    body = LIVE ? d.list.map((f) => h("img", { class: "shot", alt: "Schermata del test " + f, src: `/api/plans/${encodeURIComponent(ID)}/shots/${f}?t=${TOKEN}` })) : [h("span", null, `Sono in .plans/${ID}/shots/`)];
   } else if (d.type === "packet") {
     const p = ui.packetCache[d.todoId];
     title = "Pacchetto " + d.todoId;
@@ -722,10 +877,10 @@ function render() {
   const app = document.getElementById("app");
   app.replaceChildren(...[
     topbar(),
-    h("main", null,
-      pendingBar(), alerts(), brief(), counters(), proposals(), agents(), impact(), decisions(), contracts(), tests(), rules(), similarCases(),
+    ui.guide ? h("main", null, guide()) : h("main", null,
+      pendingBar(), alerts(), brief(), counters(), proposals(), agents(), screens(), changeMap(), impact(), decisions(), contracts(), mirror(), proofGrid(), tests(), rules(), businessRules(), similarCases(), riskView(),
       h("div", { class: "row" }, trace(), evidence()),
-      execution(),
+      execution(), closing(),
       h("div", { class: "row" }, chat(), history())),
     drawer(),
     ui.toast ? h("div", { class: "toast", role: "status" }, ui.toast) : null].filter(Boolean));

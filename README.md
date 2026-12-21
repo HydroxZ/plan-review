@@ -11,7 +11,7 @@ Pensato per un team Java (Spring, Liquibase) + React con più microservizi e Azu
       ├─ template (codice, non AI) per i casi ricorrenti: campo nuovo, obbligatorietà, alert, modale
       ├─ casi simili già fatti dal team: git + Azure DevOps (PR, work item, commenti di review)
       ▼
-pagina HTML: rivedi, modifichi, approvi ──► /plan-run 4821
+pagina HTML: rivedi, modifichi, APPROVI ──► /plan-run 4821
                                               │
    customer-service ◄── un agente, sul posto ──┼── un agente, sul posto ──► web-portal
      "T1 fatta" → controllo → ✓ commit          │
@@ -57,6 +57,9 @@ Preferisci farlo fare a un agente? Incolla in opencode il prompt di [docs/PROMPT
 | `/plan-run <id> [T2,T3]` | Esegue il piano, o solo alcune voci |
 | `/plan-status <id>` | Stato compatto |
 | `/plan-fix <id> <voce> [nota]` | Propone la correzione del piano per una voce fallita |
+| `/plan-close <id>` | Testi pronti per PR e work item (li pubblichi tu) |
+| `/plan-legacy <Entità>` | Regole di business nascoste nel codice, da confermare |
+| `/plan-learn` | Template nuovi dalle vostre modifiche ricorrenti |
 | `/plan-drift [base]` | Decisioni approvate toccate da modifiche successive |
 
 ## Documentazione

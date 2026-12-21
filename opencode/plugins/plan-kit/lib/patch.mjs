@@ -7,11 +7,13 @@
 import { loadPlan, savePlan, updateState } from "./store.mjs";
 import { validatePlan, formatErrors } from "./validate.mjs";
 import { buildPacket, packetHash } from "./packet.mjs";
-import { now } from "./util.mjs";
+import { now, clip } from "./util.mjs";
+import { isApproved, stamp } from "./approval.mjs";
 
 export function applyOps(plan, ops) {
   const next = structuredClone(plan);
   for (const op of ops) {
+    if (/^\/?(id|version|history|approval)(\/|$)/.test(String(op.path ?? op.collection ?? ""))) throw new Error(`"${op.path ?? op.collection}" non si modifica con una patch`);
     if (op.op === "add") {
       next[op.collection] ??= [];
       if (next[op.collection].some((x) => x.id === op.item?.id)) throw new Error(`${op.collection}/${op.item?.id} esiste già`);
@@ -63,8 +65,21 @@ export function describeOp(op) {
   return `${op.op === "merge" ? "≈" : "="} ${op.path}: ${v.length > 80 ? v.slice(0, 79) + "…" : v}`;
 }
 
+// Old and new text of each change, short, for the version line in the page.
+function changesOf(plan, next, ops) {
+  const show = (v) => (v === undefined ? null : clip(typeof v === "string" ? v : JSON.stringify(v), 240));
+  const at = (p, path) => { try { const { parent, key } = resolve(structuredClone(p), path); return parent[key]; } catch { return undefined; } };
+  return ops.slice(0, 20).map((op) => {
+    if (op.op === "add") return { path: `${op.collection}/${op.item?.id}`, before: null, after: show(op.item?.text ?? op.item?.title ?? op.item) };
+    if (op.op === "remove") { const x = at(plan, `${op.collection}/${op.id}`); return { path: `${op.collection}/${op.id}`, before: show(x?.text ?? x?.title ?? x), after: null }; }
+    const only = (v) => (op.op === "merge" && v && typeof v === "object" ? Object.fromEntries(Object.keys(op.value ?? {}).map((k) => [k, v[k]])) : v);
+    return { path: op.path, before: show(only(at(plan, op.path))), after: show(only(at(next, op.path))) };
+  });
+}
+
 // Loads, applies, validates, saves as version N+1 and updates the runtime state.
-export function patchPlan(root, id, ops, { by = "user", reason = "" } = {}) {
+// byUser: the user made this change in the page, so an approval already given stays valid.
+export function patchPlan(root, id, ops, { by = "user", reason = "", byUser = false } = {}) {
   if (!ops?.length) throw new Error("nessuna modifica");
   const plan = loadPlan(root, id);
   const next = applyOps(plan, ops);
@@ -75,7 +90,8 @@ export function patchPlan(root, id, ops, { by = "user", reason = "" } = {}) {
     throw e;
   }
   next.version = (plan.version ?? 1) + 1;
-  next.history = [...(plan.history ?? []), { version: next.version, at: now(), by, reason, ops: ops.map(describeOp) }];
+  next.history = [...(plan.history ?? []), { version: next.version, at: now(), by, reason, ops: ops.map(describeOp), changes: changesOf(plan, next, ops) }];
+  if (byUser && isApproved(plan)) next.approval = stamp(next, by);
   savePlan(root, next);
   const effects = refreshAfterChange(root, next);
   return { plan: next, effects };

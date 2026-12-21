@@ -2,10 +2,16 @@
 // Listens on 127.0.0.1 only, needs a random token, and rejects other hosts and origins.
 import http from "node:http";
 import { randomBytes } from "node:crypto";
-import { bus, listPlans, loadPlan, loadRun, loadProposal, closeProposal } from "./store.mjs";
+import { bus, planDir, listPlans, loadPlan, loadRun, loadProposal, closeProposal } from "./store.mjs";
 import { planData, renderHtml, writeFeedback, writeStatic } from "./render.mjs";
 import { patchPlan } from "./patch.mjs";
-import { todoAction } from "./run.mjs";
+import { todoAction, readiness } from "./run.mjs";
+import { approvePlan } from "./approval.mjs";
+import { setManual, writeOutcome } from "./outcome.mjs";
+import { runContractCheck } from "./contract.mjs";
+import { setBusinessRule, businessRulesFor } from "./insight.mjs";
+import fs from "node:fs";
+import path from "node:path";
 import { checkEvidence, runTest, trialRule } from "./checks.mjs";
 import { exportRules } from "./rules.mjs";
 import { buildPacket, unitPrompt, stepText } from "./packet.mjs";
@@ -71,11 +77,17 @@ export function startServer({ root, port = 7420, token = randomBytes(12).toStrin
           const plan = loadPlan(root, id);
           const packet = buildPacket(plan, rest[1]);
           const repoTodos = plan.todos.filter((t) => t.repo === packet.repo).map((t) => t.id);
-          const shared = unitPrompt(plan, packet.repo, [packet.todo, ...repoTodos.filter((t) => t !== packet.todo)], { versions: loadStack(root).repos?.[packet.repo]?.versions, team: teamForUnit(loadTeam(root), loadStack(root).repos?.[packet.repo]?.role, plan, repoTodos), lessons: lessonsFor(root, id, packet.repo) });
+          const shared = unitPrompt(plan, packet.repo, [packet.todo, ...repoTodos.filter((t) => t !== packet.todo)], { versions: loadStack(root).repos?.[packet.repo]?.versions, team: teamForUnit(loadTeam(root), loadStack(root).repos?.[packet.repo]?.role, plan, repoTodos), lessons: lessonsFor(root, id, packet.repo), business: businessRulesFor(root, plan).filter((r) => r.status === "confirmed").map((r) => r.text) });
           const step = stepText(packet);
           return json(res, 200, { packet, step, shared, chars: step.length, sharedChars: shared.length });
         }
         if (rest[0] === "proposals" && rest[1]) return json(res, 200, loadProposal(root, id, rest[1]) ?? {});
+        if (rest[0] === "shots" && /^[\w-]+\.(png|jpe?g)$/.test(rest[1] ?? "")) {
+          const f = path.join(planDir(root, id), "shots", rest[1]);
+          if (!fs.existsSync(f)) return json(res, 404, { error: "non trovato" });
+          res.writeHead(200, { "content-type": rest[1].endsWith("png") ? "image/png" : "image/jpeg", "cache-control": "no-store" });
+          return res.end(fs.readFileSync(f));
+        }
         return json(res, 404, { error: "non trovato" });
       }
       if (method !== "POST") return json(res, 405, { error: "metodo non consentito" });
@@ -83,7 +95,7 @@ export function startServer({ root, port = 7420, token = randomBytes(12).toStrin
 
       switch (rest[0]) {
         case "patch": {
-          const out = patchPlan(root, id, body.ops, { by: "user", reason: body.reason ?? "modifiche dall'HTML" });
+          const out = patchPlan(root, id, body.ops, { by: "user", byUser: true, reason: body.reason ?? "modifiche dall'HTML" });
           writeStatic(root, id);
           return json(res, 200, { version: out.plan.version, effects: out.effects });
         }
@@ -91,13 +103,30 @@ export function startServer({ root, port = 7420, token = randomBytes(12).toStrin
           const p = loadProposal(root, id, rest[1]);
           if (!p || p.status !== "open") return json(res, 404, { error: "proposta non aperta" });
           if (rest[2] === "apply") {
-            const out = patchPlan(root, id, p.ops, { by: p.source ?? "agent", reason: `proposta: ${p.title}` });
+            const out = patchPlan(root, id, p.ops, { by: p.source ?? "agent", byUser: true, reason: `proposta: ${p.title}` });
             closeProposal(root, id, p.id, "applied");
             writeStatic(root, id);
             return json(res, 200, { version: out.plan.version, effects: out.effects });
           }
           closeProposal(root, id, p.id, "rejected");
           return json(res, 200, { ok: true });
+        }
+        case "approve": {
+          const plan = approvePlan(root, id, { by: "user", problems: readiness(loadPlan(root, id), { approval: false }) });
+          writeStatic(root, id);
+          return json(res, 200, { version: plan.version });
+        }
+        case "manual":
+          if (!loadPlan(root, id).acceptance?.some((a) => a.id === rest[1])) return json(res, 404, { error: "criterio sconosciuto" });
+          setManual(root, id, rest[1], !!body.ok);
+          writeOutcome(root, id);
+          return json(res, 200, { ok: true });
+        case "contract":
+          return json(res, 200, runContractCheck(root, id));
+        case "business": {
+          const r = setBusinessRule(root, rest[1], body.status);
+          bus.emit("change", { id });
+          return json(res, 200, r);
         }
         case "todo":
           todoAction(root, id, rest[1], body.action, { hint: body.hint });

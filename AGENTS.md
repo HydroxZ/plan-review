@@ -20,6 +20,8 @@ opencode/plugins/plan-kit/
     stack.mjs, bootstrap.mjs      scansione dei repo, convenzioni, team.json
     history.mjs, azure.mjs        storico dei casi simili; Azure via MCP di opencode o via az
     render.mjs, server.mjs        pagina HTML (template/plan.html) e server locale con SSE
+    approval.mjs, outcome.mjs     ok dell'utente; criteri, misure, outcome.json, testi di chiusura
+    contract.mjs, insight.mjs     DTO contro tipi TS; schermate, rischio, regole legacy, idee di template
     checks.mjs, rules.mjs, drift.mjs   prove, regole Semgrep, controllo drift
   templates/*.json                template campo, obbligatorieta, alert, modale + esempi di stack e team
   template/plan.html              la pagina: un solo file, JavaScript senza framework
@@ -49,6 +51,8 @@ docs/                             configurazione, prompt, guida
   togliere menzioni e id.
 - `.plans/` appartiene all'utente: non cancellare nulla. Le cache (`history.json`, `similar.json`) si
   possono ricostruire.
+
+- **Solo l'utente approva un piano.** Nessuno strumento `plan_*` deve poterlo fare.
 
 ## Verifica
 
@@ -81,7 +85,7 @@ cambia l'uso va scritta anche in `docs/` (CONFIGURAZIONE, GUIDA o PROMPT-SETUP).
 - `ctx.tool.list()`: gli strumenti registrati, compresi quelli MCP, con un `execute` che restituisce una Promise
   (usato da `azure.mjs`)
 - `ctx.tool.hook("execute.after", …)`
-- `ctx.session.create({ agent, title, location, permissions, model })`, `prompt`, `wait`, `interrupt`
+- `ctx.session.create({ agent, title, location, permissions, model })`, `prompt`, `wait`, `interrupt`, `get` (token e costo, facoltativo)
 - `ctx.options`, `ctx.location.directory`
 
 Se opencode cambia queste API, il primo posto da guardare è `index.js`. La libreria in `lib/` non dipende da

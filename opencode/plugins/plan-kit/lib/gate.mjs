@@ -39,12 +39,18 @@ export function fillCommand(run, values) {
   return { command: out, skipped };
 }
 
-export async function runGate({ plan, todo, dir, mode = "commit", onLog = () => {}, signal }) {
+export async function runGate({ plan, todo, dir, mode = "commit", onLog = () => {}, signal, allowEmpty = false }) {
   const files = await changedFiles(dir, { mode });
   const outside = files.filter((f) => !matchesAny(f, todo.allowedFiles));
   if (outside.length) {
     onLog(`gate ✗ file fuori perimetro: ${outside.join(", ")}`);
     return { ok: false, files, failure: { kind: "allowlist", files: outside, excerpt: `Consentiti per ${todo.id}: ${todo.allowedFiles.join(", ")}` } };
+  }
+  // "Done" with nothing changed proves nothing. Exceptions: a todo that only verifies, or one done before
+  // that a plan change put back in the queue and that may already be right.
+  if (!files.length && !todo.verifyOnly && !allowEmpty) {
+    onLog("gate ✗ nessun file modificato");
+    return { ok: false, files, failure: { kind: "empty", excerpt: `${todo.id} is reported done but no file changed. Make the change. If the code already does this, report status "blocked" and say where.` } };
   }
   onLog(`gate · ${files.length} file modificati, tutti nel perimetro`);
   const values = placeholders(dir, files);

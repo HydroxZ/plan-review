@@ -38,6 +38,7 @@ export default {
       branch: o.branch ?? "auto",         // "auto" | "current" | a pattern like "feature/{id}"
       branchPattern: o.branchPattern ?? "feature/{id}",
       checkpoint: o.checkpoint ?? "commit", // "commit" (one per todo) | "stage" (git add only)
+      acceptance: o.acceptance ?? true,   // run the plan's own tests at the end
       port: o.port ?? 7420,
       models: o.models ?? {}, // { worker, escalate, checker, fixer, guide } as "provider/model"
     };
@@ -145,7 +146,7 @@ export default {
           return await K.runPlan({
             root, id, executor: executorFor(id), only, signal: ac.signal,
             parallel: opts.parallel, maxAttempts: opts.maxAttempts, rollAfter: opts.rollAfter,
-            branch: opts.branch, branchPattern: opts.branchPattern, checkpointMode: opts.checkpoint,
+            branch: opts.branch, branchPattern: opts.branchPattern, checkpointMode: opts.checkpoint, acceptance: opts.acceptance,
             model: opts.models.worker, escalateModel: opts.models.escalate,
           });
         } finally {
@@ -159,6 +160,14 @@ export default {
     function finishIfOpen(planId, runId, sessionID) {
       const run = K.loadRun(root, planId, runId);
       if (run?.status === "running") K.finishRun(root, planId, runId, { status: "done", summary: "(l'agente non ha inviato un report)", sessionID });
+    }
+
+    // Session totals from opencode; null when this version does not give them.
+    async function usageOf(sessionID) {
+      try {
+        const r = await ctx.session.get?.({ sessionID }), s = r?.tokens ? r : r?.data, t = s?.tokens;
+        return t ? { input: t.input ?? 0, output: (t.output ?? 0) + (t.reasoning ?? 0), cache: (t.cache?.read ?? 0) + (t.cache?.write ?? 0), cost: Number(s.cost) || 0 } : null;
+      } catch { return null; }
     }
 
     const ensureServer = async () => {
@@ -203,6 +212,7 @@ export default {
         { plan: { type: "object", description: "The whole plan object" } }, ["plan"],
         ({ plan }) => {
           plan.version = 1;
+          delete plan.approval; // only the user approves
           plan.status ??= "draft";
           for (const d of plan.decisions ?? []) d.status ??= "proposed";
           for (const r of plan.rules ?? []) r.status ??= "proposed";
@@ -248,6 +258,7 @@ export default {
           const t = tracked.get(context?.sessionID);
           if (!t) return "Report ricevuto (nessuna attività plan-kit collegata a questa sessione).";
           t.report = input;
+          if (t.kind === "worker" && t.unit) t.unit.meter(context.sessionID, await usageOf(context.sessionID));
           if (t.kind === "worker" && t.unit) return await t.unit.report(input); // runs the gate, answers with the next step
           if (t.runId && t.kind !== "worker") {
             K.finishRun(root, t.planId, t.runId, {
@@ -427,8 +438,8 @@ export default {
         { ...planProp, only: { type: "array", items: { type: "string" } } }, ["plan"],
         async ({ plan, only }) => {
           const problems = K.readiness(K.loadPlan(root, plan));
-          if (problems.length) return `Non posso partire:\n${problems.join("\n")}`;
           const s = await ensureServer();
+          if (problems.length) return `Non posso partire:\n${problems.join("\n")}\nPagina: ${s.url(plan)}`;
           agentApi.run({ id: plan, only }).catch((err) => K.bus.emit("toast", { level: "error", text: err.message }));
           return `Esecuzione avviata. Segui qui: ${s.url(plan)}`;
         });
@@ -452,6 +463,32 @@ export default {
           const res = await K.checkEvidence(root, K.loadPlan(root, plan), { force });
           return Object.entries(res).map(([k, v]) => `${k} ${v.status}: ${K.clip(v.detail, 140)}`).join("\n") || "nessuna prova da controllare";
         });
+
+      add("plan_contract", "Compare Java DTOs with TypeScript types and zod schemas for the plan's fields (no AI).", planProp, ["plan"],
+        ({ plan }) => K.formatContract(K.runContractCheck(root, plan)));
+
+      add("plan_close", "Write the PR descriptions and the work item comment of a finished plan. Posts nothing.", planProp, ["plan"],
+        ({ plan }) => { const c = K.writeClosing(root, plan); return `✓ ${c.files.map((f) => path.relative(root, f)).join(", ")}\nLi pubblica l'utente.`; });
+
+      add("plan_metrics", "Time, failed attempts and tokens per todo of a plan.", planProp, ["plan"],
+        ({ plan }) => {
+          const m = K.metricsOf(K.loadPlan(root, plan), K.loadState(root, plan));
+          const f = (r) => `${r.ms != null ? `${Math.round(r.ms / 1000)} s` : "-"} · ${r.fails} falliti · ${r.tokens != null ? `${r.tokens} token` : "token non disponibili"}`;
+          return [...m.rows.map((r) => `${r.id} ${r.status}: ${f(r)}`), `totale: ${f(m.total)}`].join("\n");
+        });
+
+      add("plan_template_ideas", "Groups of past changes that no template covers, with what they touch and example commits. Needs plan_history.", {}, [],
+        () => { const g = K.templateIdeas(root); return !g ? "Nessuno storico: chiama prima plan_history." : !g.length ? "Nessun gruppo di almeno 3 modifiche simili fuori dai template." : g; });
+
+      add("plan_template_save", "Save a team template in .plans/templates after the user agreed. Checked before saving.", { template: { type: "object" } }, ["template"],
+        ({ template }) => `✓ ${path.relative(root, K.saveTemplate(root, template))}`);
+
+      add("plan_legacy_scan", "Lines of code that look like business rules about an entity (no AI): file, line, code.", { entity: { type: "string", description: "Class or table name, e.g. Customer" } }, ["entity"],
+        ({ entity }) => K.scanBusinessRules(root, entity).map((h) => `${h.repo}/${h.file}:${h.line} ${h.code}`).join("\n") || "niente di riconoscibile");
+
+      add("plan_legacy_save", "Propose business rules found in the code: [{ entity, text (Italian, one sentence), repo, file, line }]. The user confirms them in the plan page; only confirmed ones reach the workers.",
+        { rules: { type: "array", items: { type: "object" } } }, ["rules"],
+        ({ rules }) => { const r = K.proposeBusinessRules(root, rules); return `✓ ${r.added.length} proposte${r.refused.length ? `\nRifiutate:\n${r.refused.join("\n")}` : ""}`; });
 
       add("plan_drift", "List approved decisions touched by the changes between base and HEAD (no AI).", { base: { type: "string" } }, [],
         async ({ base }) => K.driftMarkdown(await K.driftReport(root, { base: base ?? "origin/main" })));

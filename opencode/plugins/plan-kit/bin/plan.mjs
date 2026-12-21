@@ -47,6 +47,11 @@ const HELP = `plan-kit · comandi senza AI
   example <repo> <sha>             mostra un commit come lo vedono gli agenti
   check <id> [--force]             controlli deterministici delle prove
   test <id> <testId>               esegue un test del piano
+  approve <id>                     approva il piano (come il bottone nella pagina)
+  manual <id> <criterio> [--undo]  segna un criterio come provato a mano
+  contract <id>                    confronta DTO Java e tipi TypeScript
+  close <id>                       scrive i testi per PR e work item
+  metrics <id> | ideas | legacy <Entità>   misure, idee di template, righe con regole di business
   patch <id> <file.json>           applica modifiche (lista di op o feedback.json)
   todo <id> <todo> retry|skip|unskip [--hint "nota"]
   rules-export <id>                scrive le regole approvate nei repo
@@ -105,6 +110,13 @@ try {
     case "example": out((await K.exampleText(path.resolve(root, K.loadStack(root).repos?.[id]?.path ?? id), arg)) ?? "commit non trovato"); break;
     case "check": out(await K.checkEvidence(root, K.loadPlan(root, id), { force: !!flags.force })); break;
     case "test": out(await K.runTest(root, K.loadPlan(root, id), arg)); break;
+    case "approve": { const p = K.approvePlan(root, id, { problems: K.readiness(K.loadPlan(root, id), { approval: false }) }); K.writeStatic(root, id); out(`✓ piano ${id} v${p.version} approvato`); break; }
+    case "contract": out(K.formatContract(K.runContractCheck(root, id))); break;
+    case "close": out(K.writeClosing(root, id).files.join("\n")); break;
+    case "metrics": out(K.metricsOf(K.loadPlan(root, id), K.loadState(root, id))); break;
+    case "ideas": out(K.templateIdeas(root) ?? "nessuno storico: node plan.mjs history"); break;
+    case "legacy": out(K.scanBusinessRules(root, id)); break;
+    case "manual": K.setManual(root, id, arg, !flags.undo); K.writeOutcome(root, id); out("✓"); break;
     case "patch": {
       const data = JSON.parse(fs.readFileSync(arg, "utf8"));
       const ops = Array.isArray(data) ? data : data.ops;
