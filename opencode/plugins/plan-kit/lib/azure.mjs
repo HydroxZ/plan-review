@@ -1,5 +1,6 @@
 // Azure DevOps access for plan-kit, behind one small interface:
 //   prs(cfg) · prsByCommits(cfg, shas) · workItems(cfg, ids) · workItem(cfg, id) · threads(cfg, prId) · search(cfg, text)
+// Writing (createPr, addComment) is used only by publish.mjs, behind the button the user presses in the page.
 // Two backends:
 //   mcp — the Azure DevOps MCP server configured in opencode, called from inside a plan-kit tool. The data goes
 //         to plan-kit's code, not to the model: no tokens. Works with the current tool names of Microsoft's
@@ -58,11 +59,15 @@ function walkPrs(x, out = { prs: [], byCommit: new Map() }) {
   }
   return out;
 }
+// Status of a PR: number (Azure enum) or text, the same for both backends.
+const normStatus = (cfg, p) => p?.pullRequestId ? { id: p.pullRequestId, url: prUrl(cfg, p.pullRequestId), draft: !!p.isDraft, closed: String(p.closedDate ?? "").slice(0, 10) || null, status: { 1: "active", 2: "abandoned", 3: "completed" }[p.status] ?? String(p.status ?? "").toLowerCase() } : null;
+const ref = (b) => `refs/heads/${b}`;
 const listOf = (x) => (Array.isArray(x) ? x : Array.isArray(x?.value) ? x.value : Array.isArray(x?.results) ? x.results : Array.isArray(x?.workItems) ? x.workItems : []);
 
 // ---------------- MCP backend
 export function parseToolResult(r) {
   if (r == null) return null;
+  if (r.isError) throw new Error(clip(typeof r.content === "string" ? r.content : (r.content ?? []).map((c) => c.text).join(" ") || "errore dello strumento", 300));
   if (r.output !== undefined && typeof r.output === "object") return r.output;
   const text = typeof r === "string" ? r : typeof r.content === "string" ? r.content
     : Array.isArray(r.content) ? r.content.filter((c) => c.type === "text").map((c) => c.text).join("\n") : typeof r.output === "string" ? r.output : "";
@@ -91,12 +96,23 @@ export function mcpAzure(tools, context) {
     wiBatchV1: byName(["wit_get_work_items_batch_by_ids"]),
     wiOneV1: byName(["wit_get_work_item"]),
     search: byName(["search_workitem"]),
+    prGetV1: byName(["repo_get_pull_request_by_id"]),
+    prWriteV2: byName(["repo_pull_request_write"]), prWriteV1: byName(["repo_create_pull_request"]),
+    repoV1: byName(["repo_get_repo_by_name_or_id"]),
+    commentV2: byName(["wit_work_item_comment_write"]), commentV1: byName(["wit_add_work_item_comment"]),
+    commentsV1: byName(["wit_list_work_item_comments"]),
   };
   if (!T.prV2 && !T.prV1 && !T.wiV2 && !T.wiBatchV1) return null;
   let n = 0;
   const call = async (entry, input) => {
     const ctx = { ...context, id: `${context?.id ?? "plan-kit"}-ado-${++n}`, progress: context?.progress ?? (async () => {}) };
     return parseToolResult(await entry.tool.execute(input, ctx));
+  };
+  // The earlier server takes the repository id only, not its name.
+  const repoId = async (cfg) => {
+    if (!T.repoV1) return cfg.repo;
+    const r = await call(T.repoV1, { project: cfg.project, repositoryNameOrId: cfg.repo });
+    return (Array.isArray(r) ? r[0] : r)?.id ?? cfg.repo;
   };
   const safe = async (fn) => { try { return { ok: true, data: await fn() }; } catch (err) { return { ok: false, error: clip(String(err?.message ?? err), 300) }; } };
   return {
@@ -133,6 +149,33 @@ export function mcpAzure(tools, context) {
       const data = T.threadV2 ? await call(T.threadV2, { action: "list", ...input }) : await call(T.threadV1, input);
       return normThreads(listOf(data));
     }),
+    canWrite: !!((T.prWriteV2 || T.prWriteV1) && (T.commentV2 || T.commentV1)),
+    pr: (cfg, id) => safe(async () => {
+      if (!T.prV2 && !T.prGetV1) throw new Error("manca lo strumento per leggere una PR");
+      return normStatus(cfg, T.prV2 ? await call(T.prV2, { action: "get", repositoryId: cfg.repo, project: cfg.project, pullRequestId: Number(id) }) : await call(T.prGetV1, { repositoryId: await repoId(cfg), project: cfg.project, pullRequestId: Number(id) }));
+    }),
+    findPr: (cfg, branch) => safe(async () => {
+      const input = { repositoryId: cfg.repo, project: cfg.project, status: "Active", sourceRefName: ref(branch), top: 100 };
+      const data = T.prV2 ? await call(T.prV2, { action: "list", ...input }) : T.prV1 ? await call(T.prV1, input) : [];
+      return normStatus(cfg, walkPrs(data).prs.find((p) => p.sourceRefName === ref(branch)));
+    }),
+    createPr: (cfg, { source, target, title, description, workItem }) => safe(async () => {
+      const input = { sourceRefName: ref(source), targetRefName: ref(target), title, description, isDraft: true, ...(workItem && { workItems: String(workItem) }), project: cfg.project };
+      const data = T.prWriteV2 ? await call(T.prWriteV2, { action: "create", repositoryId: cfg.repo, ...input }) : await call(T.prWriteV1, { repositoryId: await repoId(cfg), ...input });
+      const out = normStatus(cfg, Array.isArray(data) ? data[0] : data);
+      if (!out) throw new Error("Azure non ha restituito il numero della PR");
+      return out;
+    }),
+    hasComment: (cfg, id, text) => safe(async () => {
+      if (!T.wiV2 && !T.commentsV1) return false;
+      const data = T.wiV2 ? await call(T.wiV2, { action: "list_comments", project: cfg.project, workItemId: Number(id) }) : await call(T.commentsV1, { project: cfg.project, workItemId: Number(id) });
+      return JSON.stringify(data ?? "").includes(text);
+    }),
+    addComment: (cfg, id, text) => safe(async () => {
+      if (T.commentV2) await call(T.commentV2, { action: "add", project: cfg.project, workItemId: Number(id), text, format: "Markdown" });
+      else await call(T.commentV1, { project: cfg.project, workItemId: Number(id), comment: text, format: "markdown" });
+      return true;
+    }),
     // Work items by text: older or ticketless cases that git alone cannot find.
     search: T.search ? (cfg, text, top = 5) => safe(async () => {
       let data;
@@ -148,6 +191,14 @@ export function mcpAzure(tools, context) {
 }
 
 // ---------------- Azure CLI backend
+// The CLI posts comments as HTML: only the markdown plan-kit itself writes (bold, links, lists).
+export function mdToHtml(text) {
+  const inline = (l) => l.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2">$1</a>');
+  return text.trim().split(/\n{2,}/).map((b) => {
+    const lines = b.split("\n"), items = lines.filter((l) => l.startsWith("- ")), head = lines.filter((l) => !l.startsWith("- "));
+    return (head.length ? `<p>${head.map(inline).join("<br>")}</p>` : "") + (items.length ? `<ul>${items.map((l) => `<li>${inline(l.slice(2))}</li>`).join("")}</ul>` : "");
+  }).join("");
+}
 const quote = (x) => (/^[\w./:=@#,-]+$/.test(String(x)) ? String(x) : `"${String(x)}"`);
 export async function az(args, { cwd, timeoutMs = 90_000 } = {}) {
   const r = await sh(`az ${args.map(quote).join(" ")} -o json`, { cwd, timeoutMs });
@@ -158,6 +209,12 @@ export async function az(args, { cwd, timeoutMs = 90_000 } = {}) {
 
 export function cliAzure(cwd) {
   const invoke = (cfg, area, resource, route, extra = []) => az(["devops", "invoke", "--org", cfg.url, "--area", area, "--resource", resource, "--route-parameters", ...route, "--api-version", "7.0", ...extra], { cwd });
+  const post = async (cfg, area, resource, route, body, extra = []) => {
+    const file = path.join(os.tmpdir(), `plan-kit-${process.pid}-${Date.now()}.json`);
+    fs.writeFileSync(file, JSON.stringify(body));
+    try { return await az(["devops", "invoke", "--org", cfg.url, "--area", area, "--resource", resource, "--route-parameters", ...route, "--http-method", "POST", "--in-file", file, ...extra], { cwd }); }
+    finally { fs.rmSync(file, { force: true }); }
+  };
   const batch = async (cfg, ids, fields) => {
     const out = {}, errors = [];
     for (let i = 0; i < ids.length; i += 200) {
@@ -186,6 +243,26 @@ export function cliAzure(cwd) {
     threads: async (cfg, prId) => {
       const r = await invoke(cfg, "git", "pullRequestThreads", [`project=${cfg.project}`, `repositoryId=${cfg.repo}`, `pullRequestId=${Number(prId)}`]);
       return r.ok ? { ok: true, data: normThreads(listOf(r.data)) } : r;
+    },
+    canWrite: true,
+    pr: async (cfg, id) => { const r = await az(["repos", "pr", "show", "--org", cfg.url, "--id", String(Number(id))], { cwd }); return r.ok ? { ok: true, data: normStatus(cfg, r.data) } : r; },
+    findPr: async (cfg, branch) => {
+      const r = await az(["repos", "pr", "list", "--org", cfg.url, "--project", cfg.project, "--repository", cfg.repo, "--source-branch", branch, "--status", "active"], { cwd });
+      return r.ok ? { ok: true, data: normStatus(cfg, listOf(r.data)[0]) } : r;
+    },
+    createPr: async (cfg, { source, target, title, description, workItem }) => {
+      const r = await post(cfg, "git", "pullRequests", [`project=${cfg.project}`, `repositoryId=${cfg.repo}`], { sourceRefName: ref(source), targetRefName: ref(target), title, description, isDraft: true, ...(workItem && { workItemRefs: [{ id: String(workItem) }] }) }, ["--api-version", "7.0"]);
+      if (!r.ok) return r;
+      const data = normStatus(cfg, r.data);
+      return data ? { ok: true, data } : { ok: false, error: "Azure non ha restituito il numero della PR" };
+    },
+    hasComment: async (cfg, id, text) => {
+      const r = await az(["devops", "invoke", "--org", cfg.url, "--area", "wit", "--resource", "comments", "--route-parameters", `project=${cfg.project}`, `workItemId=${Number(id)}`, "--api-version", "7.0-preview"], { cwd });
+      return r.ok ? { ok: true, data: JSON.stringify(r.data).includes(text) } : r;
+    },
+    addComment: async (cfg, id, text) => {
+      const r = await post(cfg, "wit", "comments", [`project=${cfg.project}`, `workItemId=${Number(id)}`], { text: mdToHtml(text) }, ["--api-version", "7.0-preview"]);
+      return r.ok ? { ok: true, data: true } : r;
     },
     search: null,
   };

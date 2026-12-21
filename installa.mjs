@@ -2,7 +2,7 @@
 //   node installa.mjs C:\lavoro\billing
 // Copia la cartella "opencode" di questo repo in "<cartella>\.opencode" e controlla l'ambiente:
 // Node, git, versione di opencode, server MCP Azure DevOps.
-// Aggiorna solo i file di plan-kit e non tocca né cancella nient'altro (opencode.json, altri agenti, altri plugin).
+// Aggiorna solo i file di plan-kit (e toglie i suoi vecchi comandi /plan-…): non tocca nient'altro (opencode.json, altri agenti, altri plugin).
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -35,8 +35,11 @@ const copy = (from, to) => {
 };
 fs.mkdirSync(dest, { recursive: true });
 copy(source, dest);
+// Versioni precedenti avevano un comando per ogni azione: ora c'è solo /plan. Si tolgono solo quei file di plan-kit.
+const OLD = ["bootstrap", "calibrate", "close", "drift", "fix", "learn", "legacy", "open", "revise", "run", "status"].map((n) => path.join(dest, "commands", `plan-${n}.md`)).filter((f) => fs.existsSync(f));
+for (const f of OLD) fs.rmSync(f);
 console.log(`plan-kit installato in ${dest}`);
-console.log(`  ${created} file nuovi, ${updated} aggiornati, ${same} già uguali. Nient'altro è stato toccato.\n`);
+console.log(`  ${created} file nuovi, ${updated} aggiornati, ${same} già uguali. ${OLD.length ? `Tolti ${OLD.length} vecchi comandi /plan-… sostituiti da /plan. ` : ""}Nient'altro è stato toccato.\n`);
 
 // ---------- controlli
 console.log("Controlli:");
@@ -87,4 +90,4 @@ fs.existsSync(conf) ? ok(`opzioni in ${conf}`) : warn(`nessun ${path.join(".plan
 console.log("\nProssimi passi:");
 console.log(`  1. cd "${target}"`);
 console.log(`  2. node .opencode${path.sep}plugins${path.sep}plan-kit${path.sep}test${path.sep}e2e.test.mjs     (deve finire con TUTTO OK)`);
-console.log(`  3. apri opencode in "${target}" e lancia /plan-calibrate`);
+console.log(`  3. apri opencode in "${target}" e lancia /plan calibra`);

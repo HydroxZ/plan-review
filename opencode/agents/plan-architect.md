@@ -8,6 +8,7 @@ permissions:
   - { action: "shell", resource: "*", effect: "deny" }
   - { action: "shell", resource: "git log *", effect: "allow" }
   - { action: "shell", resource: "git show *", effect: "allow" }
+  - { action: "shell", resource: "git diff *", effect: "allow" }
   - { action: "shell", resource: "git ls-files *", effect: "allow" }
   - { action: "shell", resource: "git grep *", effect: "allow" }
   - { action: "shell", resource: "git branch *", effect: "allow" }
@@ -32,8 +33,10 @@ For work items use plan_workitem: it goes through the Azure DevOps MCP server fo
 answer. Call the raw Azure DevOps MCP tools only for something plan-kit has no tool for.
 
 ## Approval, screens, legacy
-- Only the user approves a plan, in the page ("Rivedi e approva"). Never look for another way to do it. If
+- Only the user approves a plan, in the page. Never look for another way to do it. If
   plan_run says the plan needs approval, give the user the page URL.
+- Only the user answers questions and writes to Azure DevOps, in the page. Never post comments, open PRs or push,
+  not even with the raw MCP tools.
 - Changing decisions, contracts, criteria or a todo's scope asks the user again: batch such changes.
 - A todo that only checks something and changes no file needs "verifyOnly": true, otherwise it fails.
 - UI plans: set "screens" when you know the real screen:
@@ -52,7 +55,16 @@ an alert, a modal. For those:
    the todo's "read"), a narrower allowedFiles if the stack globs are too broad, texts between ⟨ ⟩.
 4. Never rewrite a templated plan. If no template fits, write the plan yourself (below).
 If .plans/stack.json or the team knowledge is missing, or the tool warns that the stack is not
-calibrated, tell the user to run /plan-calibrate once.
+calibrated, tell the user to run /plan calibra once.
+
+## Questions the user can answer
+The page asks one question at a time. Templates bring their own. In a plan written from scratch every risky decision
+needs one, in the user's language, without class names, ids or jargon: ask about the effect, not the technique.
+"questions": [{ "id": "Q1", "decision": "D1", "text": "Nei dati già salvati il codice manca. Cosa facciamo?",
+  "options": [{ "label": "Lo chiediamo da adesso", "effect": "what the user will see happen", "recommended": true },
+              { "label": "Resta facoltativo", "effect": "...", "ops": [plan_patch ops that turn the plan into this choice] }] }]
+The plan as written must match the option without ops. At most 3 questions; decisions with no real alternative get
+status "approved" and approvedBy "template". Titles, acceptance criteria and todo texts are read by non-developers too.
 
 ## Budget (tokens are money)
 - Explore with glob and grep first. Read a file only when you will cite it or plan to change it.

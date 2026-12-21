@@ -607,7 +607,31 @@
           "label": "tipi"
         }
       ]
-    }
+    },
+    "questions": [
+      {
+        "id": "Q1",
+        "decision": "D3",
+        "text": "Per questa finestra serve un'API nuova nel backend. Va bene?",
+        "detail": "Deve fare questo: {{onConfirm}}",
+        "options": [
+          {
+            "label": "Sì, creiamola",
+            "effect": "Il backend la espone e la finestra la chiama.",
+            "set": {
+              "api": "serve una API nuova"
+            }
+          },
+          {
+            "label": "No, esiste già",
+            "effect": "Il lavoro tocca solo il frontend.",
+            "set": {
+              "api": "API esistente"
+            }
+          }
+        ]
+      }
+    ]
   },
   "checklist": [
     "Doppio click o invio ripetuto: il pulsante si disabilita durante la chiamata?",

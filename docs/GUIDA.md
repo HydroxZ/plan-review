@@ -9,13 +9,13 @@ Dai a opencode la richiesta, per esempio *"#4821 aggiungi il codice SAP alla sch
 - Poi **un agente per repo** lavora sul posto, una voce alla volta. Un **controllo senza AI** verifica ogni voce appena l'agente dice "fatto", e fa un commit per voce.
 
 ```
-/plan #4821 …  ─► template (codice) ─► plan.json ─► HTML: rivedi, modifica, approva ─► /plan-run
+/plan #4821 …  ─► template (codice) ─► plan.json ─► pagina: rispondi, approva, parte
                                                                                        │
    customer-service ◄── un agente, sul posto, voce dopo voce ──┐   in parallelo   ┌── web-portal
         │  "T1 fatta" → controllo → ✓ commit → "ecco T2"        │                  │
         │                       ✗ → "ecco solo l'errore"        └──────────────────┘
         ▼
-   controllo finale per repo ─► branch feature/<id> con un commit per voce ─► la vostra PR di sempre
+   controllo finale per repo ─► branch feature/<id> con un commit per voce ─► rileggi, e scrive ticket e PR in bozza
 ```
 
 Niente worktree, niente merge e niente PR tra agenti: in parallelo vanno solo repo diversi (BE e FE).
@@ -28,16 +28,18 @@ modelli, permessi e problemi comuni. Per farlo fare a un agente: [PROMPT-SETUP.m
 
 ## Uso
 
-| Comando | Cosa fa |
+Il comando è uno solo. Da solo mostra tutti i piani; il resto lo capisce da quello che scrivi.
+
+| Scrivi | Cosa succede |
 |---|---|
-| `/plan <richiesta, #work item>` | Sceglie il template (o scrive il piano da zero), chiede solo i parametri mancanti, ti dà l'URL dell'HTML |
-| `/plan-calibrate` (alias `/plan-bootstrap`) | Bootstrap sui repo: stack, convenzioni del team, commit di esempio ed extra per ogni template |
-| `/plan-open 4821` | Apre l'HTML live |
-| `/plan-revise 4821 <modifica a parole>` | Modifica il piano con piccole operazioni, crea una nuova versione |
-| `/plan-run 4821 [T2,T3]` | Esegue il piano, o solo alcune voci |
-| `/plan-status 4821` | Stato compatto |
-| `/plan-fix 4821 T3 [nota]` | Un agente propone la correzione del piano per una voce fallita o bloccata |
-| `/plan-drift [base]` | Decisioni approvate toccate dal diff; l'agente analizza solo quei file |
+| `/plan #4821 aggiungi il codice SAP…` | Crea il piano (template o da zero) e ti dà l'indirizzo della pagina |
+| `/plan 4821` | Lo riapre, dal punto in cui è |
+| `/plan` | Tutti i piani: cosa tocca a te, cosa è fatto, cosa è da rivedere |
+| `/plan 4821 <modifica a parole>` | Cambia il piano |
+| `/plan calibra` | Una volta all'inizio: legge i repo e impara come lavora il team |
+
+Il resto si fa dalla pagina. Per chi preferisce scrivere: `/plan 4821 esegui [T2,T3]`, `/plan 4821 stato`,
+`/plan 4821 correggi T3 [nota]`, `/plan 4821 testi`, `/plan legacy <Entità>`, `/plan impara`, `/plan drift [base]`.
 
 ## I template
 
@@ -65,7 +67,7 @@ correggerne uno, mettete la copia in `.plans/templates/` con lo stesso `id`: vin
 Segnaposto `{{campo|snake}}`, `{{be.compile}}`, `{{fe.components.modal.name}}`; condizioni con `"if"`.
 I testi che il template non può sapere restano tra `⟨ ⟩` e l'esecuzione non parte finché non li completi.
 
-## Bootstrap sui vostri repo (`/plan-calibrate`)
+## Bootstrap sui vostri repo (`/plan calibra`)
 
 Si lancia dalla cartella che contiene i repo (o da un repo). Fa tutto in un giro, e alla fine ti fa
 **una sola domanda** per confermare.
@@ -141,26 +143,56 @@ per correggerli: `repos.<nome>.overrides.azure = { "url": "...", "project": "...
   le vostre scelte passate (*"obbligatorio solo da ora 5/6"*): è un suggerimento, non una risposta automatica.
 - **Per `team.json`.** I commenti di review che tornano spesso sono regole non scritte: il bootstrap li propone.
 
-## Approvazione
+## La pagina: tre momenti
 
-Un piano parte solo dopo il tuo **«Rivedi e approva»** nella pagina: una cosa per volta (obiettivo, decisioni,
-cosa cambia, prove) e all'ultimo passo l'ok. Senza pagina live: `plan.mjs approve <id>`.
-Le tue modifiche dalla pagina mantengono l'ok. Se invece un agente cambia decisioni, contratti, criteri o
-perimetro di una voce, il piano va riapprovato. Istruzioni e comandi di verifica non lo richiedono.
+La pagina mostra una cosa per volta, con un solo bottone principale. Passa da sola al momento giusto.
 
-I piani creati con la versione precedente vanno approvati una volta.
+**1. Decidi.** Le scelte vere arrivano come domande in parole semplici («Nei dati già salvati il codice manca. Cosa
+facciamo?»), con l'effetto di ogni risposta. Se cambi risposta il piano si aggiorna da solo, senza AI, e tiene le
+modifiche fatte a mano; se una non può restare, compare tra le cose da ricontrollare. Poi il riepilogo e **«Approva e
+parti»**.
+Un piano a rischio basso (un solo repo, niente database, niente API, nessuna domanda) salta tutto questo: una
+schermata con prima e dopo, e un sì.
 
-## Cosa mostra la pagina
+**2. Segui.** Una corsia per repo. Se un passo si ferma, una scheda dice cosa è successo e cosa puoi rispondere: per
+esempio «deve toccare un file non previsto. Lo aggiungo?». Dopo la risposta riparte da solo.
 
-- **Schermata prima e dopo**: schizzo dal template, o la schermata descritta in `screens` nel piano.
-- **Mappa delle modifiche**: database, API, schermata, e ciò che di solito cambia ma qui nessuno tocca.
-- **Contratto a specchio**: DTO Java contro tipi TypeScript e schemi zod, senza AI. Parte a fine esecuzione.
-  Legge le forme comuni: quello che non riconosce non lo segnala. Non blocca, avvisa.
-- **Griglia delle prove**: ogni criterio con i suoi test e le immagini di Playwright o Cypress.
-- **Regole di business nel codice**: proposte da `/plan-legacy`, arrivano agli agenti solo se le confermi.
-- **Mappa del rischio**: file del piano con più modifiche, correzioni e commenti di review nello storico.
-- **Corsie**: tempo, tentativi falliti e token per voce, se la vostra versione di opencode li fornisce.
-- **Chiusura**: testi per PR e work item. **Linea delle versioni**: prima e dopo di ogni modifica.
+**3. Chiudi.** Ogni criterio con chi l'ha provato; quelli senza test li provi tu. Poi «Prepara ticket e PR».
+
+**Vedi tutti i dettagli** apre il resto, un argomento per volta: obiettivo e scelte, passi (cosa riceve ogni agente,
+tempo, token), accordi tra BE e FE, cosa tocca, prove, casi simili, rischi e regole, versioni, domande al piano. Lì si
+modifica tutto. Alcune note:
+- **Contratto a specchio**: DTO Java contro tipi TypeScript e schemi zod. Legge le forme comuni: quello che non
+  riconosce non lo segnala. Non blocca, avvisa.
+- **Regole di business nel codice**: proposte da `/plan legacy`, arrivano agli agenti solo se le confermi.
+- **Token**: solo se la vostra versione di opencode li fornisce.
+
+**L'ok.** Le tue modifiche dalla pagina lo mantengono. Se un agente cambia decisioni, contratti, criteri o perimetro,
+il piano va riapprovato. Senza pagina: `plan.mjs answer <id> <domanda> <n>` e `plan.mjs approve <id>`.
+
+## Ticket e PR su Azure
+
+Prima di scrivere, la pagina mostra i testi: il commento per il ticket e una PR per repo, con branch di partenza e di
+arrivo. **«Scrivi su Azure»** poi, nell'ordine:
+1. fa il push dei branch del piano (mai forzato);
+2. apre una PR **in bozza** per repo, collegata al ticket;
+3. aggiunge un commento al ticket, con i link alle PR.
+
+Non cambia lo stato del ticket, non pubblica e non unisce le PR. Parte solo dal tuo clic, con i testi che hai appena
+riletto: nessun agente può farlo. Se si ferma a metà ti dice cosa ha già fatto, e «Riprova» continua da lì.
+Se esiste già una PR aperta da quel branch usa quella. Azure accetta 4000 caratteri: gli ultimi paragrafi restano nel
+piano. Preferisci farlo a mano? «Copia il testo», poi «L'ho fatto a mano».
+
+## Col senno di poi
+
+Un piano chiuso diventa una scheda di sola lettura: prima e dopo, cosa avevate deciso e scartato, prove, storia, link.
+Quando la apri, plan-kit guarda nel branch di arrivo se altri commit hanno cambiato i file che realizzano una vostra
+decisione. Se sì, chiede:
+- **Vale ancora**: lo segna e non lo richiede finché il codice non cambia di nuovo;
+- **Va aggiornata**: crea un piano nuovo (`4821-2`) che parte dalle decisioni di allora, e un agente lo completa.
+
+Dice *che* il codice è cambiato, non se la regola è stata violata: quello lo giudichi tu. Vede i commit che il tuo
+clone conosce, quindi dopo un `git fetch`.
 
 ## Fine esecuzione
 
@@ -188,7 +220,7 @@ Le modifiche di una voce fallita o bloccata vanno in uno **stash con nome** (`gi
 resta pulito per le voci successive e il tentativo non si perde. Le voci che non dipendono da quella
 continuano.
 
-Dalla pagina puoi:
+Dalla scheda in «Segui», o dai dettagli del passo, puoi:
 1. **Modificare la voce**: istruzioni, file consentiti, comandi, dipendenze.
 2. **Chiedere la correzione all'agente**: propone la modifica più piccola, tu la applichi.
 3. **Riprovare** con una nota per l'agente.
@@ -275,7 +307,7 @@ node .opencode/plugins/plan-kit/bin/plan.mjs <comando>
   templates | new <template> <id> --param k=v … | scan [--save] | example <repo> <sha> | team [be|fe]
   history [--no-azure] | similar <id> | similar --text "…" [--kind campo] | stats <tipo>
   validate | status | render | packet <id> <voce> [--shared] | check | test <id> <test>
-  patch <id> feedback.json | todo <id> <voce> retry|skip | rules-export | drift | registry | serve
+  answer <id> <domanda> <n> [--value x] | approve <id> | patch <id> feedback.json | todo <id> <voce> retry|skip | rules-export | drift | registry | serve
 ```
 
 ## Cosa verificare alla prima prova
@@ -296,7 +328,7 @@ opencode simulato. Il test end-to-end copre:
   la calibrazione usa `mvnw.cmd`.
 - **Bootstrap su repo grandi:** la scansione legge al massimo 6.000 file per repo e cerca gli esempi negli
   ultimi due anni. Se una convenzione esce sbagliata, correggila in `overrides` o in `team.json`.
-- **MCP Azure DevOps:** plan-kit chiama gli strumenti di sola lettura del server (elenco PR, commenti, work
-  item, ricerca) direttamente dal proprio codice. Così non passano dal modello, ma non mostrano nemmeno le
+- **MCP Azure DevOps:** plan-kit chiama gli strumenti del server (elenco PR, commenti, work item, ricerca; e, solo
+  dal bottone della pagina, creazione di PR e commento) direttamente dal proprio codice. Così non passano dal modello, ma non mostrano nemmeno le
   richieste di permesso che opencode mostra al modello. Se un nome o un parametro del vostro server è diverso,
   `plan_history` lo scrive tra gli errori e passa ad `az`.

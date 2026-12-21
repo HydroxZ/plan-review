@@ -63,7 +63,7 @@ export function driftMarkdown(hits) {
     L.push(`- **${h.decision}** ${h.title ?? ""} · piano ${h.plan} · ${h.repo}: ${files}`);
   }
   L.push("", "Se la logica è cambiata di proposito, aggiorna il piano (nuova versione della decisione).",
-    "Altrimenti controlla che la decisione sia ancora rispettata: `/plan-drift` in opencode fa l'analisi con l'agente solo su questi file.");
+    "Altrimenti controlla che la decisione sia ancora rispettata: `/plan drift` in opencode fa l'analisi con l'agente solo su questi file.");
   return L.join("\n") + "\n";
 }
 

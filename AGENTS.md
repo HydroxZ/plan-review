@@ -8,7 +8,7 @@ plan-kit**. Gli agenti che lo **usano** sono in `opencode/agents/`.
 ```
 installa.mjs                      copia opencode/ in <cartella dei repo>/.opencode e controlla l'ambiente
 opencode/agents/*.md              agenti di plan-kit (frontmatter V2: mode, steps, permissions)
-opencode/commands/*.md            comandi /plan… (agent: plan-architect, $ARGUMENTS)
+opencode/commands/*.md            un comando solo, /plan: passa il testo a plan_go
 opencode/plugins/plan-kit/
   index.js                        plugin V2: { id, setup(ctx) }, registra gli strumenti plan_* e avvia le sessioni
   lib/                            nucleo deterministico, senza AI, senza dipendenze npm
@@ -21,8 +21,13 @@ opencode/plugins/plan-kit/
     history.mjs, azure.mjs        storico dei casi simili; Azure via MCP di opencode o via az
     render.mjs, server.mjs        pagina HTML (template/plan.html) e server locale con SSE
     approval.mjs, outcome.mjs     ok dell'utente; criteri, misure, outcome.json, testi di chiusura
+    questions.mjs                 domande in parole semplici; la risposta ricostruisce il piano dal template
+    journey.mjs                   a che punto è un piano, passi fermi, archivio, col senno di poi
+    publish.mjs                   l'unico punto che scrive su Azure (push, PR in bozza, commento)
+    route.mjs                     cosa chiede il testo di /plan
     contract.mjs, insight.mjs     DTO contro tipi TS; schermate, rischio, regole legacy, idee di template
     checks.mjs, rules.mjs, drift.mjs   prove, regole Semgrep, controllo drift
+  playbooks/*.md                  istruzioni che plan_go dà all'agente, una per caso (nuovo, modifica, calibra…)
   templates/*.json                template campo, obbligatorieta, alert, modale + esempi di stack e team
   template/plan.html              la pagina: un solo file, JavaScript senza framework
   bin/plan.mjs                    CLI senza AI (validate, status, render, scan, history, similar…)
@@ -46,13 +51,18 @@ docs/                             configurazione, prompt, guida
 - **Gli strumenti restituiscono testo breve.** Ogni carattere va nel contesto del modello: riepiloghi, non
   JSON grezzo. I dati completi restano su disco.
 - **Azure:** in `azure.mjs` gli strumenti MCP si riconoscono per suffisso del nome. Gestiscono i nomi nuovi e
-  quelli vecchi del server Microsoft, e le risposte vanno lette in modo tollerante. Solo strumenti di lettura.
+  quelli vecchi del server Microsoft, e le risposte vanno lette in modo tollerante. Si legge ovunque; si scrive
+  **solo** da `publish.mjs`, chiamato dal bottone «Scrivi su Azure» della pagina. Mai da uno strumento `plan_*`, mai
+  senza l'hash dei testi che l'utente ha riletto, mai cambiando lo stato di un work item. Ogni scrittura va registrata
+  subito: riprovare non deve creare doppioni.
 - **Niente dati sensibili su disco:** niente token, niente URL con credenziali. Dai commenti di review
   togliere menzioni e id.
 - `.plans/` appartiene all'utente: non cancellare nulla. Le cache (`history.json`, `similar.json`) si
   possono ricostruire.
 
-- **Solo l'utente approva un piano.** Nessuno strumento `plan_*` deve poterlo fare.
+- **Solo l'utente approva un piano, risponde alle domande e scrive su Azure.** Nessuno strumento `plan_*` deve poterlo fare.
+- **La pagina mostra una cosa per volta**, in parole semplici: niente id (`T2`, `D1`), niente gergo. Quello che serve a
+  chi scrive codice sta in «Vedi tutti i dettagli».
 
 ## Verifica
 

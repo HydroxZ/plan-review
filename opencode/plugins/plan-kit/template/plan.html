@@ -4,58 +4,98 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Piano</title>
+<link rel="icon" href="data:,">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
-:root{--bg:#F4F4F1;--card:#fff;--line:#E2E2DC;--line2:#EDEDE8;--ink:#1A1A18;--ink2:#3D3D38;--mute:#5C5C55;--faint:#8A8A82;--blue:#1F4FC4;--blue-bg:#E8EEFB;--blue-ink:#163A92;--green:#1E7F4F;--green-bg:#DDF1E6;--green-ink:#145C38;--orange:#A15C07;--orange-bg:#FDECC8;--orange-ink:#7A4A06;--red:#B42318;--red-bg:#FBDDDA;--red-ink:#8E1B12;--purple-bg:#EDE7FB;--purple-ink:#4A2C8F}
+:root{--bg:#F5F6F8;--card:#fff;--line:#E4E6EB;--line2:#ECEEF2;--ink:#15171C;--ink2:#3A404C;--mute:#596070;--faint:#667085;--blue:#3350E0;--blue-bg:#ECEFFE;--blue-ink:#2438A8;--green:#1B6B45;--green-bg:#DDF1E6;--green-ink:#145C38;--orange:#8A5207;--orange-bg:#FFF6E5;--orange-ink:#7A4606;--red:#B42318;--red-bg:#FBDDDA;--red-ink:#8E1B12;--purple-bg:#EDE7FB;--purple-ink:#4A2C8F;--mono:ui-monospace,SFMono-Regular,Consolas,monospace}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 Inter,system-ui,sans-serif}
+section{display:flex;flex-direction:column;gap:14px}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Figtree,system-ui,sans-serif}
+#app{min-height:100vh;display:flex;flex-direction:column}
 a{color:var(--blue)}a:hover{color:var(--blue-ink)}
-.mono,code,pre{font-family:'JetBrains Mono',ui-monospace,monospace}
-h1{margin:0;font-size:30px;line-height:1.2;letter-spacing:-.01em}
-h2{margin:0;font-size:19px}
-h3{margin:0;font-size:15px;line-height:1.35}
-header.top{background:var(--ink);color:#F4F4F1;padding:12px 28px;display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:5}
-header.top .meta{display:flex;flex-wrap:wrap;gap:10px;align-items:center;font-size:13px}
-header.top .mono{color:#B8B8B0}
-main{max-width:1240px;margin:0 auto;padding:28px;display:flex;flex-direction:column;gap:32px}
-section{display:flex;flex-direction:column;gap:12px}
+:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+.mono,code,pre{font-family:var(--mono)}
+h1{margin:0;font-size:38px;line-height:1.2;letter-spacing:-.025em;text-wrap:balance}
+h2{margin:0;font-size:21px;line-height:1.3;letter-spacing:-.015em}
+h3{margin:0;font-size:16px;line-height:1.35}
+header.top{background:#fff;border-bottom:1px solid var(--line);padding:18px 32px;display:flex;flex-wrap:wrap;gap:12px 32px;align-items:center;justify-content:space-between}
+.crumb{font-size:16px;font-weight:600}.crumb a{color:var(--mute);text-decoration:none;font-weight:400}.crumb span{color:var(--mute);font-weight:400}
+.moments{display:flex;gap:6px;font-size:15px}.moments a,.moments span{padding:10px 18px;border-radius:999px;color:var(--mute);text-decoration:none}.moments .on{background:var(--ink);color:#fff;font-weight:600}.moments .off{opacity:.65}
+main.page{flex:1;width:100%;max-width:1160px;margin:0 auto;padding:44px 32px;display:flex;flex-direction:column;gap:28px}
+main.split{flex-direction:row;flex-wrap:wrap;gap:48px;align-items:flex-start}
+main.split>.main{flex:999 1 520px;min-width:0;display:flex;flex-direction:column;gap:22px}
+main.split>aside{flex:1 1 340px;min-width:0;display:flex;flex-direction:column;gap:12px}
+.lead{margin:0;font-size:17px;line-height:1.5;color:var(--ink2);max-width:70ch}
+.plain{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:12px;font-size:17px;line-height:1.45}
+.more{align-self:flex-start;padding:10px 0;font-size:16px;font-weight:600}
+footer.bar2{background:#fff;border-top:1px solid var(--line);position:sticky;bottom:0;z-index:3}
+footer.bar2>div{display:flex;flex-wrap:wrap;gap:14px;align-items:center;justify-content:space-between;min-height:86px;max-width:1160px;margin:0 auto;padding:18px 32px;font-size:16px;color:var(--ink2)}
+.acts{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.big{display:inline-flex;align-items:center;justify-content:center;min-height:50px;padding:0 28px;border-radius:14px;font:600 17px Figtree,system-ui,sans-serif;text-decoration:none;white-space:normal;border:1px solid #B9BFCA;background:#fff;color:var(--ink)}
+.big.go,button.big.go{background:var(--blue);border-color:var(--blue);color:#fff}.big.go:hover{color:#fff}.big:disabled,button.big.go:disabled{background:#D2D6DE;border-color:#D2D6DE;color:#4B515D;opacity:1}
+.big.flat{border-color:transparent;background:transparent;font-weight:400;padding:0 20px}
+.opt{display:flex;gap:14px;padding:17px 18px;border-radius:14px;cursor:pointer;background:#fff;box-shadow:inset 0 0 0 1px #D2D6DE}.opt.on{box-shadow:inset 0 0 0 2px var(--blue)}
+.opt input[type=radio]{width:20px;height:20px;margin:2px 0 0;flex:none;accent-color:var(--blue)}
+.opt b{font-size:17px;font-weight:600}.opt span{display:block;font-size:15px;line-height:1.45;color:var(--ink2);margin-top:4px}
+.panel{background:#fff;border:1px solid var(--line);border-radius:20px;padding:24px;display:flex;flex-direction:column;gap:16px;min-width:0}
+.rows{background:#fff;border:1px solid var(--line);border-radius:20px;padding:6px 26px}
+.rows>*{display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center;justify-content:space-between;padding:20px 0;border-bottom:1px solid var(--line2);font-size:16px}.rows>*:last-child{border-bottom:none}.rows b{font-size:17px;font-weight:600}.rows .txt{flex:1 1 380px;min-width:0}
+.ask{flex-direction:row;background:var(--orange-bg);border:2px solid #E0A33A;border-radius:20px;padding:26px;display:flex;flex-wrap:wrap;gap:20px 40px;align-items:center;justify-content:space-between}
+.ask>.txt{flex:1 1 460px;min-width:0;display:flex;flex-direction:column;gap:8px}.ask p{margin:0;font-size:16px;color:var(--ink2);overflow-wrap:anywhere}
+.dot{width:24px;height:24px;border-radius:50%;flex:none;display:grid;place-items:center;font-size:13px;font-weight:700;background:var(--line2);color:var(--mute)}.dot.ok{background:var(--green-ink);color:#fff}.dot.wait{background:#F6C26B;color:var(--ink)}.dot.run{background:var(--blue);color:#fff}
+.stepline{display:flex;gap:14px;align-items:center;font-size:16px;line-height:1.4}.stepline .t{flex:1;min-width:0;overflow-wrap:anywhere}.stepline .w{font-size:14px;color:var(--mute);white-space:nowrap}
+.ui{display:flex;flex-direction:column;gap:14px;font-size:15px}.ui .f{display:flex;flex-direction:column;gap:6px;color:var(--mute)}.ui .box{border:1px solid #D2D6DE;border-radius:8px;padding:11px 13px;min-height:44px;color:var(--ink);background:#fff}.ui .new{background:var(--blue-bg);border-radius:10px;padding:12px;margin:0 -12px;color:var(--blue-ink);font-weight:600}.ui .new .box{border:2px solid var(--blue)}.ui .gone{text-decoration:line-through}
+.ui .al{background:#FFF0CC;border:1px solid #E0A33A;border-radius:10px;padding:14px 16px;font-weight:600;color:var(--ink)}.ui .bt{align-self:flex-start;border:1px solid #D2D6DE;border-radius:10px;padding:10px 16px;font-weight:600;color:var(--ink)}.ui .mo{border:1px solid var(--line);box-shadow:0 8px 28px rgba(20,23,28,.14);border-radius:14px;padding:20px;text-align:center;color:var(--ink);font-weight:600}
+.pill{display:inline-block;align-self:flex-start;padding:7px 14px;border-radius:999px;font-size:15px;font-weight:600;white-space:nowrap}.pill.now{background:var(--blue-bg);color:var(--blue-ink)}.pill.look{background:#FFEFCF;color:var(--orange-ink)}.pill.done{background:var(--green-bg);color:var(--green-ink)}
+.seg{display:flex;background:var(--line);border-radius:999px;padding:4px}.seg button{min-height:44px;padding:0 22px;border:0;border-radius:999px;font-size:16px;font-weight:600;background:transparent;color:var(--ink2)}.seg button[aria-pressed=true]{background:#fff;color:var(--ink);box-shadow:0 1px 3px rgba(20,23,28,.18)}
+.tabs{display:flex;flex-wrap:wrap;gap:8px}.tabs button{min-height:46px;padding:0 20px;border-radius:999px;font-size:16px;font-weight:600;border:1px solid #D2D6DE;background:#fff;color:var(--ink2)}.tabs button[aria-pressed=true]{border-color:var(--blue);background:var(--blue-bg);color:var(--blue-ink)}
+.md{display:flex;flex-direction:column;gap:10px;font-size:16px;line-height:1.5;color:var(--ink2);overflow-wrap:anywhere}.md h3{color:var(--ink);margin-top:8px}.md p{margin:0}.md ul{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:5px}
+.rec h1{font-size:50px;line-height:1.08;letter-spacing:-.035em;max-width:18ch}.rec h2{font-size:24px}
+.story{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:20px}.story li{display:grid;grid-template-columns:12px minmax(0,1fr);gap:14px;font-size:16px}.story i{width:12px;height:12px;margin-top:6px;border-radius:50%;background:var(--blue)}.story i.w{background:#C77A12}.story b{display:block;font-weight:600}.story span span{font-size:15px;color:var(--mute)}
+.det{flex:1;width:100%;max-width:1320px;margin:0 auto;padding:40px 32px 56px;display:flex;gap:44px;align-items:flex-start}
+.det>nav{flex:0 0 220px;display:flex;flex-direction:column;gap:4px;position:sticky;top:20px}.det>nav a{min-height:46px;display:flex;align-items:center;padding:0 16px;border-radius:20px;font-size:16px;text-decoration:none;color:var(--ink2);white-space:nowrap}.det>nav a.on{background:#fff;color:var(--ink);font-weight:600;box-shadow:0 1px 3px rgba(20,23,28,.12)}
+.det>.body{flex:1;min-width:0;display:flex;flex-direction:column;gap:32px}
+.arch{max-width:960px;padding-top:64px;gap:32px}.arch h1{font-size:50px;line-height:1.08}
+.arch .item{text-decoration:none;color:var(--ink);padding:22px 0}.arch .item .txt{display:flex;flex-direction:column;gap:4px;color:var(--mute);font-size:16px}.arch .item b{font-size:18px;color:var(--ink)}
+.search{flex:1 1 320px}input.q[type=search]{min-height:54px;padding:0 20px;border:1px solid #B9BFCA;border-radius:999px;font-size:17px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .row{display:flex;flex-wrap:wrap;gap:16px}
 .grow{flex:999 1 520px;min-width:0}.side{flex:1 1 340px;min-width:0}
 .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr));gap:14px}
 .grid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:14px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px;display:flex;flex-direction:column;gap:10px;min-width:0}
-.label{font-size:11px;font-weight:700;letter-spacing:.08em;color:var(--mute);text-transform:uppercase}
-.muted{color:var(--mute)}.faint{color:var(--faint)}.small{font-size:12px}
-.chip{display:inline-block;font-size:11px;font-weight:600;border-radius:999px;padding:2px 9px;white-space:nowrap;background:#EDEDE8;color:var(--ink2)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:20px 22px;display:flex;flex-direction:column;gap:10px;min-width:0}
+.label{font-size:15px;font-weight:600;color:var(--mute)}
+.muted{color:var(--mute)}.faint{color:var(--faint)}.small{font-size:14px}
+.chip{display:inline-block;font-size:13px;font-weight:600;border-radius:999px;padding:2px 9px;white-space:nowrap;background:#ECEEF2;color:var(--ink2)}
 .chip.ok{background:var(--green-bg);color:var(--green-ink)}.chip.warn{background:var(--orange-bg);color:var(--orange-ink)}.chip.bad{background:var(--red-bg);color:var(--red-ink)}.chip.info{background:var(--blue-bg);color:var(--blue-ink)}.chip.purple{background:var(--purple-bg);color:var(--purple-ink)}.chip.dark{background:#F5C451;color:var(--ink)}
 .ok{color:var(--green)}.warn{color:var(--orange)}.bad{color:var(--red)}.info{color:var(--blue)}
-.ref{font:600 11px 'JetBrains Mono',monospace;background:var(--blue-bg);color:var(--blue-ink);border-radius:4px;padding:1px 5px;text-decoration:none;margin-right:3px;white-space:nowrap}
-button,.btn{font:500 13px Inter,system-ui,sans-serif;border-radius:8px;padding:0 13px;min-height:34px;cursor:pointer;border:1px solid #D4D4CC;background:#fff;color:var(--ink);white-space:nowrap}
+.ref{font:600 11px var(--mono);background:var(--blue-bg);color:var(--blue-ink);border-radius:4px;padding:1px 5px;text-decoration:none;margin-right:3px;white-space:nowrap}
+button,.btn{font:600 15px Figtree,system-ui,sans-serif;border-radius:12px;padding:0 16px;min-height:44px;cursor:pointer;border:1px solid #D2D6DE;background:#fff;color:var(--ink);white-space:nowrap}
 button:disabled{opacity:.5;cursor:not-allowed}
-button.sm{min-height:28px;font-size:12px;padding:0 10px}
+button.sm{min-height:36px;font-size:14px;padding:0 13px;border-radius:10px}
 button.primary{background:var(--blue);border-color:var(--blue);color:#fff}
-button.go{background:var(--green);border-color:var(--green);color:#fff}
+button.go{background:var(--blue);border-color:var(--blue);color:#fff}
 button.danger{background:var(--red);border-color:var(--red);color:#fff}
-button.ghost{background:transparent;color:#F4F4F1;border-color:#55554F}
+button.ghost{background:transparent;color:#F0F2F5;border-color:#55554F}
 .actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-table.t{width:100%;border-collapse:separate;border-spacing:0;overflow:clip;border:1px solid var(--line);border-radius:10px;background:#fff;font-size:13px}
-.t th,.t td{padding:9px 11px;text-align:left;border-bottom:1px solid var(--line2);vertical-align:top}
-.t thead th{background:#FAFAF7;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--mute);font-weight:600}
+table.t{width:100%;border-collapse:separate;border-spacing:0;overflow:clip;border:1px solid var(--line);border-radius:20px;background:#fff;font-size:15px}
+.t th,.t td{padding:14px 16px;text-align:left;border-bottom:1px solid var(--line2);vertical-align:top}
+.t thead th{background:#F8F9FB;font-size:15px;color:var(--mute);font-weight:600}
 .t tbody tr:last-child td,.t tbody tr:last-child th{border-bottom:none}
 .scroll{overflow-x:auto}
 pre.code{margin:0;background:var(--ink);color:#E9E9E2;border-radius:8px;padding:12px;font-size:12px;line-height:1.55;overflow-x:auto;white-space:pre}
-pre.out{margin:0;background:#FAFAF7;border:1px solid var(--line2);border-radius:8px;padding:10px;font-size:11.5px;line-height:1.5;overflow-x:auto;white-space:pre-wrap;max-height:260px}
-textarea,input[type=text]{width:100%;font:13px Inter,system-ui,sans-serif;border:1px solid var(--blue);border-radius:6px;padding:7px 9px;background:#fff;color:var(--ink)}
-textarea.mono{font:12px 'JetBrains Mono',monospace}
-label.f{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--mute)}
+pre.out{margin:0;background:#F8F9FB;border:1px solid var(--line2);border-radius:8px;padding:10px;font-size:11.5px;line-height:1.5;overflow-x:auto;white-space:pre-wrap;max-height:260px}
+textarea,input[type=text],input[type=search]{width:100%;font:16px Figtree,system-ui,sans-serif;border:1px solid #B9BFCA;border-radius:10px;padding:10px 13px;background:#fff;color:var(--ink)}
+textarea.mono{font:12px var(--mono)}
+label.f{display:flex;flex-direction:column;gap:6px;font-size:15px;color:var(--mute)}
 .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
 .stat{background:#fff;border:1px solid var(--line);border-radius:10px;padding:12px 16px}.stat b{display:block;font-size:26px;line-height:1.2}
-.bar{position:sticky;top:58px;z-index:4;background:var(--blue-bg);border:1px solid #C9D6F5;border-radius:12px;padding:12px 16px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;color:var(--blue-ink)}
-.alert{border-radius:12px;padding:12px 16px;font-size:13px;white-space:pre-wrap}.alert.bad{background:var(--red-bg);color:var(--red-ink)}.alert.warn{background:var(--orange-bg);color:var(--orange-ink)}
+.bar{position:sticky;top:10px;z-index:4;background:var(--blue-bg);border:1px solid #C6CEF8;border-radius:12px;padding:12px 16px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;color:var(--blue-ink)}
+.alert{border-radius:14px;padding:16px 20px;font-size:15px;white-space:pre-wrap}.alert.bad{background:var(--red-bg);color:var(--red-ink)}.alert.warn{background:var(--orange-bg);color:var(--orange-ink)}
 .todo{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start;padding:12px 16px;border-bottom:1px solid var(--line2)}
 .todo:last-child{border-bottom:none}.todo .ico{width:18px;flex:none;font-size:15px;line-height:1.35}
-.group{background:#FAFAF7;padding:9px 16px;border-bottom:1px solid var(--line2)}
+.group{background:#F8F9FB;padding:9px 16px;border-bottom:1px solid var(--line2)}
 .fail{border:1px solid #F3C3BD;background:#FEF6F5;border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:8px;flex:1 1 100%}
 .block{border:1px solid #F1D29B;background:#FFFAF0;border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:8px;flex:1 1 100%}
 .runs .run{display:flex;flex-wrap:wrap;gap:10px;align-items:center;border:1px solid var(--line2);border-radius:10px;padding:8px 12px;cursor:pointer;background:#fff;text-align:left;width:100%;min-height:auto}
@@ -64,23 +104,22 @@ label.f{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--mu
 #drawer .head{padding:14px 18px;border-bottom:1px solid var(--line2);display:flex;justify-content:space-between;align-items:center;gap:8px}
 #drawer .body{flex:1;overflow:auto;padding:16px 18px;display:flex;flex-direction:column;gap:10px}
 .wrap{overflow-wrap:anywhere}
-.step{border:1px solid var(--line2);border-radius:8px;padding:7px 10px;font:12px 'JetBrains Mono',monospace;color:var(--ink2);word-break:break-word}
-.msg-q{align-self:flex-end;max-width:85%;background:#F4F4F1;border-radius:12px;padding:9px 13px}
+.step{border:1px solid var(--line2);border-radius:8px;padding:7px 10px;font:12px var(--mono);color:var(--ink2);word-break:break-word}
+.msg-q{align-self:flex-end;max-width:85%;background:#F0F2F5;border-radius:12px;padding:9px 13px}
 .msg-a{white-space:pre-wrap}
-.toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 16px;border-radius:10px;font-size:13px;z-index:20;max-width:90vw}
-.viz{background:#F4F4F1;border-radius:8px;padding:14px;display:flex;flex-direction:column;gap:8px}
-.cell{background:#fff;border:1px solid #D4D4CC;border-radius:8px;padding:8px 10px;overflow-wrap:anywhere}
+.toast{position:fixed;bottom:104px;left:50%;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 16px;border-radius:10px;font-size:15px;z-index:20;max-width:90vw}
+.viz{background:#F0F2F5;border-radius:8px;padding:14px;display:flex;flex-direction:column;gap:8px}
+.cell{background:#fff;border:1px solid #D2D6DE;border-radius:8px;padding:8px 10px;overflow-wrap:anywhere}
 .cell.new{background:var(--blue-bg);border:2px solid var(--blue);color:var(--blue-ink)}.cell.gone{text-decoration:line-through;color:var(--mute)}.cell.diff{background:#F6C26B;border-color:#D99A2B}
 .sq{display:block;min-width:44px;height:30px;line-height:30px;border-radius:6px;text-align:center;font-weight:600;background:#fff;border:1px dashed var(--faint);color:var(--mute);padding:0 6px}
 .sq.ok{background:var(--green-ink);border:0;color:#fff}.sq.bad{background:#F6C26B;border:0;color:var(--ink)}
-.lane{position:relative;height:36px;background:#F4F4F1;border-radius:6px}
-.lane span{position:absolute;top:3px;height:30px;line-height:30px;border-radius:5px;padding:0 6px;font:600 12px/30px 'JetBrains Mono',monospace;overflow:hidden;white-space:nowrap;background:var(--green-ink);color:#fff;box-sizing:border-box;min-width:34px}
+.lane{position:relative;height:36px;background:#F0F2F5;border-radius:6px}
+.lane span{position:absolute;top:3px;height:30px;line-height:30px;border-radius:5px;padding:0 6px;font:600 12px/30px var(--mono);overflow:hidden;white-space:nowrap;background:var(--green-ink);color:#fff;box-sizing:border-box;min-width:34px}
 .lane span.run{background:var(--blue)}.lane span.bad{background:#F6C26B;color:var(--ink)}
-.steps{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:6px}.steps i{height:6px;border-radius:3px;background:#D4D4CC}.steps i.on{background:var(--blue)}
-.guide{max-width:820px;width:100%;margin:0 auto}.guide button{min-height:44px}
 .shot{width:100%;border:1px solid var(--line);border-radius:8px}
 .hl{outline:2px solid var(--blue);outline-offset:3px;border-radius:8px}
-@media (max-width:700px){main{padding:16px}header.top{position:static}.bar{top:0}}
+@media (max-width:820px){.det{flex-direction:column;gap:20px;padding:20px 16px 40px}.det>nav{position:static;flex:none;width:100%;flex-direction:row;overflow-x:auto}.det>.body{width:100%}}
+@media (max-width:700px){h1{font-size:29px}.rec h1,.arch h1{font-size:38px}header.top{padding:14px 16px}main.page{padding:26px 16px}main.split{gap:28px}.moments a,.moments span{padding:9px 14px}.rows{padding:4px 18px}.panel,.ask{padding:20px}footer.bar2>div{padding:12px 16px;min-height:0;gap:10px}footer.bar2 .acts{width:100%}footer.bar2 .big{flex:1 1 auto;padding:0 18px}}
 @media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
 </style>
 </head>
@@ -92,12 +131,13 @@ label.f{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--mu
 "use strict";
 let D = JSON.parse(document.getElementById("plan-data").textContent);
 const LIVE = !!D.live, TOKEN = D.token || "";
-const ID = D.plan.id;
+const ARCH = D.archive;
+const ID = ARCH ? null : D.plan.id;
 const CLI = "node .opencode/plugins/plan-kit/bin/plan.mjs";
-const ui = { edit: {}, open: {}, drawer: null, runCache: {}, packetCache: {}, toast: null };
+const ui = { edit: {}, open: {}, pick: {}, ask: {}, after: true, q: null, tab: 0, filter: 0, find: "", drawer: null, runCache: {}, packetCache: {}, toast: null };
 const KEY = "plan-kit:pending:" + ID;
 let pending = [];
-try { const p = JSON.parse(localStorage.getItem(KEY) || "null"); if (p && p.base === D.plan.version) pending = p.ops; } catch {}
+try { const p = JSON.parse(localStorage.getItem(KEY) || "null"); if (!ARCH && p && p.base === D.plan.version) pending = p.ops; } catch {}
 const savePending = () => { try { localStorage.setItem(KEY, JSON.stringify({ base: D.plan.version, ops: pending })); } catch {} };
 
 // ---------- tiny DOM helper: text always goes through text nodes
@@ -119,8 +159,8 @@ const P = () => D.plan, S = () => D.state;
 const chip = (text, cls = "") => h("span", { class: "chip " + cls }, text);
 const refs = (ids) => (ids || []).map((r) => h("a", { class: "ref", href: "#item-" + r, onclick: (e) => { e.preventDefault(); focusItem(r); } }, r));
 function focusItem(id) {
-  const el = document.getElementById("item-" + id);
-  if (!el) return;
+  let el = document.getElementById("item-" + id);
+  if (!el) { const s = sectionOf(id); if (!s) return; ui.jump = id; go("dettagli/" + s); return; }
   el.scrollIntoView({ block: "center" });
   el.classList.add("hl"); setTimeout(() => el.classList.remove("hl"), 1600);
 }
@@ -149,12 +189,13 @@ function refresh() {
   if (!LIVE) return;
   clearTimeout(refreshTimer);
   refreshTimer = setTimeout(async () => {
-    try { D = { ...D, ...(await api("/data", null, "GET")), live: true, token: TOKEN }; render(); } catch {}
+    try { D = { ...D, ...(await api("/data", null, "GET")), live: true, token: TOKEN }; ui.preview = null; render(); } catch {}
   }, 250);
 }
 if (LIVE) {
   const es = new EventSource("/api/events?t=" + TOKEN);
-  es.addEventListener("change", (e) => { const d = JSON.parse(e.data); if (String(d.id) === String(ID)) refresh(); });
+  let again = null;
+  es.addEventListener("change", (e) => { const d = JSON.parse(e.data); if (ARCH) { clearTimeout(again); if (!ui.find) again = setTimeout(() => location.reload(), 1500); return; } if (String(d.id) === String(ID)) refresh(); });
   es.addEventListener("log", (e) => {
     const d = JSON.parse(e.data);
     if (String(d.id) !== String(ID)) return;
@@ -222,28 +263,7 @@ function field(label, value, onSave, { area = false, mono = false, rows = 3 } = 
   return { el: h("label", { class: "f" }, label, el), read: () => el.value, onSave };
 }
 
-// ================= sections
-function topbar() {
-  const ex = S().execution || {};
-  const running = ex.status === "running";
-  const ready = !D.readiness.length && !pending.length;
-  const toApprove = !D.approved && (P().todos || []).length;
-  return h("header", { class: "top" },
-    h("div", { class: "meta" },
-      h("strong", { style: "font-size:14px" }, "plan-kit"),
-      h("span", { class: "mono" }, `.plans/${ID} · v${P().version}`),
-      chip(D.approved ? "Approvato" : "Da approvare", D.approved ? "ok" : "warn"),
-      ex.status && ex.status !== "idle" ? chip("Esecuzione: " + (RUN[ex.status] || [ex.status])[0], (RUN[ex.status] || ["", ""])[1]) : null,
-      h("span", { class: "mono", style: "color:" + (LIVE ? "#8FD8B0" : "#B8B8B0") + ";font-size:12px" }, LIVE ? "● runner collegato" : "○ offline: i bottoni copiano i comandi")),
-    h("div", { class: "actions" },
-      h("button", { class: "ghost", onclick: () => act(() => api("/check", { force: true }).then(() => toast("Controlli avviati")), `${CLI} check ${ID} --force`) }, "Controlla le prove"),
-      toApprove && !ui.guide ? h("button", { class: "primary", onclick: () => { ui.guide = 1; render(); window.scrollTo(0, 0); } }, "Rivedi e approva") : null,
-      running
-        ? h("button", { class: "danger", onclick: () => act(() => api("/stop"), "") }, "Ferma")
-        : h("button", { class: "go", disabled: !ready, title: ready ? "" : pending.length ? "Applica prima le modifiche" : D.readiness.join("\n"), onclick: () => act(() => api("/run", {}).then(() => toast("Esecuzione avviata")), `opencode: /plan-run ${ID}`) },
-          ex.status && ex.status !== "idle" ? "▶ Riprendi esecuzione" : "▶ Esegui piano")));
-}
-
+// ================= detail sections
 function pendingBar() {
   if (!pending.length) return null;
   return h("div", { class: "bar" },
@@ -258,9 +278,9 @@ function alerts() {
   if (!D.validation.ok) out.push(h("div", { class: "alert bad" }, "Il piano non è valido:\n" + D.validation.errors.slice(0, 8).map((e) => `✗ ${e.path}: ${e.msg}`).join("\n")));
   const open = (P().decisions || []).filter((d) => decisionStatus(d) === "proposed").map((d) => d.id);
   if (open.length) out.push(h("div", { class: "alert warn" }, `Prima di eseguire approva o scarta le decisioni: ${open.join(", ")}`));
-  for (const r of D.readiness.filter((x) => x.startsWith("Da completare"))) out.push(h("div", { class: "alert warn" }, r + " (testi tra ⟨ ⟩: modificali qui o con /plan-revise)"));
-  if (D.team === null) out.push(h("div", { class: "alert warn" }, "Gli agenti non conoscono ancora le convenzioni del team (.plans/team.json). Lancia /plan-calibrate una volta: legge i repo e le salva."));
-  if (P().template && P().template.calibrated === false) out.push(h("div", { class: "alert warn" }, "Profilo dello stack non calibrato: comandi e percorsi sono i default Spring Boot + React. Lancia /plan-calibrate una volta sui vostri repo."));
+  for (const r of D.readiness.filter((x) => x.startsWith("Da completare"))) out.push(h("div", { class: "alert warn" }, r + " (testi tra ⟨ ⟩: modificali qui o con /plan " + ID + " …)"));
+  if (D.team === null) out.push(h("div", { class: "alert warn" }, "Gli agenti non conoscono ancora le convenzioni del team (.plans/team.json). Lancia /plan calibra una volta: legge i repo e le salva."));
+  if (P().template && P().template.calibrated === false) out.push(h("div", { class: "alert warn" }, "Profilo dello stack non calibrato: comandi e percorsi sono i default Spring Boot + React. Lancia /plan calibra una volta sui vostri repo."));
   if (D.proposals.length) out.push(h("div", { class: "alert warn" }, D.proposals.length === 1 ? "1 proposta di modifica in attesa · " : `${D.proposals.length} proposte di modifica in attesa · `, h("a", { href: "#proposte" }, "vedi")));
   return out;
 }
@@ -269,11 +289,11 @@ function brief() {
   const p = P();
   const constraints = p.constraints || [];
   return h("section", null,
-    h("div", { class: "card", style: "padding:22px 26px" },
+    h("div", { class: "card" },
       h("div", { class: "row" },
         h("div", { class: "grow", style: "display:flex;flex-direction:column;gap:10px" },
           h("div", { class: "label" }, "Obiettivo", p.template ? h("span", { style: "margin-left:8px" }, chip("template " + p.template.id, "purple")) : null),
-          h("h1", null, p.title),
+          h("h2", null, p.title),
           p.why ? h("p", { style: "margin:0;font-size:15px;color:var(--ink2)" }, h("strong", { style: "color:var(--ink)" }, "Perché: "), p.why) : null,
           h("div", { class: "actions small" }, (p.links || []).map((l) => h("a", { href: l.url, target: "_blank", rel: "noopener" }, l.label))),
           p.template ? h("details", null, h("summary", { class: "small muted" }, "Parametri del template"),
@@ -370,10 +390,10 @@ function decisions() {
           d.rejected ? h("div", { class: "small muted" }, h("strong", { style: "color:var(--ink)" }, "Scartata: "), d.rejected) : null,
           h("div", null, refs(d.covers)),
           h("div", { class: "actions" },
-            h("button", { class: "sm go", onclick: () => queue({ op: "set", path: "decisions/" + d0.id + "/status", value: "approved" }, d0.id + " approvata") }, "Approva"),
+            st === "approved" ? null : h("button", { class: "sm go", onclick: () => queue({ op: "set", path: "decisions/" + d0.id + "/status", value: "approved" }, d0.id + " approvata") }, "Approva"),
             h("button", { class: "sm", onclick: () => queue({ op: "set", path: "decisions/" + d0.id + "/status", value: "rejected" }, d0.id + " scartata") }, "Scarta"),
             h("button", { class: "sm", onclick: open }, "Modifica"),
-            h("button", { class: "sm primary", onclick: () => act(() => api("/agent", { kind: "alt", target: d0.id }).then((r) => openRun(r.runId)), `opencode: /plan-fix ${ID} ${d0.id} "proponi un'alternativa"`) }, "▶ Alternativa"))),
+            h("button", { class: "sm primary", onclick: () => act(() => api("/agent", { kind: "alt", target: d0.id }).then((r) => openRun(r.runId)), `opencode: /plan ${ID} proponi un'alternativa a ${d0.id}`) }, "▶ Alternativa"))),
         (close) => {
           const t = field("Titolo", d.title), w = field("Perché", d.why || "", null, { area: true }), r = field("Alternativa scartata", d.rejected || "", null, { area: true, rows: 2 });
           return h("div", { style: "display:flex;flex-direction:column;gap:8px" }, t.el, w.el, r.el, h("div", { class: "actions" },
@@ -555,7 +575,7 @@ function todoRow(t0) {
   const [ico, label, cls] = TODO[ts.status] || ["?", ts.status, ""];
   const key = "t-" + t0.id;
   const size = D.packets[t0.id]?.size;
-  const row = h("div", { class: "todo", id: "item-" + t0.id, style: ts.status === "running" ? "background:#F3F6FD" : "" },
+  const row = h("div", { class: "todo", id: "item-" + t0.id, style: ts.status === "running" ? "background:#F4F6FF" : "" },
     h("span", { class: "ico " + cls, "aria-hidden": "true" }, ico),
     h("span", { class: "mono small muted", style: "width:28px;flex:none;padding-top:1px" }, t0.id),
     h("div", { style: "flex:1 1 360px;min-width:0;display:flex;flex-direction:column;gap:3px" },
@@ -596,8 +616,8 @@ function failurePanel(t0, ts) {
     hint,
     h("div", { class: "actions" },
       h("button", { class: "sm", onclick: open("t-" + t0.id) }, "Modifica la voce"),
-      h("button", { class: "sm primary", onclick: () => act(() => api("/agent", { kind: "fix", target: t0.id, text: hint.value }).then((r) => openRun(r.runId)), `opencode: /plan-fix ${ID} ${t0.id}`) }, "▶ Chiedi la correzione"),
-      h("button", { class: "sm", onclick: () => act(() => api("/todo/" + t0.id, { action: "retry", hint: hint.value }).then(() => toast("In coda: premi «Riprendi esecuzione»")), `${CLI} todo ${ID} ${t0.id} retry --hint "…"`) }, "Riprova"),
+      h("button", { class: "sm primary", onclick: () => act(() => api("/agent", { kind: "fix", target: t0.id, text: hint.value }).then((r) => openRun(r.runId)), `opencode: /plan ${ID} correggi ${t0.id}`) }, "▶ Chiedi la correzione"),
+      h("button", { class: "sm", onclick: () => act(() => api("/todo/" + t0.id, { action: "retry", hint: hint.value }).then(() => toast("In coda: premi «Riprendi»")), `${CLI} todo ${ID} ${t0.id} retry --hint "…"`) }, "Riprova"),
       h("button", { class: "sm", onclick: () => act(() => api("/todo/" + t0.id, { action: "skip" }), `${CLI} todo ${ID} ${t0.id} skip`) }, "Salta")));
 }
 function blockedPanel(t0, ts) {
@@ -608,7 +628,7 @@ function blockedPanel(t0, ts) {
     prop ? proposalCard(prop, true) : null,
     h("div", { class: "actions" },
       h("button", { class: "sm", onclick: open("t-" + t0.id) }, "Modifica la voce"),
-      h("button", { class: "sm primary", onclick: () => act(() => api("/agent", { kind: "fix", target: t0.id }).then((r) => openRun(r.runId)), `opencode: /plan-fix ${ID} ${t0.id}`) }, "▶ Chiedi la correzione"),
+      h("button", { class: "sm primary", onclick: () => act(() => api("/agent", { kind: "fix", target: t0.id }).then((r) => openRun(r.runId)), `opencode: /plan ${ID} correggi ${t0.id}`) }, "▶ Chiedi la correzione"),
       h("button", { class: "sm", onclick: () => act(() => api("/todo/" + t0.id, { action: "retry" }), `${CLI} todo ${ID} ${t0.id} retry`) }, "Riprova così"),
       h("button", { class: "sm", onclick: () => act(() => api("/todo/" + t0.id, { action: "skip" }), `${CLI} todo ${ID} ${t0.id} skip`) }, "Salta")));
 }
@@ -628,7 +648,7 @@ function todoEditor(t0, t, close) {
     queue({ op: "merge", path: "todos/" + t0.id, value }, t0.id + " modificata");
     close();
   };
-  return h("div", { class: "todo", style: "background:#FAFAF7" }, h("div", { style: "flex:1 1 100%;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:10px" },
+  return h("div", { class: "todo", style: "background:#F8F9FB" }, h("div", { style: "flex:1 1 100%;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:10px" },
     text.el, deps.el, ins.el, files.el, done.el,
     h("div", { class: "actions", style: "align-self:end" }, h("button", { class: "primary", onclick: save }, "Aggiungi alle modifiche"), h("button", { onclick: close }, "Annulla"),
       h("span", { class: "small muted" }, "Dopo «Applica», solo questa voce e quelle che ne dipendono ripartono."))));
@@ -735,7 +755,7 @@ function riskView() {
   const top = r[0].score;
   return h("section", null, h("div", { class: "actions", style: "justify-content:space-between" }, h("h2", null, "Mappa del rischio"), h("span", { class: "small muted" }, "File nel perimetro del piano: più scuro, più modifiche, correzioni e commenti di review in passato")),
     h("div", { style: "display:flex;flex-wrap:wrap;gap:6px" }, r.map((f) => {
-      const k = f.score / top, [bg, ink] = k > .66 ? ["#A34E08", "#fff"] : k > .33 ? ["#F6C26B", "#1A1A18"] : ["#FBE7C4", "#1A1A18"];
+      const k = f.score / top, [bg, ink] = k > .66 ? ["#95460A", "#fff"] : k > .33 ? ["#F6C26B", "#15171C"] : ["#F9E6C2", "#15171C"];
       return h("div", { style: `flex:${Math.max(1, Math.round(k * 5))} 1 ${Math.round(150 + k * 130)}px;min-height:${Math.round(64 + k * 40)}px;background:${bg};color:${ink};border-radius:8px;padding:10px 12px`, title: f.repo + "/" + f.file },
         h("strong", { class: "wrap" }, f.file.split("/").pop()), h("div", { class: "small" }, `${f.changes} modifiche · ${f.fixes} correzioni · ${f.reviews} commenti`));
     })));
@@ -744,47 +764,11 @@ function riskView() {
 function businessRules() {
   const list = D.businessRules || [];
   if (!list.length) return null;
-  const set = (r, status) => act(() => api("/business/" + r.id, { status }).then(refresh), "Apri la pagina con /plan-open " + ID);
+  const set = (r, status) => act(() => api("/business/" + r.id, { status }).then(refresh), "/plan " + ID);
   return h("section", null, h("div", { class: "actions", style: "justify-content:space-between" }, h("h2", null, "Regole di business nel codice"), h("span", { class: "small muted" }, "Solo quelle che confermi arrivano agli agenti")),
     h("div", { class: "card", style: "padding:0;gap:0" }, list.map((r) => h("div", { class: "todo" },
       h("div", { style: "flex:1 1 400px;min-width:0" }, h("strong", null, r.text), h("div", { class: "small faint mono wrap" }, `${r.repo}/${r.file}:${r.line} · ${r.code}`), r.moved ? h("div", { class: "small warn" }, "Questa riga non c'è più nel file: ricontrolla la regola") : null),
       r.status === "confirmed" ? chip("Confermata", "ok") : h("div", { class: "actions" }, h("button", { class: "sm go", onclick: () => set(r, "confirmed") }, "Confermo"), h("button", { class: "sm", onclick: () => set(r, "rejected") }, "Non è una regola"))))));
-}
-
-function closing() {
-  const c = D.closing;
-  if (!c) return null;
-  const box = (title, text) => h("details", { class: "card" }, h("summary", null, h("strong", null, title)), h("pre", { class: "out" }, text),
-    h("div", null, h("button", { class: "sm primary", onclick: () => navigator.clipboard.writeText(text).then(() => toast("✓ copiato"), () => toast("✗ copia non permessa dal browser: seleziona il testo")) }, "Copia")));
-  return h("section", null, h("div", { class: "actions", style: "justify-content:space-between" }, h("h2", null, "Chiusura"), h("span", { class: "small muted" }, "Testi pronti: li pubblichi tu")),
-    h("div", { class: "grid2" }, Object.entries(c.prs).map(([repo, p]) => box(`PR · ${repo}${p.branch ? " · " + p.branch : ""}`, p.text)), box("Commento al work item", c.workItem)));
-}
-
-// ---------- guided review: one thing at a time, the yes at the end
-function guide() {
-  const p = P(), ds = (p.decisions || []).filter((d) => !["rejected", "superseded"].includes(decisionStatus(d)));
-  const own = ds.filter((d) => d.approvedBy !== "template"), std = ds.filter((d) => d.approvedBy === "template");
-  const list = (items) => h("ul", { style: "margin:0;padding-left:20px;display:flex;flex-direction:column;gap:8px;font-size:15px" }, items.map((x) => h("li", null, x)));
-  const exit = (id) => { ui.guide = null; render(); if (id) focusItem(id); };
-  const steps = [["Obiettivo", () => [h("h1", null, p.title), p.why ? h("p", { style: "margin:0;font-size:16px" }, p.why) : null, h("div", { class: "label" }, "Fatto quando"), list((p.acceptance || []).map((a) => a.text)), (p.constraints || []).length ? [h("div", { class: "label" }, "Vincoli"), list(p.constraints.map((v) => v.text))] : null]]];
-  own.forEach((d, i) => steps.push([`Decisione ${i + 1} di ${own.length}`, () => [h("h1", null, d.title), d.why ? h("p", { style: "margin:0;font-size:16px" }, d.why) : null, d.rejected ? h("p", { class: "muted", style: "margin:0" }, h("strong", null, "Scartata: "), d.rejected) : null], d]));
-  if (std.length) steps.push(["Scelte standard", () => [h("h1", null, "Queste le fa sempre il template"), list(std.map((d) => [d.title, d.why ? h("div", { class: "small muted" }, d.why) : null]))]]);
-  if ((p.contracts || []).length || D.screens.length) steps.push(["Cosa cambia", () => [screens(), (p.contracts || []).map((c) => h("div", null, h("strong", null, c.title || c.id), h("pre", { class: "code", style: "margin-top:6px" }, pendingValue("contracts/" + c.id + "/body", c.body))))]]);
-  const gaps = (D.acceptance || []).filter((a) => !a.tests.some((t) => (byId(p.tests, t) || {}).run)), checks = (p.assumptions || []).filter((a) => a.kind === "check" && !a.checked);
-  steps.push(["Prove", () => [h("h1", null, "Come sapremo che funziona"), list((p.tests || []).map((t) => [t.text, t.run ? null : h("span", { class: "warn" }, " (nessun comando: da provare a mano)")])), gaps.length ? h("div", { class: "alert warn" }, "Senza un test automatico: " + gaps.map((a) => a.id + " " + a.text).join(" · ")) : null, checks.length ? [h("div", { class: "label" }, "Da non dimenticare"), list(checks.map((a) => a.text))] : null]]);
-  const left = own.filter((d) => decisionStatus(d) === "proposed"), stop = [...left.map((d) => `Decisione aperta: ${d.title}`), ...D.readiness.filter((r) => !/^Decisioni ancora|^Piano da/.test(r))];
-  steps.push(["Approva", () => [h("h1", null, stop.length ? "Manca ancora qualcosa" : "Tutto visto"), stop.length ? list(stop) : h("p", { style: "margin:0;font-size:16px" }, `Approvi la v${pending.length ? p.version + 1 : p.version}: ${(p.todos || []).length} voci su ${Object.keys(p.repos || {}).join(" e ")}. Se dopo cambiano decisioni, contratti o perimetro per mano di un agente, te lo richiedo.`), pending.length ? h("p", { class: "muted", style: "margin:0" }, "Modifiche che applico prima: " + pending.map((x) => x.label).join(" · ")) : null]]);
-  const n = Math.min(ui.guide, steps.length), [name, body, dec] = steps[n - 1], go = (k) => { ui.guide = k; render(); window.scrollTo(0, 0); };
-  const approve = () => act(async () => { if (pending.length) { await api("/patch", { ops: pending.map((x) => x.op), reason: "revisione guidata" }); pending = []; savePending(); } await api("/approve"); ui.guide = null; toast("✓ piano approvato: puoi eseguirlo"); refresh(); }, `${CLI} approve ${ID}`);
-  return h("section", { class: "guide", "aria-label": "Revisione guidata" },
-    h("div", { class: "actions", style: "justify-content:space-between" }, h("strong", null, `${n} · ${name}`), h("div", { class: "actions" }, h("span", { class: "muted" }, `${n} di ${steps.length}`), h("button", { onclick: () => exit() }, "Vista completa"))),
-    h("div", { class: "steps", "aria-hidden": "true" }, steps.map((_, i) => h("i", { class: i < n ? "on" : "" }))),
-    h("div", { class: "card", style: "padding:26px;gap:16px" }, body()),
-    h("div", { class: "actions", style: "justify-content:space-between" }, n > 1 ? h("button", { onclick: () => go(n - 1) }, "Indietro") : h("span"),
-      h("div", { class: "actions" },
-        dec ? h("button", { onclick: () => { ui.edit["d-" + dec.id] = true; exit(dec.id); } }, "Cambia") : null,
-        n < steps.length ? h("button", { class: "primary", onclick: () => { if (dec && decisionStatus(dec) !== "approved") queue({ op: "set", path: "decisions/" + dec.id + "/status", value: "approved" }, dec.id + " approvata"); go(n + 1); } }, dec ? "Va bene" : "Avanti")
-          : h("button", { class: "go", disabled: !!stop.length, onclick: approve }, "Approva piano"))));
 }
 
 function history() {
@@ -798,7 +782,7 @@ function history() {
     hist.slice().reverse().map((x) => h("div", null,
       h("div", null, h("strong", null, "v" + x.version), h("span", { class: "small faint" }, ` · ${(x.at || "").slice(0, 16).replace("T", " ")} · ${x.by || ""}`)),
       x.reason ? h("div", { class: "small muted" }, x.reason) : null,
-      x.ops?.length ? h("details", null, h("summary", { class: "small" }, `${x.ops.length} modifiche`), h("pre", { class: "out" }, x.ops.join("\n"))) : null)),
+      x.ops?.length ? h("details", null, h("summary", { class: "small" }, plural(x.ops.length, "modifica", "modifiche")), h("pre", { class: "out" }, x.ops.join("\n"))) : null)),
     hist.length ? null : h("span", { class: "muted" }, "Nessuna versione")));
 }
 
@@ -840,7 +824,7 @@ function drawer() {
   if (d.type === "command") {
     title = "Comando";
     body = [h("p", { style: "margin:0" }, "Il runner non è collegato. Esegui questo comando (già copiato negli appunti):"), h("pre", { class: "code" }, d.cmd || "—"),
-      h("p", { class: "small muted", style: "margin:0" }, "Per i bottoni dal vivo apri il piano da opencode con /plan-open " + ID + ".")];
+      h("p", { class: "small muted", style: "margin:0" }, "Per i bottoni dal vivo apri il piano da opencode con /plan " + ID + ".")];
   } else if (d.type === "shots") {
     title = "Immagini di " + d.title;
     body = LIVE ? d.list.map((f) => h("img", { class: "shot", alt: "Schermata del test " + f, src: `/api/plans/${encodeURIComponent(ID)}/shots/${f}?t=${TOKEN}` })) : [h("span", null, `Sono in .plans/${ID}/shots/`)];
@@ -858,7 +842,7 @@ function drawer() {
       h("div", { class: "actions" }, chip((RUN[r.status] || [r.status])[0], (RUN[r.status] || ["", ""])[1]), r.sessionID ? h("span", { class: "small faint mono" }, "sessione " + r.sessionID) : null),
       (r.log || []).map((l) => h("div", { class: "step" }, l.line)),
       r.status === "running" ? h("div", { class: "small info" }, "in corso…") : null,
-      r.summary ? h("div", { class: "card", style: "background:" + (["fail", "failed"].includes(r.status) ? "#FEF6F5" : "#F6FBF8") }, h("strong", null, "Risultato"), h("div", { style: "white-space:pre-wrap" }, r.summary),
+      r.summary ? h("div", { class: "card", style: "background:" + (["fail", "failed"].includes(r.status) ? "#FEF6F5" : "#F3FAF6") }, h("strong", null, "Risultato"), h("div", { style: "white-space:pre-wrap" }, r.summary),
         (r.findings || []).map((f) => h("div", { class: "small" }, f.severity ? chip(f.severity, f.severity === "high" ? "bad" : "warn") : null, " ", f.text, f.file ? h("span", { class: "mono faint" }, " · " + f.file) : null))) : null,
       D.proposals.filter((p) => r.sessionID && p.target === r.target).map((p) => proposalCard(p, true))];
   }
@@ -867,23 +851,301 @@ function drawer() {
     h("div", { class: "body" }, body));
 }
 
+// ================= views: one thing at a time. The address keeps the view; without one, the plan's own moment.
+const view = () => decodeURIComponent(location.hash.slice(1));
+function go(v) { ui.edit = {}; if (view() === v) { render(); window.scrollTo(0, 0); } else location.hash = v; }
+window.addEventListener("hashchange", () => { render(); if (!ui.jump) window.scrollTo(0, 0); else { const id = ui.jump; ui.jump = null; focusItem(id); } });
+const HOME = { decide: "decidi", follow: "segui", close: "chiudi", done: "scheda" };
+const current = () => view() || HOME[D.moment];
+const to = (v) => ({ href: "#" + v, onclick: (e) => { e.preventDefault(); go(v); } });
+const more = (sec) => h("a", { class: "more", ...to("dettagli/" + sec) }, "Vedi tutti i dettagli");
+const day = (at) => at ? new Date(at).toLocaleDateString("it-IT", { day: "numeric", month: "long" }) : "";
+const nameOf = (repo) => D.names[repo] || repo;
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+const copyText = (text) => navigator.clipboard.writeText(text).then(() => toast("✓ copiato"), () => toast("✗ copia non permessa dal browser: seleziona il testo"));
+const busy = (key, fn) => async () => { if (ui.busy) return; ui.busy = key; render(); try { await fn(); } catch (e) { toast("✗ " + e.message); } ui.busy = null; refresh(); render(); };
+
+function header() {
+  const order = ["decide", "follow", "close"], at = order.indexOf(D.moment), cur = current(), shown = cur === "azure" ? "chiudi" : cur;
+  const crumb = h("div", { class: "crumb" }, LIVE ? h("a", { href: "/?t=" + TOKEN }, "Piani") : h("span", null, "Piani"), h("span", { "aria-hidden": "true", style: "padding:0 8px" }, "/"), P().title, " ", h("span", null, "#" + ID));
+  let right;
+  if (D.moment === "done") right = h("nav", { class: "moments", "aria-label": "Viste" }, h("a", { class: cur === "scheda" ? "on" : "", ...to("scheda") }, "Scheda"), h("a", { class: cur.startsWith("dettagli") ? "on" : "", ...to("dettagli/passi") }, "Dettagli"));
+  else if (D.short && D.moment === "decide") right = h("span", { class: "pill done" }, "Rischio basso");
+  else right = h("nav", { class: "moments", "aria-label": "Momenti" }, order.map((m, i) => { const v = HOME[m], label = ["Decidi", "Segui", "Chiudi"][i]; return i > at ? h("span", { class: "off" }, label) : h("a", { class: shown === v ? "on" : "", "aria-current": shown === v ? "step" : null, ...to(v) }, label); }));
+  return h("header", { class: "top" }, crumb, right);
+}
+const foot = (status, ...acts) => h("footer", { class: "bar2" }, h("div", null, h("span", { role: "status" }, LIVE ? status : "Copia statica: i bottoni ti danno il comando da lanciare"), h("div", { class: "acts" }, acts)));
+const btn = (label, onclick, { main = false, off = false, flat = false, id } = {}) => h("button", { class: "big" + (main ? " go" : "") + (flat ? " flat" : ""), disabled: off || (!!ui.busy && main), onclick, id }, label);
+
+// ---------- the screen, today or after
+function sketch(s, after) {
+  const list = (s.items || []).filter((i) => (after ? i.state !== "removed" : i.state !== "new"));
+  return h("div", { class: "panel ui" }, h("div", { style: "font-size:18px;font-weight:600" }, s.title), list.map((i) => {
+    const mark = after && (i.state === "new" || i.state === "changed"), gone = i.state === "removed";
+    if (i.kind === "alert") return h("div", { class: "al" }, i.label);
+    if (i.kind === "button") return h("div", { class: "bt" }, i.label);
+    if (i.kind === "modal") return h("div", { class: "mo" }, i.label, i.note ? h("div", { style: "font-weight:400;margin-top:6px" }, i.note) : null);
+    if (i.kind === "text") return h("div", { class: mark ? "new" : gone ? "gone" : "" }, i.label);
+    return h("div", { class: "f" + (mark ? " new" : "") + (gone ? " gone" : "") }, h("span", null, i.label, after && i.required ? " *" : ""), h("div", { class: "box", "aria-hidden": "true" }));
+  }));
+}
+
+// ---------- 1. decidi
+const isApproved = () => D.moment !== "decide";
+async function approve() {
+  if (!LIVE) return showCommand(`${CLI} approve ${ID}`);
+  await busy("approve", async () => {
+    if (pending.length) { await api("/patch", { ops: pending.map((x) => x.op), reason: "modifiche dalla pagina" }); pending = []; savePending(); }
+    const r = await api("/approve", { run: true });
+    toast(r.running ? "✓ approvato: il lavoro parte" : `✓ approvato. Per partire: /plan ${ID} esegui`);
+    ui.q = null; if (view()) go("");
+  })();
+}
+const otherBlocks = () => D.readiness.filter((r) => !/^Decisioni ancora|^Piano da/.test(r));
+
+function decide() {
+  const loose = D.proposals.filter((p) => !(P().todos || []).some((t) => t.id === p.target));
+  if (D.short && !isApproved() && !loose.length) return shortPath();
+  const qs = D.questions, first = qs.findIndex((q) => q.open), i = ui.q ?? (first < 0 ? null : first), q = i == null ? null : qs[Math.min(i, qs.length - 1)];
+  const s = (D.screens || [])[0], aside = s ? h("aside", null, h("div", { style: "font-weight:600" }, "Come cambia la schermata"), sketch(s, true), s.sketch ? h("span", { class: "small muted" }, "È uno schizzo: la posizione esatta si decide scrivendo il codice.") : null) : null;
+  let body, bar;
+  if (loose.length) {
+    const p = loose[0];
+    body = [h("div", { class: "muted" }, "Una proposta aspetta la tua risposta"), h("h1", null, p.title), p.rationale ? h("p", { class: "lead" }, p.rationale) : null,
+      h("details", null, h("summary", null, "Cosa cambia nel piano"), h("pre", { class: "out" }, (p.ops || []).map(describeOp).join("\n")))];
+    bar = foot("Puoi sempre tornare indietro dalle versioni", btn("No, resta com'è", () => act(() => api(`/proposals/${p.id}/reject`).then(refresh), "")), btn("Sì, cambia così", busy("prop", () => api(`/proposals/${p.id}/apply`)), { main: true }));
+  } else if (q) {
+    const pick = ui.pick[q.id] ?? q.pick, o = q.options[pick], waiting = (S().runs || []).find((r) => r.kind === "alt" && r.target === q.decision && r.status === "running");
+    const typed = ui.ask[q.id] ?? q.value ?? "";
+    body = [h("div", { class: "muted" }, `Domanda ${i + 1} di ${qs.length}`), h("h1", null, q.text), q.detail ? h("p", { class: "lead" }, q.detail) : null,
+      h("div", { role: "radiogroup", "aria-label": q.text, style: "display:flex;flex-direction:column;gap:10px" }, q.options.map((x, k) => {
+        const r = h("input", { type: "radio", name: "risposta", id: `r-${q.id}-${k}`, onchange: () => { ui.pick[q.id] = k; render(); } }); r.checked = k === pick;
+        return h("label", { class: "opt" + (k === pick ? " on" : ""), for: r.id }, r, h("div", null, h("b", null, x.label), x.effect || x.recommended ? h("span", null, x.recommended ? "Consigliato. " : "", x.effect) : null));
+      })),
+      o.ask ? h("label", { class: "f", style: "max-width:420px" }, o.ask.label, (() => { const el = h("input", { type: "text", id: "ask-" + q.id, value: typed, oninput: (e) => { ui.ask[q.id] = e.target.value; } }); return el; })()) : null,
+      waiting ? h("p", { class: "lead", role: "status" }, "Un agente sta preparando un'alternativa: compare qui appena è pronta.") : null];
+    const next = () => {
+      const v = ui.ask[q.id] ?? q.value;
+      if (o.alt) return act(() => api("/agent", { kind: "alt", target: q.decision }).then(refresh), `opencode: /plan ${ID} proponi un'alternativa a ${q.decision}`);
+      const go2 = () => { ui.q = first === i || first < 0 || i === qs.length - 1 ? null : i + 1; };
+      if (!q.open && pick === q.pick && (!o.ask || v === q.value)) { go2(); return render(); }
+      if (!LIVE) return showCommand(`${CLI} answer ${ID} ${q.id} ${pick + 1}${o.ask ? ` --value "${v || ""}"` : ""}`);
+      busy("answer", async () => {
+        const r = await api("/answer/" + q.id, { option: pick, value: v });
+        if (r.effects.stale.length) toast(`Da rifare: ${plural(r.effects.stale.length, "passo", "passi")}`);
+        delete ui.pick[q.id]; delete ui.ask[q.id];
+        D = { ...D, ...(await api("/data", null, "GET")), live: true, token: TOKEN }; ui.q = null; window.scrollTo(0, 0);
+      })();
+    };
+    const left = qs.filter((x) => x.open).length;
+    bar = foot(left ? `${left === 1 ? "Una domanda" : `${left} domande`}, poi approvi` : "Puoi cambiare risposta", i > 0 ? btn("Indietro", () => { ui.q = i - 1; render(); }, { flat: true }) : null, btn("Va bene", next, { main: true, id: "ok", off: !!waiting }));
+  } else {
+    const std = (P().decisions || []).filter((d) => d.approvedBy === "template").length, per = {}, blocks = otherBlocks(), completing = (S().runs || []).some((r) => r.kind === "update" && r.status === "running"), checks = (P().assumptions || []).filter((a) => a.kind === "check" && !a.checked);
+    for (const t of P().todos || []) per[t.repo] = (per[t.repo] || 0) + 1;
+    const lines = [
+      ...(D.screens || []).flatMap((x) => x.items.filter((k) => k.state === "new").map((k) => `In «${x.title}» compare «${k.label}»`)),
+      ...qs.map((x) => { const y = x.options[x.pick]; return x.decision === x.id ? x.text : [h("span", { class: "muted" }, x.text + " "), y.label + (y.ask && x.value ? `: ${x.value}` : ""), y.effect ? `. ${y.effect}` : ""]; }),
+      !(P().todos || []).length ? null : `Lavoro diviso in ${plural((P().todos || []).length, "passo", "passi")}: ${Object.entries(per).map(([r, n]) => `${n} su ${nameOf(r)}`).join(", ")}`,
+      std ? `${plural(std, "scelta", "scelte")} come fate sempre, già nei dettagli` : null].filter(Boolean);
+    const block = (t, items) => items.length ? h("section", null, h("h2", null, t), h("ul", { class: "plain" }, items.map((x) => h("li", null, x)))) : null;
+    body = [h("h1", null, completing ? "Un agente sta preparando i passi" : blocks.length ? "Manca ancora qualcosa" : isApproved() ? "Cosa hai approvato" : "Ecco cosa succederà"), P().why ? h("p", { class: "lead" }, P().why) : null,
+      completing ? h("p", { class: "lead", role: "status" }, "Guarda cosa è cambiato nel codice. Le domande per te compaiono qui.") : blocks.length ? h("div", { class: "alert warn" }, blocks.join("\n")) : null,
+      h("ul", { class: "plain" }, lines.map((x) => h("li", null, x))),
+      block("Sarà finito quando", (P().acceptance || []).map((a) => a.text)), block("Sempre rispettando", (P().constraints || []).map((v) => v.text)),
+      block("Da controllare per tempo", checks.slice(0, 4).map((c) => c.text)), checks.length > 4 ? h("p", { class: "muted", style: "margin:0" }, checks.length === 5 ? "e un altro nei dettagli" : `e altri ${checks.length - 4} nei dettagli`) : null, more("scelte")];
+    const back = qs.length ? btn(isApproved() ? "Rivedi le risposte" : "Indietro", () => { ui.q = isApproved() ? 0 : qs.length - 1; render(); }, { flat: true }) : null;
+    bar = isApproved() ? foot("Già approvato", back, h("a", { class: "big go", ...to("") }, "Torna al lavoro")) : foot(pending.length ? `${plural(pending.length, "modifica", "modifiche")} da applicare con l'ok` : "Non tocco niente finché non approvi", back, btn(D.agents === false ? "Approva" : "Approva e parti", approve, { main: true, off: blocks.length > 0 }));
+  }
+  if (q) body.push(more("scelte"));
+  return [h("main", { class: "page split" }, h("div", { class: "main" }, D.validation.ok ? null : alerts(), body), aside), bar];
+}
+
+function shortPath() {
+  const s = (D.screens || [])[0], repo = Object.keys(P().repos)[0];
+  return [h("main", { class: "page" }, h("h1", null, P().title), P().why ? h("p", { class: "lead" }, P().why) : null,
+    s ? h("div", { class: "grid2" }, h("section", null, h("h3", null, "Oggi"), sketch(s, false)), h("section", null, h("h3", null, "Dopo"), sketch(s, true))) : null,
+    h("ul", { class: "plain" }, (P().acceptance || []).map((a) => h("li", null, a.text))),
+    h("p", { class: "lead" }, `Tocca solo ${nameOf(repo)}: niente database, niente API. ${plural(P().todos.length, "passo", "passi")}.`), more("scelte")),
+    foot("Non tocco niente finché non dici sì", btn(D.agents === false ? "Va bene" : "Va bene, parti", approve, { main: true }))];
+}
+
+// ---------- 2. segui
+const ANSWERS = { allow: "Sì, aggiungilo", apply: "Sì, applica e riparti", fix: "Prepara una correzione", retry: "Riprova", skip: "Salta il passo", run: "Riprova", proofs: "Vedi le prove" };
+function stopCard(s) {
+  const fixing = s.todo && (S().runs || []).find((r) => r.kind === "fix" && r.target === s.todo && r.status === "running");
+  const note = s.choices.includes("retry") ? h("input", { type: "text", id: "nota-" + s.todo, value: ui.ask["nota-" + s.todo] || "", oninput: (e) => { ui.ask["nota-" + s.todo] = e.target.value; }, placeholder: "per esempio: usa il componente che c'è già" }) : null;
+  const hint = () => ui.ask["nota-" + s.todo] || undefined;
+  const pick = (c) => c === "proofs" ? go("dettagli/prove")
+    : c === "fix" ? act(() => api("/agent", { kind: "fix", target: s.todo, text: hint() }).then(refresh), `opencode: /plan ${ID} correggi ${s.todo}`)
+      : act(() => busy("stop", async () => { const r = await api("/resolve" + (s.todo ? "/" + s.todo : ""), { choice: c, proposal: s.proposal, hint: hint() }); toast(r.running ? "✓ si riparte" : `✓ fatto. Per ripartire: /plan ${ID} esegui`); })(),
+        c === "run" ? `opencode: /plan ${ID} esegui` : c === "allow" || c === "apply" ? `opencode: /plan ${ID}` : `${CLI} todo ${ID} ${s.todo} ${c}`);
+  const p = s.proposal && D.proposals.find((x) => x.id === s.proposal);
+  return h("section", { class: "ask", "aria-label": "Serve una risposta" }, h("div", { class: "txt" }, h("h2", null, s.title), s.text ? h("p", null, s.text) : null,
+    fixing ? h("p", { role: "status" }, "Un agente sta preparando la correzione: te la mostra qui prima di cambiare qualcosa.") : null,
+    note && !fixing ? h("details", null, h("summary", null, "Aggiungi una nota per l'agente"), h("label", { class: "f", style: "margin-top:8px" }, "Nota", note)) : null,
+    p ? h("details", null, h("summary", null, "Cosa cambia nel piano"), h("pre", { class: "out" }, (p.ops || []).map(describeOp).join("\n"))) : null,
+    s.output ? h("details", null, h("summary", null, "Cosa dice il controllo"), h("pre", { class: "out" }, s.output)) : null),
+    fixing ? null : h("div", { class: "acts" }, s.choices.map((c, k) => btn(ANSWERS[c], () => pick(c), { main: k === 0 }))));
+}
+const DOT = { done: ["✓", "ok"], running: ["", "run"], failed: ["?", "wait"], blocked: ["?", "wait"], skipped: ["–", ""], stale: ["↻", ""] };
+function follow() {
+  const todos = P().todos || [], ex = S().execution || {}, run = ex.status === "running", stops = D.stops;
+  const done = todos.filter((t) => ["done", "skipped"].includes(todoSt(t.id).status)).length, all = done === todos.length;
+  const title = stops.length ? (stops.length === 1 ? "Un passo aspetta una tua risposta" : `${stops.length} cose aspettano una tua risposta`) : run ? "Il lavoro va avanti da solo" : all ? "Tutti i passi sono fatti" : ex.status && ex.status !== "idle" ? "Il lavoro è fermo" : "Pronto a partire";
+  const lanes = [...new Set(todos.map((t) => t.repo))].map((repo) => {
+    const mine = todos.filter((t) => t.repo === repo), st = mine.map((t) => todoSt(t.id).status);
+    const note = st.every((x) => ["done", "skipped"].includes(x)) ? "fatto" : st.includes("running") ? "al lavoro" : st.some((x) => ["failed", "blocked"].includes(x)) ? "aspetta te" : run ? "in attesa" : "";
+    return h("section", { class: "panel" }, h("div", { style: "display:flex;justify-content:space-between;gap:12px" }, h("h2", { style: "font-size:18px" }, nameOf(repo)), h("span", { class: "muted" }, note)),
+      mine.map((t) => { const x = todoSt(t.id), [m, c] = DOT[x.status] || ["", ""], r = D.metrics.rows.find((k) => k.id === t.id);
+        return h("div", { class: "stepline" }, h("span", { class: "dot " + c, "aria-hidden": "true" }, m), h("span", { class: "t" }, t.text, h("span", { class: "sr" }, ` (${(TODO[x.status] || [0, x.status])[1]})`)), h("span", { class: "w" }, x.status === "running" ? (x.attempts ? `tentativo ${x.attempts + 1}` : "in corso") : x.status === "stale" ? "da rifare" : x.status === "skipped" ? "saltato" : r && r.ms != null && x.status === "done" ? secs(r.ms) : "")); }));
+  });
+  const start = () => act(busy("run", () => api("/run", {}).then(() => toast("✓ si parte"))), `opencode: /plan ${ID} esegui`);
+  return [h("main", { class: "page" }, h("h1", null, title), stops.map(stopCard), h("div", { style: "display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr));gap:20px" }, lanes), more("passi")),
+    foot(`${plural(done, "passo", "passi")} su ${todos.length}`, run ? btn("Ferma tutto", () => act(() => api("/stop").then(() => toast("Mi fermo appena possibile")), "")) : (!stops.length && !(all && ex.status === "done")) || todos.some((t) => ["pending", "stale"].includes(todoSt(t.id).status)) ? btn(ex.status && ex.status !== "idle" ? "Riprendi" : "Parti", start, { main: !stops.length }) : null)];
+}
+
+// ---------- 3. chiudi
+function proofRows(readOnly) {
+  return (D.acceptance || []).map((a) => {
+    const shots = a.shots.length ? h("button", { onclick: () => { ui.drawer = { type: "shots", list: a.shots, title: a.id }; render(); } }, a.shots.length === 1 ? "Vedi l'immagine" : `Vedi ${a.shots.length} immagini`) : null;
+    const state = a.status === "ok" ? [h("span", { class: "ok", style: "font-weight:600" }, a.byHand ? "✓ provato da te" : "✓ provato dal test"), a.byHand && !readOnly ? h("button", { onclick: () => act(() => api("/manual/" + a.id, { ok: false }).then(refresh), `${CLI} manual ${ID} ${a.id} --undo`) }, "Annulla") : null]
+      : a.status === "fail" ? h("span", { class: "bad", style: "font-weight:600" }, "✗ il test fallisce")
+        : readOnly ? h("span", { class: "warn" }, "mai provato") : btn("Provato, funziona", () => act(() => api("/manual/" + a.id, { ok: true }).then(refresh), `${CLI} manual ${ID} ${a.id}`));
+    return h("div", null, h("div", { class: "txt" }, h("b", null, a.text), a.status === "manual" && !readOnly ? h("div", { class: "muted" }, a.tests.length ? "Il test non è ancora verde: provalo a mano o lancialo dai dettagli." : "Nessun test lo copre: provalo a mano.") : null), h("div", { class: "acts" }, shots, state));
+  });
+}
+function closeView() {
+  const acc = D.acceptance || [], todo = acc.filter((a) => a.status !== "ok"), c = S().contractCheck, checks = (P().assumptions || []).filter((a) => a.kind === "check" && !a.checked);
+  const okN = acc.length - todo.length;
+  return [h("main", { class: "page" }, h("h1", null, !todo.length ? "Funziona tutto" : okN ? `${plural(okN, "cosa provata", "cose provate")}, ${todo.length === 1 ? "una tocca" : `${todo.length} toccano`} a te` : todo.length === 1 ? "C'è una cosa da provare" : `Ci sono ${todo.length} cose da provare`),
+    h("div", { class: "rows" }, proofRows(), c && c.pairs ? h("div", null, h("b", { class: "txt" }, c.open ? "Backend e frontend non sono d'accordo sui campi" : "Backend e frontend sono d'accordo sui campi"), c.open ? h("a", to("dettagli/accordi"), plural(c.open, "differenza", "differenze")) : h("span", { class: "ok", style: "font-weight:600" }, "✓ confrontati")) : null),
+    checks.length ? h("section", null, h("h2", null, "Da dire a chi fa la review"), h("ul", { class: "plain" }, checks.map((a) => h("li", null, a.text, " ", h("button", { class: "sm", onclick: () => act(() => api("/patch", { ops: [{ op: "set", path: `assumptions/${a.id}/checked`, value: true }], reason: "controllato" }).then(refresh), `${CLI} render ${ID}`) }, "Già controllato"))))) : null,
+    more("prove")),
+    foot(todo.length ? `${todo.length === 1 ? "Manca una prova" : `Mancano ${todo.length} prove`}` : "Manca solo da scriverlo su Azure", todo.length ? btn("Prepara ticket e PR", null, { main: true, off: true }) : h("a", { class: "big go", ...to("azure") }, "Prepara ticket e PR"))];
+}
+
+// Markdown that plan-kit itself writes: headings, bold, lists, code.
+function md(text) {
+  const inline = (t) => t.split(/(\*\*.+?\*\*)/).map((x) => x.startsWith("**") && x.endsWith("**") && x.length > 4 ? h("strong", null, x.slice(2, -2)) : x);
+  const out = []; let ul = null, code = null;
+  for (const l of text.trim().split("\n")) {
+    if (l.startsWith("```")) { if (code) { out.push(h("pre", { class: "code" }, code.join("\n"))); code = null; } else code = []; ul = null; continue; }
+    if (code) { code.push(l); continue; }
+    if (l.startsWith("- ")) { if (!ul) out.push(ul = h("ul", null)); ul.append(h("li", null, inline(l.slice(2).replace(/^\[ \] /, "")))); continue; }
+    ul = null;
+    if (l.startsWith("## ")) out.push(h("h3", null, l.slice(3))); else if (l.trim()) out.push(h("p", null, inline(l)));
+  }
+  return h("div", { class: "md" }, out);
+}
+async function loadPreview() {
+  if (ui.preview || ui.loading) return;
+  ui.loading = true;
+  try { ui.preview = await api("/publish", null, "GET"); } catch (e) { ui.preview = { error: e.message }; }
+  ui.loading = false; render();
+}
+function azureView() {
+  if (LIVE) loadPreview();
+  const c = (LIVE ? ui.preview : D.closing) || null, pub = S().published || {}, sent = !!pub.at && !pub.error;
+  if (!c || c.error) return [h("main", { class: "page" }, h("h1", null, c ? "Non riesco a preparare i testi" : "Preparo i testi…"), c ? h("p", { class: "lead" }, c.error) : null), foot("")];
+  const made = pub.prs || {}, tabs = [...(c.ticket ? [{ k: `Ticket ${c.ticket}`, where: `Commento sul ticket ${c.ticket}`, text: c.workItem, ok: !!pub.comment }] : []),
+    ...Object.entries(c.prs).map(([repo, p]) => ({ k: `PR ${p.name}`, where: `Pull request in bozza · da ${p.branch || "?"}${c.targets ? ` a ${c.targets[repo]}` : ""}${c.ticket ? ` · collegata al ticket ${c.ticket}` : ""}`, title: p.title, text: p.text, cut: p.cut, link: made[repo], ok: !!made[repo] }))];
+  const t = tabs[Math.min(ui.tab, tabs.length - 1)], n = Object.keys(c.prs).length, what = [c.ticket ? "un commento sul ticket" : null, n === 1 ? "una PR in bozza" : `${n} PR in bozza`].filter(Boolean).join(" e ");
+  const missing = (D.acceptance || []).some((a) => a.status !== "ok");
+  const byHand = () => act(busy("close", () => api("/close").then(() => { if (view()) go(""); })), "Apri la pagina con /plan " + ID);
+  return [h("main", { class: "page" }, h("div", { style: "display:flex;flex-direction:column;gap:10px" }, h("h1", null, sent ? "Ticket e PR aggiornati" : "Rileggi, poi scrivo su Azure"),
+    h("p", { class: "lead" }, sent ? "Le PR sono in bozza: le pubblichi e le unisci tu." : `${what[0].toUpperCase()}${what.slice(1)}, dopo il push dei branch. Finché non premi, su Azure non cambia niente.`)),
+    pub.error && !sent ? h("div", { class: "alert warn", role: "alert" }, `Mi sono fermato: ${pub.error}\n${tabs.some((x) => x.ok) ? `Già fatto: ${tabs.filter((x) => x.ok).map((x) => x.k).join(", ")}. Riprovando non lo ripeto.` : "Su Azure non ho scritto niente."}`) : null,
+    h("div", { class: "tabs", role: "group", "aria-label": "Testi" }, tabs.map((x, i) => h("button", { id: "tab-" + i, "aria-pressed": String(x === t), onclick: () => { ui.tab = i; render(); } }, x.ok ? "✓ " : "", x.k))),
+    h("article", { class: "panel" }, h("div", { class: "actions", style: "justify-content:space-between" }, h("span", { class: "muted" }, t.where), h("div", { class: "acts" }, t.link && /^https:\/\//.test(t.link.url || "") ? h("a", { href: t.link.url, target: "_blank", rel: "noopener noreferrer" }, `Apri la PR ${t.link.id}`) : null, h("button", { onclick: () => copyText(t.text) }, "Copia il testo"))),
+      t.title ? h("h2", null, t.title) : null, md(t.text), t.cut ? h("p", { class: "small muted", style: "margin:0" }, "Azure accetta al massimo 4000 caratteri: gli ultimi paragrafi sono rimasti nel piano.") : null)),
+    sent ? foot("Lo stato del ticket non è stato toccato", h("a", { class: "big go", ...to("scheda") }, "Apri la scheda del piano"))
+      : foot(ui.busy === "publish" ? "Sto scrivendo su Azure…" : missing ? "Manca ancora una prova" : "Lo stato del ticket non viene toccato", btn("L'ho fatto a mano", byHand, { off: !!ui.busy || missing }),
+        btn(ui.busy === "publish" ? "Un momento…" : pub.error ? "Riprova" : "Scrivi su Azure", () => act(busy("publish", () => api("/publish", { hash: c.hash }).then(() => toast("✓ scritto su Azure"))), "Apri la pagina con /plan " + ID), { main: true, off: missing || !!ui.busy }))];
+}
+
+// ---------- the record of a finished plan
+async function loadLater() { if (ui.later || !LIVE) return; ui.later = []; try { ui.later = (await api("/later", null, "GET")).touches; ui.laterOk = true; render(); } catch {} }
+function record() {
+  loadLater();
+  const p = P(), o = D.outcome || {}, prs = Object.entries(o.prs || {}), merged = prs.length && prs.every(([, x]) => x.status === "completed"), rev = o.review;
+  const fresh = (ui.later || []).filter((t) => t.fresh), t = fresh[0], s = (D.screens || [])[0];
+  const review = (answer) => act(busy("review", async () => { const r = await api("/review", { answer }); ui.later = null; if (r.plan) location.href = `/plans/${encodeURIComponent(r.plan)}?t=${TOKEN}`; }), "Apri la pagina con /plan " + ID);
+  const card = t ? h("section", { class: "ask", style: "border:0;border-radius:24px;padding:32px", "aria-label": "Col senno di poi" }, h("div", { class: "txt" }, h("span", { style: "font-weight:600;color:var(--orange-ink)" }, "Col senno di poi"), h("h2", null, `Il ${day(t.date)} un'altra modifica ha toccato questa scelta`),
+      h("p", null, `«${t.subject}» ha cambiato ${t.files.slice(0, 2).map((f) => f.split("/").pop()).join(" e ")} in ${nameOf(t.repo)}. Avevate deciso: ${t.decisions.map((d) => d.title).slice(0, 2).join("; ")}.`),
+      fresh.length > 1 ? h("p", { class: "muted" }, `E altre ${fresh.length - 1} modifiche.`) : null, h("details", null, h("summary", null, "Quali commit"), h("ul", { class: "plain", style: "font-size:15px;margin-top:8px" }, fresh.slice(0, 10).map((x) => h("li", null, `${day(x.date)} · ${x.subject} · ${nameOf(x.repo)}@${x.sha}`))))),
+      h("div", { class: "acts" }, btn("Vale ancora", () => review("holds"), { main: true }), btn("Va aggiornata", () => review("update"))))
+    : rev ? h("section", { class: "panel", style: "flex-direction:row;flex-wrap:wrap;align-items:center;justify-content:space-between" }, h("div", null, h("strong", null, rev.answer === "holds" ? "La scelta vale ancora" : "La scelta va aggiornata"), h("div", { class: "muted" }, `Segnato il ${day(rev.at)}. Te lo richiedo solo se il codice cambia di nuovo.`)), h("div", { class: "acts" }, rev.plan ? h("a", { href: `/plans/${encodeURIComponent(rev.plan)}?t=${TOKEN}` }, `Apri il piano ${rev.plan}`) : null, h("button", { onclick: () => review(null) }, "Cambia risposta")))
+      : ui.laterOk ? h("p", { class: "lead" }, "Da allora nessun'altra modifica ha toccato queste scelte.") : null;
+  const qa = D.questions.filter((q) => !q.open).map((q) => { const y = q.options[q.pick], d = byId(p.decisions, q.decision), own = q.decision === q.id; return { q: own ? null : q.text, a: own ? q.text : y.label + (y.ask && q.value ? `: ${q.value}` : ""), e: own ? q.detail : y.effect, no: own ? d && d.rejected : q.options.filter((_, k) => k !== q.pick).map((x) => x.label).join("; ") }; });
+  const std = (p.decisions || []).filter((d) => d.approvedBy === "template"), approvals = p.approval;
+  const li = (title, sub, warn) => h("li", null, h("i", { class: warn ? "w" : "", "aria-hidden": "true" }), h("span", null, h("b", null, title), sub ? h("span", null, sub) : null));
+  const row = (k, v, url) => h("div", { style: "display:flex;justify-content:space-between;gap:12px;padding:13px 0;border-top:1px solid var(--line2);font-size:16px" }, h("span", null, k), /^https:\/\//.test(url || "") ? h("a", { href: url, target: "_blank", rel: "noopener noreferrer" }, v) : h("span", { class: "muted" }, v));
+  const wi = (p.links || []).find((l) => /workitems/i.test(l.url || "")), follows = p.follows;
+  return [h("main", { class: "page rec", style: "gap:56px;padding-top:56px" },
+    h("section", { style: "gap:18px" }, h("span", { class: "pill done" }, merged ? `✓ Unito il ${day(prs.map(([, x]) => x.closed).filter(Boolean).sort().at(-1) || o.closedAt)}` : prs.length ? "✓ Finito, PR da unire" : `✓ Chiuso il ${day(o.closedAt)}`), h("h1", null, p.title), p.why ? h("p", { class: "lead", style: "font-size:20px;max-width:56ch" }, p.why) : null), card,
+    h("div", { style: "display:flex;flex-wrap:wrap;gap:56px;align-items:flex-start" },
+      h("div", { style: "flex:999 1 min(560px,100%);min-width:0;display:flex;flex-direction:column;gap:56px" },
+        s ? h("section", { style: "gap:20px" }, h("div", { class: "actions", style: "justify-content:space-between" }, h("h2", null, "Cosa è cambiato"), h("div", { class: "seg", role: "group", "aria-label": "Confronto" }, [["Prima", false], ["Dopo", true]].map(([l, v]) => h("button", { id: "seg-" + l, "aria-pressed": String(ui.after === v), onclick: () => { ui.after = v; render(); } }, l)))), sketch(s, ui.after))
+          : h("section", null, h("h2", null, "Cosa è cambiato"), h("ul", { class: "plain" }, (p.todos || []).filter((x) => todoSt(x.id).status === "done" || (o.done || []).some((d) => d.id === x.id)).map((x) => h("li", null, x.text)))),
+        h("section", { style: "gap:0" }, h("h2", { style: "padding-bottom:20px" }, "Cosa avevamo deciso"), qa.map((x) => h("div", { style: "padding:24px 0;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:7px;font-size:16px" }, x.q ? h("span", { class: "muted" }, x.q) : null, h("span", { style: "font-size:20px;font-weight:600;line-height:1.35" }, x.a), x.e ? h("span", { style: "color:var(--ink2)" }, x.e) : null, x.no ? h("details", null, h("summary", { style: "padding:8px 0" }, "Cosa avevamo scartato"), h("div", null, x.no)) : null)),
+          std.length ? h("details", { style: "padding:16px 0;border-top:1px solid var(--line)" }, h("summary", null, `${plural(std.length, "scelta", "scelte")} come fate sempre`), h("ul", { class: "plain", style: "margin-top:12px;font-size:16px" }, std.map((d) => h("li", null, d.title)))) : null),
+        h("section", null, h("h2", null, "Come lo sappiamo"), h("div", { class: "rows" }, S().execution.status === "done" ? proofRows(true) : (o.acceptance || []).map((a) => h("div", null, h("b", { class: "txt" }, (byId(p.acceptance, a.id) || {}).text), h("span", { class: a.status === "ok" ? "ok" : "warn" }, a.status === "ok" ? "✓ provato" : "da provare")))))),
+      h("aside", { style: "flex:1 1 300px;min-width:0;display:flex;flex-direction:column;gap:40px" },
+        h("section", { style: "gap:20px" }, h("h2", { style: "font-size:18px" }, "La storia"), h("ol", { class: "story" }, li(follows ? `Nato dal piano ${follows}` : D.ticket ? `Chiesto nel ticket ${D.ticket}` : "Chiesto", day((p.history || [])[0]?.at)), approvals ? li("Approvato", `${day(approvals.at)}, versione ${approvals.version}`) : null, li("Scritto e provato", `${day(o.finishedAt)}, ${plural((o.done || []).length, "passo", "passi")}`), prs.length ? li(merged ? "PR unite" : "PR aperte", day(merged ? prs.map(([, x]) => x.closed).filter(Boolean).sort().at(-1) : prs[0][1].at)) : null, (ui.later || []).slice(0, 3).reverse().map((x) => li("Codice toccato da un'altra modifica", `${day(x.date)} · ${x.subject}`, true)))),
+        h("section", { style: "gap:0" }, h("h2", { style: "font-size:18px;margin-bottom:14px" }, "Collegamenti"), D.ticket ? row("Ticket", D.ticket, wi && wi.url) : null, prs.map(([r, x]) => row(`PR ${nameOf(r)}`, String(x.id), x.url)), Object.entries(o.repos || {}).map(([r, x]) => row(`Branch ${nameOf(r)}`, x.branch || "?")), row("Versioni del piano", String(p.version))),
+        more("passi"))))];
+}
+
+// ---------- the full level: everything the page knows, one topic at a time
+const SECTIONS = {
+  scelte: ["Obiettivo e scelte", "Perché si fa, i vincoli, le decisioni", () => [brief(), decisions()]],
+  passi: ["Passi", "Chi fa cosa, quanto ci ha messo, cosa riceve ogni agente", () => [execution(), agents()]],
+  accordi: ["Accordi tra BE e FE", "Le forme esatte su cui lavorano gli agenti", () => [contracts(), mirror()]],
+  tocca: ["Cosa tocca", "Dal database alla schermata", () => [changeMap(), impact(), screens()]],
+  prove: ["Prove", "Ogni criterio e chi lo dimostra", () => [proofGrid(), tests(), evidence(), trace()]],
+  simili: ["Casi simili", "Come avete già fatto la stessa cosa", () => [similarCases()]],
+  rischi: ["Rischi e regole", "Dove stare attenti", () => [riskView(), businessRules(), rules()]],
+  versioni: ["Versioni", "Cosa è cambiato e chi l'ha voluto", () => [proposals(), history()]],
+  chiedi: ["Chiedi al piano", "Domande in parole tue", () => [chat()]],
+};
+function sectionOf(id) {
+  const p = P(), has = (l) => (l || []).some((x) => x.id === id);
+  return has(p.decisions) || has(p.constraints) || has(p.acceptance) ? "scelte" : has(p.todos) ? "passi" : has(p.contracts) ? "accordi" : has(p.tests) || has(p.evidence) || has(p.assumptions) ? "prove" : has(p.rules) ? "rischi" : D.proposals.some((x) => x.id === id) ? "versioni" : null;
+}
+function details(key) {
+  const k = SECTIONS[key] ? key : "scelte", [title, sub, body] = SECTIONS[k], parts = body().flat().filter(Boolean);
+  return h("main", { class: "det" }, h("nav", { "aria-label": "Dettagli" }, Object.entries(SECTIONS).map(([n, [l]]) => h("a", { class: n === k ? "on" : "", "aria-current": n === k ? "page" : null, ...to("dettagli/" + n) }, l))),
+    h("div", { class: "body" }, h("div", { style: "display:flex;flex-direction:column;gap:6px" }, h("h1", null, title), h("p", { class: "lead" }, sub)), pendingBar(), k === "scelte" ? alerts() : null, parts.length ? parts : h("p", { class: "lead" }, "Per questo piano qui non c'è niente.")));
+}
+
+// ---------- archive
+function archiveView() {
+  const names = ["Tutti", "In corso", "Da rivedere"], group = [null, "now", "look"][ui.filter], find = ui.find.trim().toLowerCase();
+  const rows = ARCH.filter((x) => (!group || x.group === group) && (!find || `${x.id} ${x.title} ${x.text} ${x.words}`.toLowerCase().includes(find)));
+  const input = h("input", { type: "search", class: "q", id: "cerca", value: ui.find, placeholder: "Cerca per ticket, campo o schermata", oninput: (e) => { ui.find = e.target.value; render(); } });
+  return h("main", { class: "page arch" }, h("h1", null, "Piani"), ARCH.length ? h("div", { class: "actions", style: "gap:14px" }, h("label", { class: "search" }, h("span", { class: "sr" }, "Cerca nei piani"), input), h("div", { class: "moments", role: "group", "aria-label": "Filtro" }, names.map((n, i) => h("button", { id: "filtro-" + i, "aria-pressed": String(ui.filter === i), style: `border:0;border-radius:999px;min-height:48px;padding:0 20px;${ui.filter === i ? "background:var(--ink);color:#fff" : "background:transparent"}`, onclick: () => { ui.filter = i; render(); } }, n)))) : null,
+    rows.length ? h("div", { class: "rows" }, rows.map((x) => h("a", { class: "item", href: `/plans/${encodeURIComponent(x.id)}?t=${TOKEN}` }, h("span", { class: "txt" }, h("b", null, x.title), h("span", null, x.text)), h("span", { class: "acts", style: "gap:18px" }, h("span", { class: "pill " + x.group }, x.chip), h("span", { class: "muted small" }, x.at ? new Date(x.at).toLocaleDateString("it-IT", { day: "numeric", month: "short" }) : "")))))
+      : h("p", { class: "lead" }, ARCH.length ? "Nessun piano trovato. Prova con il numero del ticket." : "Non c'è ancora nessun piano. In opencode scrivi /plan e cosa ti serve."));
+}
+
 // ---------- render
 let deferred = false;
 function render() {
-  const a = document.activeElement;
-  if (a && a.dataset && a.dataset.keep && a.value) { if (!deferred) { deferred = true; a.addEventListener("blur", () => { deferred = false; render(); }, { once: true }); } return; }
-  document.title = `${ID} · ${P().title}`;
-  const y = window.scrollY;
-  const app = document.getElementById("app");
-  app.replaceChildren(...[
-    topbar(),
-    ui.guide ? h("main", null, guide()) : h("main", null,
-      pendingBar(), alerts(), brief(), counters(), proposals(), agents(), screens(), changeMap(), impact(), decisions(), contracts(), mirror(), proofGrid(), tests(), rules(), businessRules(), similarCases(), riskView(),
-      h("div", { class: "row" }, trace(), evidence()),
-      execution(), closing(),
-      h("div", { class: "row" }, chat(), history())),
-    drawer(),
-    ui.toast ? h("div", { class: "toast", role: "status" }, ui.toast) : null].filter(Boolean));
+  const a = document.activeElement, app = document.getElementById("app");
+  if (a && a.dataset && a.dataset.keep && a.value) { if (!deferred) { deferred = true; a.addEventListener("blur", () => { deferred = false; setTimeout(render, 150); }, { once: true }); } return; }
+  const focus = a && a.id, sel = a && "selectionStart" in a && a.type !== "radio" && a.type !== "checkbox" ? a.selectionStart : null, y = window.scrollY;
+  const opened = new Set([...app.querySelectorAll("details[open]>summary")].map((x) => x.textContent));
+  let parts;
+  if (ARCH) { document.title = "Piani"; parts = [archiveView()]; }
+  else {
+    document.title = `${P().title} · ${ID}`;
+    const v = current(), at = { decide: 0, follow: 1, close: 2, done: 3 }[D.moment];
+    const main = v.startsWith("dettagli") ? details(v.split("/")[1]) : v === "scheda" && at === 3 ? record() : v === "azure" && at >= 2 ? azureView() : v === "chiudi" && at >= 2 ? closeView() : v === "segui" && at >= 1 ? follow() : v === "decidi" ? decide() : { decide, follow, close: closeView, done: record }[D.moment]();
+    parts = [header(), main, drawer()];
+  }
+  app.replaceChildren(...[...parts, ui.toast ? h("div", { class: "toast", role: "status" }, ui.toast) : null].flat(Infinity).filter(Boolean));
+  for (const x of app.querySelectorAll("details>summary")) if (opened.has(x.textContent)) x.parentElement.open = true;
+  if (focus) { const el = document.getElementById(focus); if (el) { el.focus({ preventScroll: true }); if (sel != null) try { el.setSelectionRange(sel, sel); } catch {} } }
   window.scrollTo(0, y);
 }
 render();

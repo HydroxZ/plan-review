@@ -929,7 +929,117 @@
           "label": "tipi"
         }
       ]
-    }
+    },
+    "questions": [
+      {
+        "id": "Q1",
+        "decision": "D1",
+        "if": {
+          "param": "existingNulls",
+          "eq": "nessuno"
+        },
+        "text": "Siete sicuri che «{{label}}» sia compilato in tutti i dati già salvati?",
+        "options": [
+          {
+            "label": "Sì, abbiamo controllato",
+            "effect": "Anche il database rifiuterà i valori vuoti, import e batch compresi.",
+            "set": {
+              "existingNulls": "nessuno"
+            }
+          },
+          {
+            "label": "No, o non lo so",
+            "recommended": true,
+            "effect": "Il database non cambia: l'obbligo vale solo per chi salva dalla schermata o dall'API.",
+            "set": {
+              "existingNulls": "non so",
+              "strategy": "obbligo solo in API e FE"
+            }
+          }
+        ]
+      },
+      {
+        "id": "Q1",
+        "decision": "D1",
+        "if": {
+          "param": "strategy",
+          "in": [
+            "valore di default",
+            "backfill"
+          ]
+        },
+        "text": "Alcuni dati già salvati possono non avere «{{label}}». Cosa facciamo?",
+        "options": [
+          {
+            "label": "Li lasciamo come sono",
+            "recommended": true,
+            "effect": "Chi li riapre e li salva dovrà compilarlo.",
+            "set": {
+              "strategy": "obbligo solo in API e FE"
+            }
+          },
+          {
+            "label": "Mettiamo un valore di partenza",
+            "effect": "Tutti quelli vuoti ricevono lo stesso valore, subito.",
+            "set": {
+              "strategy": "valore di default"
+            },
+            "ask": {
+              "param": "defaultValue",
+              "label": "Valore di partenza"
+            }
+          },
+          {
+            "label": "Li riempiamo con i valori veri",
+            "effect": "Prima si recuperano i valori; il blocco nel database arriva in un piano successivo.",
+            "set": {
+              "strategy": "backfill"
+            }
+          }
+        ]
+      },
+      {
+        "id": "Q2",
+        "decision": "D2",
+        "text": "Qualcun altro usa questa API, oltre al vostro frontend?",
+        "options": [
+          {
+            "label": "No, solo noi",
+            "effect": "Nessun altro si accorge del cambio.",
+            "set": {
+              "otherClients": "no"
+            }
+          },
+          {
+            "label": "Sì, li avvisiamo noi",
+            "effect": "Chi non manda «{{label}}» riceverà un errore: va detto prima del rilascio.",
+            "set": {
+              "otherClients": "sì"
+            }
+          }
+        ]
+      },
+      {
+        "id": "Q3",
+        "decision": "D3",
+        "text": "«{{label}}» è obbligatorio solo {{condition}}. È la regola giusta?",
+        "options": [
+          {
+            "label": "Sì, è questa",
+            "effect": "Vale uguale nella schermata e nell'API.",
+            "set": {}
+          },
+          {
+            "label": "No, la scrivo io",
+            "effect": "La regola cambia ovunque nel piano.",
+            "ask": {
+              "param": "condition",
+              "label": "Quando è obbligatorio"
+            }
+          }
+        ]
+      }
+    ]
   },
   "checklist": [
     "Import da file, batch o altri servizi creano {{entity}} senza passare dal form?",

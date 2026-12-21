@@ -47,6 +47,7 @@ const HELP = `plan-kit · comandi senza AI
   example <repo> <sha>             mostra un commit come lo vedono gli agenti
   check <id> [--force]             controlli deterministici delle prove
   test <id> <testId>               esegue un test del piano
+  answer <id> <domanda> <n> [--value x]   risponde a una domanda del piano
   approve <id>                     approva il piano (come il bottone nella pagina)
   manual <id> <criterio> [--undo]  segna un criterio come provato a mano
   contract <id>                    confronta DTO Java e tipi TypeScript
@@ -110,6 +111,7 @@ try {
     case "example": out((await K.exampleText(path.resolve(root, K.loadStack(root).repos?.[id]?.path ?? id), arg)) ?? "commit non trovato"); break;
     case "check": out(await K.checkEvidence(root, K.loadPlan(root, id), { force: !!flags.force })); break;
     case "test": out(await K.runTest(root, K.loadPlan(root, id), arg)); break;
+    case "answer": { const r = K.answerQuestion(root, id, arg, Number(pos[3]) - 1, { value: flags.value }); K.writeStatic(root, id); out(`✓ v${r.plan.version}`); break; }
     case "approve": { const p = K.approvePlan(root, id, { problems: K.readiness(K.loadPlan(root, id), { approval: false }) }); K.writeStatic(root, id); out(`✓ piano ${id} v${p.version} approvato`); break; }
     case "contract": out(K.formatContract(K.runContractCheck(root, id))); break;
     case "close": out(K.writeClosing(root, id).files.join("\n")); break;
@@ -154,7 +156,7 @@ try {
     case "stats": out(K.kindStats(K.loadHistory(root), id)); break;
     case "team": {
       const t = K.loadTeam(root);
-      out(!t ? "nessun .plans/team.json: lancia /plan-calibrate" : id ? K.teamSlice(t, id, flags.text ?? "") : t);
+      out(!t ? "nessun .plans/team.json: lancia /plan calibra" : id ? K.teamSlice(t, id, flags.text ?? "") : t);
       break;
     }
     case "registry": out(K.decisionRegistry(root, { repo: flags.repo })); break;

@@ -13,7 +13,7 @@ import { isApproved, stamp } from "./approval.mjs";
 export function applyOps(plan, ops) {
   const next = structuredClone(plan);
   for (const op of ops) {
-    if (/^\/?(id|version|history|approval)(\/|$)/.test(String(op.path ?? op.collection ?? ""))) throw new Error(`"${op.path ?? op.collection}" non si modifica con una patch`);
+    if (/^\/?(id|version|history|approval)(\/|$)|^\/?questions\/[^/]+\/(answer|undo|at)$/.test(String(op.path ?? op.collection ?? ""))) throw new Error(`"${op.path ?? op.collection}" non si modifica con una patch`);
     if (op.op === "add") {
       next[op.collection] ??= [];
       if (next[op.collection].some((x) => x.id === op.item?.id)) throw new Error(`${op.collection}/${op.item?.id} esiste già`);
@@ -83,6 +83,13 @@ export function patchPlan(root, id, ops, { by = "user", reason = "", byUser = fa
   if (!ops?.length) throw new Error("nessuna modifica");
   const plan = loadPlan(root, id);
   const next = applyOps(plan, ops);
+  // An approval given in the page is the user's own choice, not a template default.
+  if (byUser) for (const op of ops) { const m = /^\/?decisions\/([^/]+)\/status$/.exec(op.path ?? ""); if (m) { const d = next.decisions.find((x) => x.id === m[1]); if (d) d.approvedBy = "user"; } }
+  return commitPlan(root, plan, next, { by, reason, byUser, ops: ops.map(describeOp), changes: changesOf(plan, next, ops) });
+}
+
+// Validates and saves a changed plan as the next version.
+export function commitPlan(root, plan, next, { by = "user", reason = "", byUser = false, ops = [], changes = [] } = {}) {
   const check = validatePlan(next);
   if (!check.ok) {
     const e = new Error(`Modifica rifiutata: il piano non sarebbe valido\n${formatErrors(check)}`);
@@ -90,7 +97,7 @@ export function patchPlan(root, id, ops, { by = "user", reason = "", byUser = fa
     throw e;
   }
   next.version = (plan.version ?? 1) + 1;
-  next.history = [...(plan.history ?? []), { version: next.version, at: now(), by, reason, ops: ops.map(describeOp), changes: changesOf(plan, next, ops) }];
+  next.history = [...(plan.history ?? []), { version: next.version, at: now(), by, reason, ops, changes }];
   if (byUser && isApproved(plan)) next.approval = stamp(next, by);
   savePlan(root, next);
   const effects = refreshAfterChange(root, next);

@@ -2,7 +2,7 @@
   "id": "4821",
   "version": 1,
   "status": "draft",
-  "title": "Aggiungere «Codice SAP» a Customer (Scheda cliente)",
+  "title": "Codice SAP in «Scheda cliente»",
   "why": "La fatturazione deve collegare ogni cliente al suo codice SAP.",
   "risk": "low",
   "links": [],
@@ -27,7 +27,8 @@
       "layers": "fe+be",
       "e2e": "sì",
       "table": "customer",
-      "column": "sap_code"
+      "column": "sap_code",
+      "otherClients": "no"
     },
     "calibrated": true
   },
@@ -77,7 +78,7 @@
     {
       "id": "D1",
       "layer": "DB",
-      "title": "Colonna nullable; obbligatorio solo in API e FE per creazioni e modifiche",
+      "title": "Colonna nullable; l'obbligo vale da ora, per creazioni e modifiche",
       "why": "I record storici restano validi; l'obbligo vale da adesso.",
       "rejected": "NOT NULL a DB (romperebbe i record esistenti).",
       "covers": [
@@ -197,7 +198,7 @@
       ],
       "doneWhen": [
         {
-          "run": "./mvnw -q -DskipTests compile",
+          "run": "mvn -q -DskipTests compile",
           "label": "compila"
         }
       ],
@@ -231,15 +232,15 @@
       ],
       "doneWhen": [
         {
-          "run": "./mvnw -q -DskipTests compile",
+          "run": "mvn -q -DskipTests compile",
           "label": "compila"
         },
         {
-          "run": "./mvnw -q test -Dtest={javaTests} -Dsurefire.failIfNoSpecifiedTests=false",
+          "run": "mvn -q test -Dtest={javaTests} -Dsurefire.failIfNoSpecifiedTests=false",
           "label": "test delle classi toccate"
         },
         {
-          "run": "./mvnw -q checkstyle:check",
+          "run": "mvn -q checkstyle:check",
           "label": "checkstyle"
         }
       ],
@@ -250,7 +251,7 @@
       "repo": "web-portal",
       "group": "Frontend",
       "text": "«Codice SAP» in «Scheda cliente»: tipo API, campo, validazione, testi",
-      "instructions": "Trova la schermata «Scheda cliente» (titolo, rotta o testo i18n). Aggiorna tipo/client API secondo C-API, aggiungi il campo con TextField (@acme/ui), validazione zod: obbligatorio, massimo 255 caratteri. Etichetta ed errori in i18n. Visibile a: admin e operator; modificabile da: chi oggi modifica Customer.",
+      "instructions": "Trova la schermata «Scheda cliente» (titolo, rotta o testo i18n). Aggiorna tipo/client API secondo C-API, aggiungi il campo con TextField (@/components/ui), validazione zod: obbligatorio, massimo 255 caratteri. Etichetta ed errori in i18n. Visibile a: admin e operator; modificabile da: chi oggi modifica Customer.",
       "refs": [
         "D3",
         "C-API",
@@ -263,8 +264,8 @@
       "allowedFiles": [
         "src/features/**",
         "src/**/api/**",
-        "src/locales/en.json",
-        "src/locales/it.json"
+        "src/locales/it.json",
+        "src/locales/en.json"
       ],
       "doneWhen": [
         {
@@ -447,7 +448,7 @@
   "finalChecks": {
     "customer-service": [
       {
-        "run": "./mvnw -q verify",
+        "run": "mvn -q verify",
         "label": "build completa"
       }
     ],
@@ -461,10 +462,76 @@
   "history": [
     {
       "version": 1,
-      "at": "2026-12-20T18:39:53.354Z",
+      "at": "2026-12-21T22:42:47.732Z",
       "by": "template campo",
       "reason": "piano generato dal template",
       "ops": []
+    }
+  ],
+  "questions": [
+    {
+      "id": "Q1",
+      "decision": "D1",
+      "text": "Nei dati già salvati «Codice SAP» manca. Cosa facciamo?",
+      "options": [
+        {
+          "label": "Lo chiediamo da adesso in poi",
+          "recommended": true,
+          "effect": "Chi crea o modifica deve compilarlo. I dati già salvati restano come sono finché nessuno li tocca.",
+          "set": {
+            "required": "sì",
+            "existingData": "obbligatorio solo da ora"
+          }
+        },
+        {
+          "label": "Mettiamo un valore di partenza",
+          "effect": "Tutti i dati già salvati ricevono lo stesso valore, subito.",
+          "set": {
+            "required": "sì",
+            "existingData": "valore di default"
+          },
+          "ask": {
+            "param": "defaultValue",
+            "label": "Valore di partenza"
+          }
+        },
+        {
+          "label": "Li riempiamo con i valori veri",
+          "effect": "Prima si recuperano i valori; il blocco nel database arriva in un rilascio successivo.",
+          "set": {
+            "required": "sì",
+            "existingData": "backfill"
+          }
+        },
+        {
+          "label": "Resta facoltativo",
+          "effect": "Nessun blocco, ma il campo può restare vuoto.",
+          "set": {
+            "required": "no"
+          }
+        }
+      ]
+    },
+    {
+      "id": "Q2",
+      "decision": "D2",
+      "text": "Qualcun altro usa questa API, oltre al vostro frontend?",
+      "options": [
+        {
+          "label": "No, solo noi",
+          "effect": "Chi salva senza «Codice SAP» riceve un errore chiaro sul campo.",
+          "set": {
+            "otherClients": "no"
+          }
+        },
+        {
+          "label": "Sì, o non lo so",
+          "effect": "Il backend accetta anche senza e lo segnala nei log, così nessuno si rompe. L'obbligo resta nella schermata.",
+          "set": {
+            "otherClients": "sì"
+          }
+        }
+      ]
     }
   ]
 }

@@ -2,10 +2,11 @@
 // (outcome.json, read by the drift check on other machines and in CI) and the closing texts.
 import fs from "node:fs";
 import path from "node:path";
-import { loadPlan, loadState, updateState, planDir, repoDir } from "./store.mjs";
+import { bus, loadPlan, loadState, updateState, planDir, repoDir } from "./store.mjs";
 import { readJson, writeJson, now, clip } from "./util.mjs";
 import { changedFiles } from "./git.mjs";
 import { runTest } from "./checks.mjs";
+import { loadStack } from "./stack.mjs";
 
 const runnable = (t) => t.run && !String(t.run).includes("⟨");
 
@@ -91,6 +92,7 @@ export const outcomeFile = (root, id) => path.join(planDir(root, id), "outcome.j
 export const loadOutcome = (root, id) => readJson(outcomeFile(root, id), null);
 export function writeOutcome(root, id) {
   const plan = loadPlan(root, id), state = loadState(root, id);
+  const past = loadOutcome(root, id) ?? {};
   const out = {
     plan: plan.id, title: plan.title, version: plan.version, status: state.execution?.status, updatedAt: now(),
     approval: plan.approval ? { version: plan.approval.version, at: plan.approval.at, by: plan.approval.by } : null,
@@ -99,39 +101,61 @@ export function writeOutcome(root, id) {
       .map((t) => ({ id: t.id, repo: t.repo, refs: t.refs ?? [], allowedFiles: t.allowedFiles, files: state.todos[t.id].files ?? [] })),
     acceptance: acceptanceStatus(plan, state).map(({ id: a, status }) => ({ id: a, status })),
     metrics: metricsOf(plan, state).total,
+    finishedAt: state.execution?.finishedAt ?? past.finishedAt,
+    ...Object.fromEntries(["closedAt", "prs", "review"].filter((k) => past[k]).map((k) => [k, past[k]])),
   };
   writeJson(outcomeFile(root, id), out);
   return out;
 }
+// closedAt, prs, review: what happens after the execution. Kept in the file to commit, so every PC sees it.
+export function patchOutcome(root, id, patch) {
+  const out = { ...(loadOutcome(root, id) ?? writeOutcome(root, id)), ...patch };
+  writeJson(outcomeFile(root, id), out);
+  bus.emit("change", { id, kind: "outcome" });
+  return out;
+}
 
-// ---------------- closing texts: written here, posted by the user
-const MARK = { ok: "✓", fail: "✗", manual: "○ da provare a mano" };
-export function closingTexts(root, id) {
-  const plan = loadPlan(root, id), state = loadState(root, id);
-  const acc = acceptanceStatus(plan, state);
-  const ticket = /^\d+$/.test(String(plan.id)) ? `AB#${plan.id}` : plan.id;
+// ---------------- closing texts: written here, sent only when the user presses the button (publish.mjs)
+const MARK = { ok: "✓", fail: "✗", manual: "○" };
+export const workItemOf = (plan) => String(plan.workItem ?? String(plan.id).match(/^(\d+)(-\d+)?$/)?.[1] ?? "") || null;
+// "Backend" and "Frontend" when there is one of each, else the repo's own name.
+export function repoNames(root, plan) {
+  const stack = loadStack(root), names = Object.keys(plan.repos ?? {}), p = plan.template?.params ?? {};
+  const role = (r) => ({ be: "Backend", fe: "Frontend" })[stack.repos?.[r]?.role ?? (r === p.beRepo ? "be" : r === p.feRepo ? "fe" : "")];
+  return Object.fromEntries(names.map((r) => [r, role(r) && names.filter((x) => role(x) === role(r)).length === 1 ? role(r) : r]));
+}
+// prs: { repo: { id, url } }, known only after the PRs exist: the comment then links them.
+export function closingTexts(root, id, { prs: made = {} } = {}) {
+  const plan = loadPlan(root, id), state = loadState(root, id), names = repoNames(root, plan);
+  const acc = acceptanceStatus(plan, state), ticket = workItemOf(plan);
   const decisions = (plan.decisions ?? []).filter((d) => d.status === "approved");
   const open = (plan.assumptions ?? []).filter((a) => a.kind === "check" && !a.checked);
-  const accLines = acc.map((a) => `- ${MARK[a.status]} ${a.id}: ${a.text}${a.byHand ? " (provato a mano)" : a.tests.length && a.status === "ok" ? ` (${a.tests.join(", ")})` : ""}`);
+  const accLines = acc.map((a) => `- ${MARK[a.status]} ${a.text}${a.status === "manual" ? " (da provare)" : a.status === "fail" ? " (test rosso)" : a.byHand ? " (provato a mano)" : " (test)"}`);
   const prs = {};
   for (const repo of Object.keys(plan.repos ?? {})) {
     const todos = (plan.todos ?? []).filter((t) => t.repo === repo && ["done", "stale"].includes(state.todos?.[t.id]?.status));
     if (!todos.length) continue;
-    const refs = new Set(todos.flatMap((t) => t.refs ?? []));
-    const L = [`# ${plan.title}`, "", ticket, "", plan.why ? `${plan.why}\n` : "", "## Cosa cambia", ...todos.map((t) => `- ${t.text}`)];
-    const ds = decisions.filter((d) => refs.has(d.id));
-    if (ds.length) L.push("", "## Decisioni", ...ds.map((d) => `- **${d.title}**${d.why ? `: ${d.why}` : ""}`));
+    const refs = new Set(todos.flatMap((t) => t.refs ?? [])), info = state.execution?.repos?.[repo] ?? {};
+    const words = (x) => String(x).replace(/ ?\((?:[A-Z]{1,3}\d+(?:, )?)+\)/g, ""); // plan ids mean nothing in a PR
+    const part = (title, lines) => (lines.length ? [`## ${title}\n${lines.join("\n")}`] : []);
     const cs = (plan.contracts ?? []).filter((c) => refs.has(c.id) || todos.some((t) => c.producer === t.id || c.consumers?.includes(t.id)));
-    if (cs.length) L.push("", "## Contratti", ...cs.map((c) => `**${c.title ?? c.id}**\n\`\`\`\n${c.body}\n\`\`\``));
-    L.push("", "## Criteri di accettazione", ...accLines);
-    const proof = [...new Set(todos.flatMap((t) => state.todos[t.id].proof ?? []))];
-    if (proof.length) L.push("", "## Controlli passati", ...proof.map((p) => `- ${p}`));
-    if (open.length) L.push("", "## Da guardare in review", ...open.map((a) => `- [ ] ${a.text}`));
-    prs[repo] = { branch: state.execution?.repos?.[repo]?.branch ?? null, text: L.filter((x) => x !== "").join("\n").replace(/\n(## )/g, "\n\n$1") + "\n" };
+    const parts = [
+      ...(ticket ? [`Ticket #${ticket}`] : []), ...(plan.why ? [plan.why] : []),
+      ...part("Cosa cambia", todos.map((t) => `- ${t.text}`)),
+      ...part("Perché così", decisions.filter((d) => refs.has(d.id)).map((d) => `- **${d.title}**${d.why ? `: ${words(d.why)}` : ""}`)),
+      ...part("Come è stato provato", [...accLines, ...[...new Set(todos.flatMap((t) => state.todos[t.id].proof ?? []))].map((x) => `- ${x}`)]),
+      ...part("Da guardare in review", open.map((a) => `- [ ] ${a.text}`)),
+      ...part("Accordi", cs.map((c) => `**${c.title ?? c.id}**\n\`\`\`\n${c.body}\n\`\`\``)),
+    ];
+    // Azure accepts 4000 characters: the last parts go first.
+    let cut = false;
+    while (parts.join("\n\n").length > 3900 && parts.length > 1) { parts.pop(); cut = true; }
+    prs[repo] = { name: names[repo], title: `${plan.title}${Object.keys(plan.repos).length > 1 ? ` · ${names[repo]}` : ""}`.slice(0, 390), branch: info.branch ?? null, steps: todos.length, cut, text: parts.join("\n\n").slice(0, 3950) + "\n" };
   }
-  const workItem = [`**${plan.title}**`, "", ...accLines, "", ...Object.entries(prs).map(([r, p]) => `${r}: branch \`${p.branch ?? "?"}\``),
-    ...(decisions.length ? ["", "Decisioni:", ...decisions.map((d) => `- ${d.title}`)] : [])].join("\n") + "\n";
-  return { prs, workItem };
+  const where = Object.entries(prs).map(([r, p]) => `- ${p.name}: ${made[r]?.url ? `[PR ${made[r].id}](${made[r].url})` : "PR in bozza"}, ${p.steps} ${p.steps === 1 ? "passo" : "passi"}`);
+  const block = (title, lines) => (lines.length ? [`**${title}**\n${lines.join("\n")}`] : []);
+  const workItem = [`**${plan.title}: ${acc.every((a) => a.status === "ok") ? "fatto" : "da completare"}**`, ...block("Cosa funziona", accLines), ...block("Cosa abbiamo deciso", decisions.filter((d) => d.approvedBy !== "template").map((d) => `- ${d.title}`)), ...block("Dove", where)].join("\n\n") + "\n";
+  return { ticket, prs, workItem };
 }
 export function writeClosing(root, id) {
   const c = closingTexts(root, id);
@@ -139,7 +163,7 @@ export function writeClosing(root, id) {
   fs.mkdirSync(dir, { recursive: true });
   const files = [];
   const put = (name, text) => { const f = path.join(dir, name); fs.writeFileSync(f, text); files.push(f); };
-  for (const [repo, p] of Object.entries(c.prs)) put(`pr-${repo.replace(/[^\w.-]/g, "_")}.md`, p.text);
+  for (const [repo, p] of Object.entries(c.prs)) put(`pr-${repo.replace(/[^\w.-]/g, "_")}.md`, `# ${p.title}\n\n${p.text}`);
   put("work-item.md", c.workItem);
   return { ...c, files };
 }

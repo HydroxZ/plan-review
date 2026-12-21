@@ -72,7 +72,7 @@ Se avete già una configurazione funzionante (autenticazione compresa), copiate 
 **Deve avere i domini giusti.** Se il server parte con `-d`, servono almeno `core`, `work-items`,
 `repositories` e `search`. Senza `-d` li carica tutti.
 
-Cosa usa plan-kit (solo lettura):
+Cosa usa plan-kit per leggere:
 
 | Serve per | Strumento (nomi attuali) | Nomi delle versioni precedenti |
 |---|---|---|
@@ -81,6 +81,16 @@ Cosa usa plan-kit (solo lettura):
 | commenti di review | `repo_pull_request_thread` (list) | `repo_list_pull_request_threads` |
 | work item | `wit_work_item` (get, get_batch) | `wit_get_work_item`, `wit_get_work_items_batch_by_ids` |
 | ricerca testuale dei work item | `search_workitem` | |
+
+E per scrivere, solo quando premi «Scrivi su Azure» nella pagina:
+
+| Serve per | Strumento (nomi attuali) | Nomi delle versioni precedenti |
+|---|---|---|
+| aprire la PR in bozza | `repo_pull_request_write` (create) | `repo_create_pull_request` |
+| commentare il ticket | `wit_work_item_comment_write` (add) | `wit_add_work_item_comment` |
+
+Il login del server deve poter creare PR e commentare i work item. Il push usa le credenziali git del PC. Se l'MCP non
+ha questi strumenti plan-kit usa `az`; senza nessuno dei due restano i testi da copiare.
 
 plan-kit chiama questi strumenti **dal proprio codice**, all'interno dei suoi strumenti `plan_history`,
 `plan_similar`, `plan_from_template` e `plan_workitem`. Le risposte di Azure arrivano al plugin e **non passano
@@ -179,21 +189,23 @@ committarli.
 ## 7. Verifica
 
 1. Test senza AI: `node .opencode\plugins\plan-kit\test\e2e.test.mjs` → `TUTTO OK`.
-2. In opencode devono comparire i comandi `/plan`, `/plan-calibrate`, `/plan-run`…
+2. In opencode deve comparire il comando `/plan`.
 3. Chiedi all'agente "che strumenti plan_ hai?": devono esserci `plan_get`, `plan_history`, `plan_similar`…
-4. `/plan-calibrate`. Nel riepilogo cerca **"Azure: ok (MCP …)"**.
+4. `/plan calibra`. Nel riepilogo cerca **"Azure: ok (MCP …)"**.
 
 ## 8. Problemi comuni
 
 | Sintomo | Causa probabile | Cosa fare |
 |---|---|---|
-| I comandi `/plan…` non ci sono | opencode aperto da un'altra cartella, oppure opencode 1.x | aprilo dalla cartella dei repo; controlla `opencode --version` |
+| Il comando `/plan` non c'è | opencode aperto da un'altra cartella, oppure opencode 1.x | aprilo dalla cartella dei repo; controlla `opencode --version` |
 | I comandi ci sono, gli strumenti `plan_…` no | il plugin non è stato caricato | riavvia opencode; aggiungi in `opencode.json` della cartella dei repo `"plugins": ["./.opencode/plugins/plan-kit"]`; guarda il log di opencode |
-| "Azure: saltato" in `/plan-calibrate` | MCP non visibile da questa cartella, domini mancanti, login scaduto | vedi la sezione 3; il messaggio dice quale chiamata è fallita |
+| "Azure: saltato" in `/plan calibra` | MCP non visibile da questa cartella, domini mancanti, login scaduto | vedi la sezione 3; il messaggio dice quale chiamata è fallita |
 | Mancano i commenti di review o le PR senza ticket | il server non ha il dominio `repositories` | aggiungi `repositories` dopo `-d` |
 | La pagina HTML non si apre | porta 7420 occupata | cambia `port` in `.plans\config.json` |
-| "Piano da approvare" | manca il tuo ok, o il piano è cambiato dopo | «Rivedi e approva» nella pagina (`/plan-open <id>`) |
-| "modifiche non committate" | il repo ha file modificati | commit o stash prima di `/plan-run` |
-| Un controllo fallisce su Windows con `mvnw` | il comando nel profilo è sbagliato | `/plan-calibrate` usa `mvnw.cmd` su Windows; correggi in `overrides` di `.plans\stack.json` |
+| "Piano da approvare" | manca il tuo ok, o il piano è cambiato dopo | «Approva e parti» nella pagina (`/plan <id>`) |
+| "modifiche non committate" | il repo ha file modificati | commit o stash prima di `/plan <id> esegui` |
+| Un controllo fallisce su Windows con `mvnw` | il comando nel profilo è sbagliato | `/plan calibra` usa `mvnw.cmd` su Windows; correggi in `overrides` di `.plans\stack.json` |
+| «Scrivi su Azure» dice che non può scrivere | l'MCP non ha gli strumenti di scrittura, o la pagina è rimasta aperta dopo un riavvio di opencode | riapri con `/plan <id>`; controlla i domini `repositories` e `work-items` |
+| «Scrivi su Azure» si ferma al push | credenziali git scadute o branch protetto | fai un push a mano da quel repo, poi «Riprova» |
 
 Se trovi un errore che non è qui, la cosa più utile è il messaggio esatto di opencode o dello strumento.

@@ -1,5 +1,5 @@
 {
-  "note": "Default generici Spring Boot + React. /plan-calibrate li sostituisce con i valori veri dei vostri repo e li salva in .plans/stack.json.",
+  "note": "Default generici Spring Boot + React. /plan calibra li sostituisce con i valori veri dei vostri repo e li salva in .plans/stack.json.",
   "calibrated": false,
   "repos": {},
   "defaults": {

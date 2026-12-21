@@ -71,7 +71,7 @@ function renderString(str, ctx, missing, depth = 0) {
   });
 }
 
-function evalCond(c, ctx) {
+export function evalCond(c, ctx) {
   if (!c) return true;
   if (c.all) return c.all.every((x) => evalCond(x, ctx));
   if (c.any) return c.any.some((x) => evalCond(x, ctx));
@@ -221,6 +221,10 @@ export function instantiate(root, templateId, { id, params: given = {}, title } 
     ...(body.screens?.length ? { screens: body.screens } : {}),
     history: [{ version: 1, at: now(), by: `template ${tpl.id}`, reason: "piano generato dal template", ops: [] }],
   };
+  // Questions in plain words, only for the decisions still open.
+  const openD = new Set(plan.decisions.filter((d) => d.status === "proposed").map((d) => d.id));
+  const questions = (body.questions ?? []).filter((q) => openD.has(q.decision));
+  if (questions.length) plan.questions = questions;
   // What the team's past changes of this kind usually touched and this plan does not: a check, with the numbers.
   const stats = kindStats(history, tpl.id);
   if (stats.cases >= 3) {
@@ -232,7 +236,7 @@ export function instantiate(root, templateId, { id, params: given = {}, title } 
     }));
   }
   const gaps = [...new Set(unresolved.filter((k) => k.startsWith("be.") || k.startsWith("fe.")))];
-  if (gaps.length) warnings.push(`Profilo dello stack incompleto: ${gaps.join(", ")} → /plan-calibrate`);
+  if (gaps.length) warnings.push(`Profilo dello stack incompleto: ${gaps.join(", ")} → /plan calibra`);
   if (!stack.calibrated) warnings.push("Profilo dello stack non calibrato: uso i default Spring Boot + React");
   return { plan, warnings, template: { id: tpl.id, title: tpl.title } };
 }

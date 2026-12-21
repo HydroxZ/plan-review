@@ -2,9 +2,9 @@
 import { spawn } from "node:child_process";
 import path from "node:path";
 
-export function git(cwd, args) {
+export function git(cwd, args, { env, timeoutMs } = {}) {
   return new Promise((resolve) => {
-    const child = spawn("git", args, { cwd });
+    const child = spawn("git", args, { cwd, ...(env && { env: { ...process.env, ...env } }), ...(timeoutMs && { timeout: timeoutMs }) });
     let out = "", err = "";
     child.stdout.on("data", (d) => (out += d));
     child.stderr.on("data", (d) => (err += d));
@@ -114,4 +114,16 @@ export function modulesOf(files, exists) {
     if (!dir || dir === ".") mods.add(".");
   }
   return [...mods];
+}
+
+// The branch a PR goes to: where the plan's branch started, or the remote's default branch.
+export async function targetBranch(dir, { branch, from } = {}) {
+  if (from && from !== branch) return from;
+  const head = await git(dir, ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]);
+  return head.code === 0 ? head.out.replace(/^origin\//, "") : "main";
+}
+// The most complete view of a branch this clone has: the remote one, else the local one.
+export async function refOf(dir, branch) {
+  for (const r of [`refs/remotes/origin/${branch}`, `refs/heads/${branch}`]) if ((await git(dir, ["rev-parse", "--verify", "--quiet", r])).code === 0) return r;
+  return null;
 }

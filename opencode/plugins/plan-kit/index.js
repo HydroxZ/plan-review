@@ -46,6 +46,8 @@ export default {
     // sessionID → { planId, kind, target, runId, onLog, report }
     const tracked = new Map();
     const executions = new Map(); // planId → AbortController
+    const again = new Set(); // plans to run once more when the current execution ends
+    let lastContext = null;  // context of the latest plan_* call: the page's buttons reach the MCP server through it
     let server = null;
 
     // ---------- sessions
@@ -93,11 +95,17 @@ export default {
       },
     });
 
+    // The Azure DevOps MCP server configured in opencode, called from inside the running tool call:
+    // its answers reach plan-kit's code, not the model. Null when it is not configured (then: Azure CLI).
+    const adoClient = async (context) => {
+      try { const list = await ctx.tool.list?.(); return list?.length ? K.mcpAzure(list, context) : null; } catch { return null; }
+    };
+
     // ---------- agent actions behind the HTML buttons
     const agentApi = {
-      async start({ id, kind, target, text: note }) {
+      async start({ id, kind, target, text: note, touches }) {
         const plan = K.loadPlan(root, id);
-        const LABEL = { check: "Verifica", fix: "Correzione del piano", alt: "Alternativa a" };
+        const LABEL = { check: "Verifica", fix: "Correzione del piano", alt: "Alternativa a", update: "Aggiornamento dal piano" };
         const label = kind === "ask" ? K.clip(note, 300) : `${LABEL[kind] ?? kind} ${target ?? ""}`.trim();
         const run = K.startRun(root, id, { kind, target, label });
         const onLog = (line) => K.appendRunLog(root, id, run.id, line);
@@ -114,6 +122,9 @@ export default {
           prompt = kind === "fix"
             ? `${head}\nTodo ${target} needs a plan change.\n${ts.blocked ? `Worker blocked: ${ts.blocked.reason}\n` : ""}${failure ? `Gate failure (${failure.kind})${failure.command ? ` on \`${failure.command}\`` : ""}:\n\`\`\`\n${failure.excerpt ?? (failure.files ?? []).join("\n")}\n\`\`\`\n` : ""}${note ? `Reviewer note: ${note}\n` : ""}Find the cause in the plan (packet scope, allowed files, doneWhen, contract, dependency). Propose the smallest fix with plan_propose, then plan_report.`
             : `${head}\nPropose one alternative to decision ${target}${note ? ` (${note})` : ""}. Use plan_propose with ops that change the decision and every contract or todo it affects. Then plan_report.`;
+        } else if (kind === "update") {
+          agent = "plan-architect"; model = opts.models.architect;
+          prompt = `${K.playbook("completa", { id, follows: target, text: note || "allinea il piano al codice di oggi", url: "(la pagina è già aperta)", touches: (touches ?? []).map((t) => `- ${t.repo}@${t.sha} ${t.subject}: ${t.files.join(", ")}`).join("\n") || "- nessun commit trovato" })}\nThen plan_report, status "ok".`;
         } else if (kind === "ask") {
           agent = "plan-guide"; model = opts.models.guide;
           const state = K.loadState(root, id);
@@ -139,7 +150,7 @@ export default {
         return run.id;
       },
       async run({ id, only }) {
-        if (executions.has(id)) throw new Error(`Il piano ${id} è già in esecuzione`);
+        if (executions.has(id)) { again.add(id); return null; } // e.g. a step unblocked while the other repo works
         const ac = new AbortController();
         executions.set(id, ac);
         try {
@@ -152,9 +163,11 @@ export default {
         } finally {
           executions.delete(id);
           K.writeStatic(root, id);
+          if (again.delete(id) && !ac.signal.aborted) agentApi.run({ id }).catch((err) => K.bus.emit("toast", { level: "error", text: err.message }));
         }
       },
-      async stop({ id }) { executions.get(id)?.abort(); },
+      async stop({ id }) { again.delete(id); executions.get(id)?.abort(); },
+      azure: () => (lastContext ? adoClient(lastContext) : null),
     };
 
     function finishIfOpen(planId, runId, sessionID) {
@@ -175,6 +188,25 @@ export default {
       return server;
     };
 
+    const startRun = async ({ id, only }) => {
+      const problems = K.readiness(K.loadPlan(root, id)), s = await ensureServer();
+      if (problems.length) return `Non posso partire:\n${problems.join("\n")}\nPagina: ${s.url(id)}`;
+      agentApi.run({ id, only }).catch((err) => K.bus.emit("toast", { level: "error", text: err.message }));
+      return `Esecuzione avviata. Segui qui: ${s.url(id)}`;
+    };
+    const statusText = (id) => {
+      const p = K.loadPlan(root, id), s = K.loadState(root, id);
+      return [`${p.id} v${p.version} · esecuzione: ${s.execution.status}`, ...(p.todos ?? []).map((t) => {
+        const ts = K.todoState(s, t.id);
+        return `${t.id} ${ts.status}${ts.attempts ? ` (${ts.attempts} tent.)` : ""}${ts.failure ? ` ← ${ts.failure.kind}${ts.failure.command ? `: ${ts.failure.command}` : ""}` : ""}${ts.blocked ? ` ← bloccato: ${K.clip(ts.blocked.reason, 120)}` : ""}`;
+      })].join("\n");
+    };
+    const completeText = async (id, note, url) => {
+      const { follows } = K.loadPlan(root, id), touches = await K.laterTouches(root, follows);
+      return K.playbook("completa", { id, follows, text: note, url, touches: touches.slice(0, 8).map((t) => `- ${t.repo}@${t.sha} ${t.subject}: ${t.files.join(", ")}`).join("\n") || "- nessun commit trovato" });
+    };
+    const closeText = (id) => `✓ ${K.writeClosing(root, id).files.map((f) => path.relative(root, f)).join(", ")}\nSu Azure li scrive solo l'utente, dal bottone nella pagina.`;
+
     // ---------- tool activity → live log in the HTML (no extra tokens)
     await ctx.tool.hook("execute.after", (e) => {
       const t = tracked.get(e.sessionID);
@@ -187,16 +219,39 @@ export default {
         name, description,
         input: { type: "object", properties, required, additionalProperties: false },
         execute: async (input, context) => {
+          lastContext = context ?? lastContext;
           try { return text(await execute(input ?? {}, context)); }
           catch (err) { return text(`✗ ${err.message}`); }
         },
       });
       const planProp = { plan: { type: "string", description: "Plan id, e.g. the work item number" } };
-      // The Azure DevOps MCP server configured in opencode, called from inside the running tool call:
-      // its answers reach plan-kit's code, not the model. Null when it is not configured (then: Azure CLI).
-      const adoClient = async (context) => {
-        try { const list = await ctx.tool.list?.(); return list?.length ? K.mcpAzure(list, context) : null; } catch { return null; }
-      };
+
+      add("plan_go", "Entry point of /plan: give it the user's text as it is; it opens, runs or answers by itself, or returns the instructions to follow.",
+        { text: { type: "string" } }, ["text"],
+        async ({ text: t }) => {
+          const r = K.routePlan(root, t), s = await ensureServer(), url = s.url(r.id);
+          const done = (x) => `${x}\n\nRiporta questo all'utente così com'è e fermati.`;
+          switch (r.kind) {
+            case "archive": return done(`Tutti i piani: ${url}`);
+            case "open": {
+              K.writeStatic(root, r.id);
+              const p = K.loadPlan(root, r.id), what = { decide: "aspetta le tue risposte e il tuo ok", follow: "in lavorazione", close: "finito, da controllare", done: "chiuso: scheda del piano" }[K.momentOf(p, K.loadState(root, r.id), K.loadOutcome(root, r.id))];
+              if (p.follows && !p.todos?.length) return completeText(r.id, "allinea il piano al codice di oggi", url);
+              return done(`${p.title}: ${what}\n${url}`);
+            }
+            case "status": return done(`${statusText(r.id)}\n${url}`);
+            case "run": return done(await startRun(r));
+            case "close": return done(closeText(r.id));
+            case "fix": return K.playbook("correggi", { id: r.id, 1: r.args[0], 2: r.args[1] || "nessuna", url });
+            case "revise": if (K.loadPlan(root, r.id).follows && !K.loadPlan(root, r.id).todos?.length) return completeText(r.id, r.text, url);
+              return K.playbook("modifica", { ...r, url });
+            case "new": return `${K.loadStack(root).calibrated ? "" : "I repo non sono ancora calibrati: a fine lavoro ricorda all'utente di lanciare una volta /plan calibra.\n\n"}${K.playbook("nuovo", { text: r.text })}`;
+            default: {
+              if (r.kind === "legacy" && !r.args[0]) return done("Dimmi l'entità, per esempio: /plan legacy Customer");
+              return `${K.playbook(r.kind, { 1: r.args?.[0] ?? "" })}${r.text && r.kind === "calibra" ? `\n\nNote dell'utente: ${r.text}` : ""}`;
+            }
+          }
+        });
 
       add("plan_get", "Read part of a plan. Prefer small sections: summary first, then only the ids you need.",
         { ...planProp, section: { type: "string", enum: SECTIONS }, ids: { type: "array", items: { type: "string" } } }, ["plan"],
@@ -215,6 +270,7 @@ export default {
           delete plan.approval; // only the user approves
           plan.status ??= "draft";
           for (const d of plan.decisions ?? []) d.status ??= "proposed";
+          for (const q of plan.questions ?? []) for (const k of ["answer", "at", "undo"]) delete q[k]; // only the user answers
           for (const r of plan.rules ?? []) r.status ??= "proposed";
           const v = K.validatePlan(plan);
           if (!v.ok) return `Non salvato. Correggi:\n${K.formatErrors(v)}`;
@@ -397,7 +453,7 @@ export default {
       add("plan_team", "Read the team knowledge (conventions, glossary, decisions already taken). Use it before planning.", { role: { type: "string", enum: ["be", "fe", "all"] } }, [],
         ({ role }) => {
           const t = K.loadTeam(root);
-          if (!t) return "Nessuna conoscenza del team: lancia /plan-calibrate.";
+          if (!t) return "Nessuna conoscenza del team: lancia /plan calibra.";
           const part = (k) => (t[k]?.length ? `## ${k}\n${t[k].map((l) => `- ${l}`).join("\n")}` : "");
           return [part("common"), role !== "fe" ? part("be") : "", role !== "be" ? part("fe") : "",
             Object.keys(t.glossary ?? {}).length ? `## glossario\n${Object.entries(t.glossary).map(([k, v]) => `${k} = ${v}`).join("; ")}` : "",
@@ -436,24 +492,10 @@ export default {
 
       add("plan_run", "Start executing an approved plan (one isolated worker per todo, automatic gate and merge). Returns at once; progress is in the HTML.",
         { ...planProp, only: { type: "array", items: { type: "string" } } }, ["plan"],
-        async ({ plan, only }) => {
-          const problems = K.readiness(K.loadPlan(root, plan));
-          const s = await ensureServer();
-          if (problems.length) return `Non posso partire:\n${problems.join("\n")}\nPagina: ${s.url(plan)}`;
-          agentApi.run({ id: plan, only }).catch((err) => K.bus.emit("toast", { level: "error", text: err.message }));
-          return `Esecuzione avviata. Segui qui: ${s.url(plan)}`;
-        });
+        ({ plan, only }) => startRun({ id: plan, only }));
 
       add("plan_status", "Compact status of a plan and of its execution.", planProp, ["plan"],
-        ({ plan }) => {
-          const p = K.loadPlan(root, plan), s = K.loadState(root, plan);
-          const lines = [`${p.id} v${p.version} · esecuzione: ${s.execution.status}`];
-          for (const t of p.todos ?? []) {
-            const ts = K.todoState(s, t.id);
-            lines.push(`${t.id} ${ts.status}${ts.attempts ? ` (${ts.attempts} tent.)` : ""}${ts.failure ? ` ← ${ts.failure.kind}${ts.failure.command ? `: ${ts.failure.command}` : ""}` : ""}${ts.blocked ? ` ← bloccato: ${K.clip(ts.blocked.reason, 120)}` : ""}`);
-          }
-          return lines.join("\n");
-        });
+        ({ plan }) => statusText(plan));
 
       add("plan_validate", "Validate a plan.", planProp, ["plan"],
         ({ plan }) => { const v = K.validatePlan(K.loadPlan(root, plan)); return v.ok ? `✓ valido${v.warnings.length ? "\n" + K.formatErrors(v) : ""}` : K.formatErrors(v); });
@@ -467,8 +509,8 @@ export default {
       add("plan_contract", "Compare Java DTOs with TypeScript types and zod schemas for the plan's fields (no AI).", planProp, ["plan"],
         ({ plan }) => K.formatContract(K.runContractCheck(root, plan)));
 
-      add("plan_close", "Write the PR descriptions and the work item comment of a finished plan. Posts nothing.", planProp, ["plan"],
-        ({ plan }) => { const c = K.writeClosing(root, plan); return `✓ ${c.files.map((f) => path.relative(root, f)).join(", ")}\nLi pubblica l'utente.`; });
+      add("plan_close", "Write the PR descriptions and the work item comment of a finished plan. Sends nothing: only the user does, from the page.", planProp, ["plan"],
+        ({ plan }) => closeText(plan));
 
       add("plan_metrics", "Time, failed attempts and tokens per todo of a plan.", planProp, ["plan"],
         ({ plan }) => {

@@ -1,8 +1,4 @@
----
-description: Bootstrap di plan-kit sui vostri repo: profilo dello stack, convenzioni del team, commit di esempio per i template
-agent: plan-architect
----
-Bootstrap di plan-kit sui repo di questa cartella. $ARGUMENTS
+Bootstrap di plan-kit sui repo di questa cartella.
 
 Scopo: dopo questo comando ogni piano e ogni agente sa come lavora il team, senza doverlo riscoprire.
 Spendi pochi token: la scansione fa il grosso senza AI, tu leggi solo i file indicati.

@@ -30,6 +30,7 @@ export function readiness(plan, { approval = true } = {}) {
   // Placeholders a template could not fill ("⟨…⟩") must be completed before anyone writes code.
   const gaps = [...(plan.contracts ?? []), ...(plan.todos ?? [])].filter((x) => JSON.stringify(x).includes("⟨")).map((x) => x.id);
   if (gaps.length) problems.push(`Da completare prima di eseguire: ${gaps.join(", ")}`);
+  if (!plan.todos?.length) problems.push("Nessun passo da eseguire: il piano è ancora da completare");
   if (approval && !problems.length) { const a = approvalProblem(plan); if (a) problems.push(a); }
   return problems;
 }

@@ -107,6 +107,27 @@
       }
     },
     {
+      "id": "otherClients",
+      "label": "Altri client chiamano l'API oltre al nostro FE?",
+      "options": [
+        "no",
+        "sì"
+      ],
+      "default": "no",
+      "if": {
+        "all": [
+          {
+            "param": "required",
+            "eq": "sì"
+          },
+          {
+            "param": "layers",
+            "ne": "solo-fe"
+          }
+        ]
+      }
+    },
+    {
       "id": "unique",
       "label": "Valore univoco",
       "options": [
@@ -391,6 +412,21 @@
     "nullTs": [
       {
         "if": {
+          "all": [
+            {
+              "param": "required",
+              "eq": "sì"
+            },
+            {
+              "param": "otherClients",
+              "eq": "sì"
+            }
+          ]
+        },
+        "value": " | null"
+      },
+      {
+        "if": {
           "param": "required",
           "eq": "sì"
         },
@@ -399,10 +435,45 @@
       {
         "value": " | null"
       }
+    ],
+    "apiRule": [
+      {
+        "if": {
+          "all": [
+            {
+              "param": "otherClients",
+              "eq": "sì"
+            },
+            {
+              "param": "existingData",
+              "eq": "valore di default"
+            }
+          ]
+        },
+        "value": "facoltativo per chi chiama: se manca usa «{{defaultValue}}» e scrive un avviso nei log"
+      },
+      {
+        "if": {
+          "all": [
+            {
+              "param": "required",
+              "eq": "sì"
+            },
+            {
+              "param": "otherClients",
+              "eq": "sì"
+            }
+          ]
+        },
+        "value": "facoltativo per chi chiama: se manca salva comunque e scrive un avviso nei log"
+      },
+      {
+        "value": "{{rule}}"
+      }
     ]
   },
   "plan": {
-    "title": "Aggiungere «{{label}}» a {{entity}} ({{screen}})",
+    "title": "{{label}} in «{{screen}}»",
     "why": "{{why}}",
     "risk": "low",
     "acceptance": [
@@ -540,7 +611,7 @@
       {
         "id": "D1",
         "layer": "DB",
-        "title": "Colonna nullable; obbligatorio solo in API e FE per creazioni e modifiche",
+        "title": "Colonna nullable; l'obbligo vale da ora, per creazioni e modifiche",
         "why": "I record storici restano validi; l'obbligo vale da adesso.",
         "rejected": "NOT NULL a DB (romperebbe i record esistenti).",
         "covers": [
@@ -571,6 +642,37 @@
             {
               "param": "layers",
               "ne": "solo-fe"
+            },
+            {
+              "param": "otherClients",
+              "eq": "no"
+            }
+          ]
+        }
+      },
+      {
+        "id": "D2",
+        "layer": "API",
+        "title": "L'API accetta anche senza {{field}} e lo segnala nei log; l'obbligo è nella schermata",
+        "why": "Altri client chiamano l'API e non mandano il campo nuovo: così nessuno si rompe (V1).",
+        "rejected": "Rispondere 400 (romperebbe chi non è stato avvisato).",
+        "covers": [
+          "AC2",
+          "V1"
+        ],
+        "if": {
+          "all": [
+            {
+              "param": "required",
+              "eq": "sì"
+            },
+            {
+              "param": "layers",
+              "ne": "solo-fe"
+            },
+            {
+              "param": "otherClients",
+              "eq": "sì"
             }
           ]
         }
@@ -624,7 +726,7 @@
         "id": "C-API",
         "kind": "api",
         "title": "{{field}} nelle API di {{entity}}",
-        "body": "{{entity|pascal}}{{be.dtoSuffix}} (lettura e salvataggio): + \"{{field}}\": {{tsType}}{{nullTs}}   // Java: {{javaType}}\nsalvataggio: {{field}} {{rule}}{{lengthRule}}{{uniqueRule}}",
+        "body": "{{entity|pascal}}{{be.dtoSuffix}} (lettura e salvataggio): + \"{{field}}\": {{tsType}}{{nullTs}}   // Java: {{javaType}}\nsalvataggio: {{field}} {{apiRule}}{{lengthRule}}{{uniqueRule}}",
         "producer": "T2",
         "consumers": [
           "T4"
@@ -734,7 +836,7 @@
           "ne": "solo-fe"
         },
         "text": "{{entity}}: {{field}} in entità, DTO, mapper e validazione",
-        "instructions": "Segui C-API. Campo {{javaType}} nell'entità (colonna {{column}}), nei DTO di lettura e salvataggio e nel mapper. Validazione: {{rule}}{{lengthRule}}. Aggiungi o estendi i test del mapping e della validazione.",
+        "instructions": "Segui C-API. Campo {{javaType}} nell'entità (colonna {{column}}), nei DTO di lettura e salvataggio e nel mapper. Validazione: {{apiRule}}{{lengthRule}}. Aggiungi o estendi i test del mapping e della validazione.",
         "refs": [
           "D2",
           "D4",
@@ -1082,7 +1184,73 @@
           "label": "tipi"
         }
       ]
-    }
+    },
+    "questions": [
+      {
+        "id": "Q1",
+        "decision": "D1",
+        "text": "Nei dati già salvati «{{label}}» manca. Cosa facciamo?",
+        "options": [
+          {
+            "label": "Lo chiediamo da adesso in poi",
+            "recommended": true,
+            "effect": "Chi crea o modifica deve compilarlo. I dati già salvati restano come sono finché nessuno li tocca.",
+            "set": {
+              "required": "sì",
+              "existingData": "obbligatorio solo da ora"
+            }
+          },
+          {
+            "label": "Mettiamo un valore di partenza",
+            "effect": "Tutti i dati già salvati ricevono lo stesso valore, subito.",
+            "set": {
+              "required": "sì",
+              "existingData": "valore di default"
+            },
+            "ask": {
+              "param": "defaultValue",
+              "label": "Valore di partenza"
+            }
+          },
+          {
+            "label": "Li riempiamo con i valori veri",
+            "effect": "Prima si recuperano i valori; il blocco nel database arriva in un rilascio successivo.",
+            "set": {
+              "required": "sì",
+              "existingData": "backfill"
+            }
+          },
+          {
+            "label": "Resta facoltativo",
+            "effect": "Nessun blocco, ma il campo può restare vuoto.",
+            "set": {
+              "required": "no"
+            }
+          }
+        ]
+      },
+      {
+        "id": "Q2",
+        "decision": "D2",
+        "text": "Qualcun altro usa questa API, oltre al vostro frontend?",
+        "options": [
+          {
+            "label": "No, solo noi",
+            "effect": "Chi salva senza «{{label}}» riceve un errore chiaro sul campo.",
+            "set": {
+              "otherClients": "no"
+            }
+          },
+          {
+            "label": "Sì, o non lo so",
+            "effect": "Il backend accetta anche senza e lo segnala nei log, così nessuno si rompe. L'obbligo resta nella schermata.",
+            "set": {
+              "otherClients": "sì"
+            }
+          }
+        ]
+      }
+    ]
   },
   "checklist": [
     "Il campo serve anche in export, report o stampe?",

@@ -40,10 +40,10 @@ Passi:
    .plans/*/similar.json, .plans/history.json
 6. Lancia `node .opencode\plugins\plan-kit\test\e2e.test.mjs` e dimmi se finisce con TUTTO OK.
 7. Chiudi con un riepilogo di 5 righe al massimo: cosa è pronto, cosa manca. Ricordami che devo
-   riavviare opencode (i plugin si caricano all'avvio) e poi lanciare /plan-calibrate.
+   riavviare opencode (i plugin si caricano all'avvio) e poi lanciare /plan calibra.
 ```
 
-Dopo il riavvio, `/plan-calibrate` fa il resto: legge i repo, prepara le convenzioni del team, costruisce lo
+Dopo il riavvio, `/plan calibra` fa il resto: legge i repo, prepara le convenzioni del team, costruisce lo
 storico dei casi simili e ti fa una sola domanda di conferma.
 
 ## 2. Prompt per l'uso quotidiano
@@ -84,12 +84,12 @@ Work item collegati: #4901 (BE), #4902 (FE).
 
 **Correggere un piano** dopo averlo letto nella pagina:
 ```text
-/plan-revise 4821 il campo è facoltativo per tutti, niente migrazione dei dati esistenti
+/plan 4821 il campo è facoltativo per tutti, niente migrazione dei dati esistenti
 ```
 
 **Una voce è fallita** durante l'esecuzione:
 ```text
-/plan-fix 4821 T3 il test fallisce perché manca il mock MSW
+/plan 4821 correggi T3 il test fallisce perché manca il mock MSW
 ```
 
 ## 3. Prompt per presentarlo al team

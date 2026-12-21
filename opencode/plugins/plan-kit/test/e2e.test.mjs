@@ -174,7 +174,7 @@ function fakeAgent(sessions) {
 
   step("testi di chiusura e misure");
   const close = K.writeClosing(root, "4821");
-  assert.match(close.prs["customer-service"].text, /AB#4821[\s\S]*## Decisioni[\s\S]*PATCH dedicato[\s\S]*✓ AC2/);
+  assert.match(close.prs["customer-service"].text, /Ticket #4821[\s\S]*## Perché così[\s\S]*PATCH dedicato[\s\S]*✓ operator legge/);
   assert.equal(close.files.length, 3);
   const mx = K.metricsOf(K.loadPlan(root, "4821"), K.loadState(root, "4821"));
   assert.ok(mx.rows.find((x) => x.id === "T3").fails >= 2 && mx.total.tokens === null, JSON.stringify(mx));
@@ -559,6 +559,111 @@ function richWorkspace() {
   console.log("✓ voce vuota, contratto, regole legacy, rischio, idee di template");
 }
 
+// ======================= 3c. questions in plain words, one command, Azure writing, look back
+{
+  step("domande: la risposta ricostruisce il piano e tiene le modifiche a mano");
+  const root = workspace();
+  const params = { entity: "Customer", field: "sapCode", label: "Codice SAP", screen: "Scheda cliente", required: "sì", existingData: "obbligatorio solo da ora", beRepo: "customer-service", feRepo: "web-portal" };
+  K.savePlan(root, K.instantiate(root, "campo", { id: "4821", params }).plan);
+  const load = () => K.loadPlan(root, "4821"), Q = (id) => K.questionsOf(load()).find((q) => q.id === id), body = (id) => load().contracts.find((c) => c.id === id).body;
+  assert.deepEqual(K.questionsOf(load()).map((q) => [q.id, q.open]), [["Q1", true], ["Q2", true]]);
+  assert.equal(K.momentOf(load(), K.loadState(root, "4821"), null), "decide"); assert.equal(K.isShort(load()), false);
+  K.patchPlan(root, "4821", [{ op: "set", path: "todos/T4/read", value: ["src/features/customer/CustomerDetail.tsx"] }, { op: "add", collection: "constraints", item: { id: "V9", text: "a mano" } }], { by: "plan-architect" });
+  K.answerQuestion(root, "4821", "Q2", 1);
+  assert.match(body("C-API"), /se manca salva comunque/); assert.match(load().decisions.find((d) => d.id === "D2").title, /accetta anche senza sapCode/);
+  assert.equal(load().decisions.find((d) => d.id === "D2").status, "approved");
+  assert.deepEqual(load().todos.find((t) => t.id === "T4").read, ["src/features/customer/CustomerDetail.tsx"]); assert.ok(load().constraints.some((v) => v.id === "V9"));
+  assert.throws(() => K.answerQuestion(root, "4821", "Q1", 1), /Valore di partenza/);
+  K.answerQuestion(root, "4821", "Q1", 1, { value: "N/D" });
+  assert.match(body("C-DB"), /NOT NULL DEFAULT 'N\/D'/); assert.match(body("C-API"), /usa «N\/D»/);
+  K.answerQuestion(root, "4821", "Q1", 3);
+  assert.match(body("C-API"), /facoltativo/); assert.doesNotMatch(body("C-DB"), /NOT NULL/, "il vecchio valore di default non resta");
+  assert.equal(Q("Q1").pick, 3, "la domanda resta, si può cambiare idea"); assert.ok(!load().acceptance.some((a) => a.id === "AC2"));
+  K.answerQuestion(root, "4821", "Q1", 0); K.answerQuestion(root, "4821", "Q2", 0);
+  assert.match(body("C-API"), /sapCode obbligatorio/); assert.deepEqual(K.readiness(load(), { approval: false }), []);
+  assert.throws(() => K.patchPlan(root, "4821", [{ op: "set", path: "questions/Q1/answer", value: 2 }]), /non si modifica/, "un agente non risponde al posto dell'utente");
+  // Plans written by an agent: options with ops, undone when the answer changes.
+  const own = { ...structuredClone(PLAN), id: "77", questions: [{ id: "Q1", decision: "D1", text: "Vuoto o no?", options: [{ label: "vuoto" }, { label: "pieno", ops: [{ op: "set", path: "contracts/C-DB/body", value: "NOT NULL" }] }] }] };
+  K.savePlan(root, own);
+  assert.equal(K.questionsOf(own).length, 2, "D2 diventa una domanda da sola");
+  K.answerQuestion(root, "77", "Q1", 1); assert.equal(K.loadPlan(root, "77").contracts[0].body, "NOT NULL");
+  K.answerQuestion(root, "77", "Q1", 0); assert.equal(K.loadPlan(root, "77").contracts[0].body, PLAN.contracts[0].body);
+  K.savePlan(root, K.instantiate(root, "alert", { id: "4840", params: { screen: "Fattura", message: "Scaduta", condition: "è scaduta", feRepo: "web-portal" } }).plan);
+  assert.equal(K.isShort(K.loadPlan(root, "4840")), true, "un avviso solo frontend va dritto al sì");
+
+  step("un comando solo");
+  const kind = (t) => { const { kind: k, id } = K.routePlan(root, t); return id ? `${k} ${id}` : k; };
+  assert.deepEqual(["", "4821", "#4821", "4821 stato", "4821 esegui T1,T2", "4821 correggi T2 usa altro", "4821 chiudi", "4821 chiudi la modale dopo il salvataggio", "4821 togli il default", "#9999 aggiungi un campo", "calibra", "calibra l'import dei listini con calma", "legacy Customer", "impara a riconoscere i clienti doppi", "drift"].map(kind),
+    ["archive", "open 4821", "open 4821", "status 4821", "run 4821", "fix 4821", "close 4821", "revise 4821", "revise 4821", "new", "calibra", "calibra", "legacy", "new", "drift"]);
+  for (const f of fs.readdirSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "playbooks"))) assert.ok(K.playbook(f.replace(".md", ""), { id: "1", text: "x" }).length > 40);
+
+  step("scrivere su Azure: solo con i testi riletti, senza doppioni, ripartendo da dove si era fermato");
+  const remotes = {};
+  for (const r of ["customer-service", "web-portal"]) {
+    remotes[r] = path.join(root, `${r}.git`); execFileSync("git", ["init", "-q", "--bare", "-b", "main", remotes[r]]);
+    git(path.join(root, r), "remote", "add", "origin", remotes[r]); git(path.join(root, r), "push", "-q", "origin", "main");
+  }
+  const { stack } = await K.scanWorkspace(root);
+  for (const r of Object.keys(remotes)) stack.repos[r].overrides = { azure: { url: "https://dev.azure.com/acme", project: "Billing", repo: r } };
+  K.saveStack(root, stack);
+  const mini = { id: "500", version: 1, title: "Codice SAP", why: "Fatturazione", repos: { "customer-service": "customer-service", "web-portal": "web-portal" }, acceptance: [{ id: "AC1", text: "si salva" }],
+    decisions: [{ id: "D1", title: "obbligatorio per i nuovi", status: "approved", approvedBy: "user" }], contracts: [{ id: "C1", kind: "api", body: "x".repeat(4200) }],
+    todos: [{ id: "T1", repo: "customer-service", text: "dto", refs: ["D1", "C1"], allowedFiles: ["src/**"], doneWhen: [{ run: "node -e 0" }] }, { id: "T2", repo: "web-portal", text: "campo", refs: ["D1"], allowedFiles: ["src/**"], doneWhen: [{ run: "node -e 0" }] }] };
+  K.savePlan(root, mini); K.approvePlan(root, "500");
+  const files = { T1: "src/main/java/app/CustomerDto.java", T2: "src/features/customer/Sap.tsx" };
+  const r = await K.runPlan({ root, id: "500", executor: { async work({ unit }) { while (unit.currentId) { write(unit.dir, files[unit.currentId], "sap\n"); await unit.report({ status: "done", summary: "ok" }); } } } });
+  assert.equal(r.status, "done"); assert.equal(K.momentOf(K.loadPlan(root, "500"), K.loadState(root, "500"), K.loadOutcome(root, "500")), "close");
+  const calls = [], prs = [], comments = []; let broken = true, rejectRead = false;
+  const tool = (id, fn) => ({ id, execute: async (input) => { calls.push({ id, input }); try { return { content: [{ type: "text", text: JSON.stringify(fn(input)) }] }; } catch (e) { return { isError: true, content: [{ type: "text", text: e.message }] }; } } });
+  const tools = [
+    tool("ado_repo_pull_request", (i) => (i.action === "get" ? prs.find((p) => p.pullRequestId === i.pullRequestId) : prs.filter((p) => p.sourceRefName === i.sourceRefName && p.repo === i.repositoryId))),
+    tool("ado_repo_pull_request_write", (i) => { const p = { pullRequestId: 100 + prs.length, status: 1, isDraft: i.isDraft, sourceRefName: i.sourceRefName, repo: i.repositoryId, title: i.title }; prs.push(p); return p; }),
+    tool("ado_wit_work_item", (i) => { if (rejectRead) throw new Error("no"); return { comments }; }),
+    tool("ado_wit_work_item_comment_write", (i) => { if (broken) throw new Error("TF401027: serve il permesso di scrittura"); comments.push({ text: i.text }); return { id: 1 }; }),
+  ];
+  const client = K.mcpAzure(tools, {});
+  assert.equal(client.canWrite, true); assert.equal(K.mcpAzure(tools.slice(0, 1), {}).canWrite, false);
+  let pre = await K.publishPreview(root, "500");
+  assert.ok(pre.prs["customer-service"].cut && pre.prs["customer-service"].text.length < 4000, "limite di Azure"); assert.equal(pre.targets["web-portal"], "main");
+  await assert.rejects(K.publishPlan(root, "500", { client, expect: pre.hash }), /Manca ancora una prova: si salva/);
+  K.setManual(root, "500", "AC1", true);
+  await assert.rejects(K.publishPlan(root, "500", { client, expect: pre.hash }), /I testi sono cambiati/); assert.equal(calls.length, 0, "niente parte prima dei controlli");
+  pre = await K.publishPreview(root, "500");
+  await assert.rejects(K.publishPlan(root, "500", { client: null, expect: pre.hash }), /Copia il testo/);
+  await assert.rejects(K.publishPlan(root, "500", { client, expect: pre.hash }), /commento non scritto.*TF401027/);
+  assert.equal(prs.length, 2); assert.ok(prs.every((p) => p.isDraft)); assert.match(K.loadState(root, "500").published.error, /TF401027/); assert.equal(K.loadOutcome(root, "500").closedAt, undefined);
+  assert.match(git(remotes["web-portal"], "log", "--format=%s", "feature/500"), /\[plan 500\] T2/);
+  broken = false;
+  await K.publishPlan(root, "500", { client, expect: (await K.publishPreview(root, "500")).hash });
+  assert.equal(prs.length, 2, "le PR non si ripetono"); assert.equal(comments.length, 1); assert.match(comments[0].text, /\[PR 100\]\(https:\/\/dev\.azure\.com\/acme\/Billing\/_git\/customer-service\/pullrequest\/100\)/);
+  assert.ok(calls.some((c) => c.input.workItems === "500" && c.input.targetRefName === "refs/heads/main"));
+  await K.publishPlan(root, "500", { client, expect: (await K.publishPreview(root, "500")).hash }); assert.equal(comments.length, 1);
+  assert.equal(K.momentOf(K.loadPlan(root, "500"), K.loadState(root, "500"), K.loadOutcome(root, "500")), "done");
+  prs[0].status = 3; prs[0].closedDate = "2026-12-22T10:00:00Z";
+  assert.equal((await K.refreshPrs(root, "500", client))["customer-service"].status, "completed");
+  assert.match(K.mdToHtml("**A<b**\n- [PR 1](https://x/1)\n- due"), /^<p><b>A&lt;b<\/b><\/p><ul><li><a href="https:\/\/x\/1">PR 1<\/a><\/li><li>due<\/li><\/ul>$/);
+
+  step("col senno di poi: solo le modifiche degli altri sulle scelte del piano");
+  assert.deepEqual(await K.laterTouches(root, "500"), [], "i commit del piano non contano");
+  const cs = path.join(root, "customer-service"), later = (msg, text, plus) => { git(cs, "switch", "-q", "main"); write(cs, files.T1, text); git(cs, "add", "-A"); execFileSync("git", ["commit", "-qm", msg], { cwd: cs, env: { ...process.env, GIT_COMMITTER_DATE: new Date(Date.now() + plus).toISOString() } }); git(cs, "push", "-q", "origin", "main"); git(cs, "fetch", "-q"); };
+  later("Merged PR 100: Codice SAP", "sap\n", 2000); assert.deepEqual(await K.laterTouches(root, "500"), []);
+  later("Import clienti senza codice #612", "altro\n", 4000);
+  let t = await K.laterTouches(root, "500");
+  assert.equal(t.length, 1); assert.equal(t[0].decisions[0].title, "obbligatorio per i nuovi"); assert.equal(t[0].fresh, true);
+  assert.equal((await K.archive(root)).find((x) => x.id === "500").chip, "Da rivedere");
+  await K.reviewPlan(root, "500", "holds"); assert.equal((await K.laterTouches(root, "500"))[0].fresh, false);
+  assert.equal((await K.archive(root)).find((x) => x.id === "500").chip, "Fatto");
+  later("Altro import", "ancora\n", 8000); assert.equal((await K.laterTouches(root, "500"))[0].fresh, true, "una modifica nuova lo richiede");
+  const up = (await K.followUp(root, "500")).plan;
+  assert.equal(up.id, "500-2"); assert.match(up.why, /Altro import/); assert.equal(K.loadOutcome(root, "500").review.plan, "500-2"); assert.equal((await K.laterTouches(root, "500"))[0].fresh, false); assert.equal(up.decisions[0].status, "proposed"); assert.ok(K.validatePlan(up).ok); assert.match(K.readiness(up, { approval: false }).join(), /ancora da completare/); assert.equal(K.workItemOf(up), "500");
+  K.writeOutcome(root, "500"); assert.ok(K.loadOutcome(root, "500").closedAt && K.loadOutcome(root, "500").review, "riscrivere l'esito non perde la chiusura");
+
+  step("passo fermo: file non previsto, una risposta e si riparte");
+  const st = K.stopsOf(root, mini, { todos: { T1: { status: "failed", attempts: 3, failure: { kind: "allowlist", files: ["test/x.ts"] } } }, proposals: [], execution: { status: "needs-attention" } });
+  assert.match(st[0].title, /un file non previsto/); assert.deepEqual(st[0].choices, ["allow", "retry", "skip"]);
+  console.log("✓ domande, comando unico, Azure in scrittura, col senno di poi");
+}
+
 // ======================= 4. the opencode plugin with a fake context
 {
   const root = workspace();
@@ -622,7 +727,7 @@ function richWorkspace() {
   assert.match(await T("plan_from_template", { template: "alert", id: "7000", params: { screen: "Scheda cliente" } }), /Mancano dei parametri[\s\S]*message/);
   assert.match(await T("plan_calibrate", { save: true }), /customer-service \(be\)[\s\S]*web-portal \(fe\)/);
   assert.match(await T("plan_calibrate", {}), /DA LEGGERE: .*README\.md/);
-  assert.match(await T("plan_team", {}), /plan-calibrate/);
+  assert.match(await T("plan_team", {}), /plan calibra/);
   assert.match(await T("plan_team_write", { team: { be: ["x".repeat(300)] } }), /Non salvato[\s\S]*massimo 220/);
   assert.match(await T("plan_team_write", { team: { common: ["Testi in italiano"], be: ["Errori come ProblemDetail"], fe: ["Campi con TextField"], glossary: { cliente: "Customer" } } }), /✓ .plans\/team.json · 1 comuni, 1 BE, 1 FE, 1 termini/);
   assert.match(await T("plan_team", { role: "be" }), /ProblemDetail[\s\S]*cliente = Customer/);
@@ -670,6 +775,14 @@ function richWorkspace() {
   const bePrompt = workers.find((w) => w.location.directory.endsWith("customer-service")).prompts[0];
   assert.ok(bePrompt.includes("## Team conventions") && bePrompt.includes("ProblemDetail") && !bePrompt.includes("Campi con TextField"), "al BE solo la parte comune e BE");
   assert.match(await T("plan_status", { plan: "4821" }), /T5 done/);
+  step("plugin: comando unico, archivio, pagina e chiusura a mano");
+  assert.match(await T("plan_go", { text: "" }), /Tutti i piani: http/); assert.match(await T("plan_go", { text: "4821" }), /finito, da controllare/);
+  assert.match(await T("plan_go", { text: "4821 stato" }), /T5 done/); assert.match(await T("plan_go", { text: "4821 sposta il campo" }), /plan_patch/); assert.match(await T("plan_go", { text: "aggiungi un avviso" }), /plan_templates[\s\S]*/);
+  assert.match((await req("GET", "/?t=" + token)).body, /"archive":\[/);
+  assert.equal((await req("GET", "/api/plans/4821/publish")).code, 200);
+  r = await req("POST", "/api/plans/4821/publish", { hash: "vecchio" }); assert.equal(r.code, 500); assert.match(r.body.error, /rileggili/);
+  assert.equal((await req("POST", "/api/plans/4821/close")).code, 200); assert.equal((await req("GET", "/api/plans/4821/data")).body.moment, "done");
+  assert.ok(!Object.keys(tools).some((n) => /publish|approve|answer/.test(n)), "nessuno strumento approva, risponde o scrive su Azure");
   assert.match(await T("plan_similar", { text: "codice SAP" }), /plan_history/);
   const wiOut = await T("plan_workitem", { id: 4821 });
   assert.match(wiOut, /"title": ?"Codice SAP"[\s\S]*"description": ?"Serve per SAP"[\s\S]*"acceptance": ?"admin modifica"/);

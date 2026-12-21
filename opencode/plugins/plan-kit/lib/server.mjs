@@ -2,8 +2,12 @@
 // Listens on 127.0.0.1 only, needs a random token, and rejects other hosts and origins.
 import http from "node:http";
 import { randomBytes } from "node:crypto";
-import { bus, planDir, listPlans, loadPlan, loadRun, loadProposal, closeProposal } from "./store.mjs";
-import { planData, renderHtml, writeFeedback, writeStatic } from "./render.mjs";
+import { bus, planDir, loadPlan, loadState, todoState, loadRun, loadProposal, closeProposal } from "./store.mjs";
+import { planData, renderHtml, archiveHtml, writeFeedback, writeStatic } from "./render.mjs";
+import { answerQuestion } from "./questions.mjs";
+import { archive, laterTouches, reviewPlan, followUp } from "./journey.mjs";
+import { publishPreview, publishPlan, closePlan, refreshPrs } from "./publish.mjs";
+import { cliAzure } from "./azure.mjs";
 import { patchPlan } from "./patch.mjs";
 import { todoAction, readiness } from "./run.mjs";
 import { approvePlan } from "./approval.mjs";
@@ -25,6 +29,7 @@ import { loadStack } from "./stack.mjs";
  *   start({ id, kind, target, text }) → runId     kind: check | ask | fix | alt | analyze
  *   run({ id, only }) → void                       starts the orchestrator
  *   stop({ id }) → void
+ *   azure() → an azure.mjs client over opencode's MCP server, or null
  */
 export function startServer({ root, port = 7420, token = randomBytes(12).toString("hex"), agent = null, onError = console.error }) {
   const json = (res, code, body) => { res.writeHead(code, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }); res.end(JSON.stringify(body)); };
@@ -35,6 +40,16 @@ export function startServer({ root, port = 7420, token = randomBytes(12).toStrin
     req.on("end", () => { try { resolve(buf ? JSON.parse(buf) : {}); } catch (e) { reject(e); } });
   });
   const background = (p) => p.catch((err) => { onError(err); bus.emit("toast", { level: "error", text: err.message }); });
+
+  const live = { live: true, token, api: "", agents: !!agent };
+  // The MCP server of opencode when it can write, else the Azure CLI when someone is logged in.
+  const azureClient = async ({ write = false } = {}) => {
+    const mcp = await agent?.azure?.();
+    if (mcp && (!write || mcp.canWrite)) return mcp;
+    const cli = cliAzure(root);
+    return (await cli.ready()).ok ? cli : null;
+  };
+  const resume = (id) => { if (agent) background(agent.run({ id })); return !!agent; };
 
   let actualPort = port;
   const server = http.createServer(async (req, res) => {
@@ -51,11 +66,10 @@ export function startServer({ root, port = 7420, token = randomBytes(12).toStrin
       const method = req.method;
 
       if (method === "GET" && parts.length === 0) {
-        const items = listPlans(root).map((id) => { const p = loadPlan(root, id); return `<li><a href="/plans/${encodeURIComponent(id)}?t=${token}">${id} · ${escapeHtml(p.title)}</a> (v${p.version})</li>`; });
-        return html(res, `<!doctype html><meta charset="utf-8"><title>plan-kit</title><body style="font:15px system-ui;padding:32px"><h1>Piani</h1><ul>${items.join("") || "<li>nessun piano</li>"}</ul>`);
+        return html(res, archiveHtml(await archive(root), { token }));
       }
       if (method === "GET" && parts[0] === "plans" && parts[1]) {
-        return html(res, renderHtml(planData(root, parts[1]), { live: true, token, api: "" }));
+        return html(res, renderHtml(planData(root, parts[1]), live));
       }
       if (method === "GET" && parts[0] === "api" && parts[1] === "events") {
         res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive" });
@@ -72,6 +86,11 @@ export function startServer({ root, port = 7420, token = randomBytes(12).toStrin
 
       if (method === "GET") {
         if (rest[0] === "data") return json(res, 200, planData(root, id));
+        if (rest[0] === "publish") return json(res, 200, await publishPreview(root, id));
+        if (rest[0] === "later") {
+          background(azureClient().then((c) => refreshPrs(root, id, c)));
+          return json(res, 200, { touches: await laterTouches(root, id) });
+        }
         if (rest[0] === "runs" && rest[1]) return json(res, 200, loadRun(root, id, rest[1]) ?? {});
         if (rest[0] === "packets" && rest[1]) {
           const plan = loadPlan(root, id);
@@ -114,7 +133,46 @@ export function startServer({ root, port = 7420, token = randomBytes(12).toStrin
         case "approve": {
           const plan = approvePlan(root, id, { by: "user", problems: readiness(loadPlan(root, id), { approval: false }) });
           writeStatic(root, id);
-          return json(res, 200, { version: plan.version });
+          return json(res, 200, { version: plan.version, running: body.run ? resume(id) : false });
+        }
+        case "answer": {
+          const out = answerQuestion(root, id, rest[1], body.option, { value: body.value });
+          writeStatic(root, id);
+          return json(res, 200, { version: out.plan.version, effects: out.effects });
+        }
+        // The answer to a step that stopped: change the plan if needed, then go on with the work.
+        case "resolve": {
+          const plan = loadPlan(root, id), tid = rest[1], f = todoState(loadState(root, id), tid).failure;
+          if (body.choice !== "run" && !plan.todos.some((t) => t.id === tid)) return json(res, 404, { error: "passo sconosciuto" });
+          if (body.choice === "allow") {
+            const t = plan.todos.find((x) => x.id === tid);
+            if (f?.kind !== "allowlist") return json(res, 409, { error: "Il passo non è più fermo per questo" });
+            patchPlan(root, id, [{ op: "set", path: `todos/${tid}/allowedFiles`, value: [...new Set([...t.allowedFiles, ...f.files])] }], { by: "user", byUser: true, reason: `${tid} può toccare anche ${f.files.slice(0, 3).join(", ")}` });
+          } else if (body.choice === "apply") {
+            const p = loadProposal(root, id, body.proposal);
+            if (!p || p.status !== "open") return json(res, 404, { error: "proposta non aperta" });
+            patchPlan(root, id, p.ops, { by: p.source ?? "agent", byUser: true, reason: `proposta: ${p.title}` });
+            closeProposal(root, id, p.id, "applied");
+          } else if (!["retry", "skip", "run"].includes(body.choice)) return json(res, 400, { error: "scelta sconosciuta" });
+          if (body.choice !== "run") todoAction(root, id, tid, body.choice === "skip" ? "skip" : "retry", { hint: body.hint });
+          writeStatic(root, id);
+          return json(res, 200, { running: resume(id) });
+        }
+        case "publish": {
+          const client = await azureClient({ write: true });
+          const out = await publishPlan(root, id, { client, expect: body.hash, onLog: (text) => bus.emit("toast", { text }) });
+          writeStatic(root, id);
+          return json(res, 200, out);
+        }
+        case "close":
+          closePlan(root, id);
+          return json(res, 200, { ok: true });
+        case "review": {
+          if (body.answer !== "update") { await reviewPlan(root, id, body.answer ?? null); return json(res, 200, { ok: true }); }
+          const { plan, touches } = await followUp(root, id);
+          writeStatic(root, plan.id);
+          const runId = agent ? await agent.start({ id: plan.id, kind: "update", target: id, touches }) : null;
+          return json(res, 200, { plan: plan.id, runId });
         }
         case "manual":
           if (!loadPlan(root, id).acceptance?.some((a) => a.id === rest[1])) return json(res, 404, { error: "criterio sconosciuto" });
@@ -148,7 +206,7 @@ export function startServer({ root, port = 7420, token = randomBytes(12).toStrin
           return json(res, 200, { file: writeFeedback(root, id, body) });
         case "similar": {
           const saved = similarForPlan(root, loadPlan(root, id), { limit: body.limit ?? 3 });
-          if (!saved) return json(res, 409, { error: "Nessuno storico: lancia /plan-calibrate o plan_history" });
+          if (!saved) return json(res, 409, { error: "Nessuno storico: lancia /plan calibra" });
           bus.emit("change", { id });
           return json(res, 200, saved);
         }
@@ -187,4 +245,3 @@ export function startServer({ root, port = 7420, token = randomBytes(12).toStrin
   });
 }
 
-const escapeHtml = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);

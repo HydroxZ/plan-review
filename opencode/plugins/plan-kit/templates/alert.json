@@ -167,7 +167,7 @@
     ]
   },
   "plan": {
-    "title": "Alert «{{message}}» in «{{screen}}»",
+    "title": "Avviso in «{{screen}}»: {{message}}",
     "why": "{{why}}",
     "risk": "low",
     "acceptance": [

@@ -1,5 +1,5 @@
 // Checks a plan without any AI. Returns short messages, so an agent can fix them cheaply.
-const COLLECTIONS = ["acceptance", "constraints", "decisions", "contracts", "todos", "tests", "rules", "assumptions", "evidence"];
+const COLLECTIONS = ["acceptance", "constraints", "decisions", "contracts", "todos", "tests", "rules", "assumptions", "evidence", "questions"];
 
 export function validatePlan(plan) {
   const errors = [];
@@ -31,6 +31,14 @@ export function validatePlan(plan) {
     if (!d.title) err(`decisions/${d.id}`, "manca title");
     if (!["proposed", "approved", "rejected", "superseded"].includes(d.status ?? "proposed")) err(`decisions/${d.id}/status`, "proposed|approved|rejected|superseded");
     for (const r of d.covers ?? []) if (!exists(r)) err(`decisions/${d.id}/covers`, `riferimento sconosciuto ${r}`);
+  }
+  for (const q of plan.questions ?? []) {
+    const p = `questions/${q.id}`;
+    if (!q.text) err(p, "manca text: la domanda in parole semplici");
+    if (!Array.isArray(q.options) || q.options.length < 2 || q.options.some((o) => !o?.label)) err(`${p}/options`, "almeno due { label, effect }");
+    // An answer may remove the decision it came from (e.g. "resta facoltativo"): then the question stays, answered.
+    if (q.answer === undefined && !(plan.decisions ?? []).some((d) => d.id === q.decision)) err(`${p}/decision`, `decisione sconosciuta ${q.decision}`);
+    if (!plan.template && q.options?.some((o) => o.set || o.ask)) err(`${p}/options`, "set e ask valgono solo nei piani da template: usa ops");
   }
   for (const c of plan.contracts ?? []) {
     if (!c.body) err(`contracts/${c.id}`, "manca body: il contratto deve essere esatto");

@@ -11,12 +11,12 @@ Pensato per un team Java (Spring, Liquibase) + React con più microservizi e Azu
       ├─ template (codice, non AI) per i casi ricorrenti: campo nuovo, obbligatorietà, alert, modale
       ├─ casi simili già fatti dal team: git + Azure DevOps (PR, work item, commenti di review)
       ▼
-pagina HTML: rivedi, modifichi, APPROVI ──► /plan-run 4821
+pagina HTML: rispondi a due domande, APPROVI ──► il lavoro parte
                                               │
    customer-service ◄── un agente, sul posto ──┼── un agente, sul posto ──► web-portal
      "T1 fatta" → controllo → ✓ commit          │
                             ✗ → solo l'errore   ▼
-                              branch feature/4821, un commit per voce ──► la vostra PR di sempre
+                              branch feature/4821, un commit per voce ──► rileggi, e scrive ticket e PR in bozza
 ```
 
 ## Avvio rapido
@@ -38,29 +38,28 @@ Poi:
 ```
 cd C:\lavoro\billing
 node .opencode\plugins\plan-kit\test\e2e.test.mjs     ← deve finire con TUTTO OK
-opencode                                              ← e dentro: /plan-calibrate
+opencode                                              ← e dentro: /plan calibra
 ```
 
-`/plan-calibrate` si lancia una volta: legge i repo, impara le convenzioni del team, costruisce lo storico
+`/plan calibra` si lancia una volta: legge i repo, impara le convenzioni del team, costruisce lo storico
 dei casi simili e alla fine fa **una sola domanda** di conferma.
 
 Preferisci farlo fare a un agente? Incolla in opencode il prompt di [docs/PROMPT-SETUP.md](docs/PROMPT-SETUP.md).
 
-## Comandi
+## Un comando
 
-| Comando | Cosa fa |
+Il comando è uno solo. Da solo mostra tutti i piani; il resto lo capisce da quello che scrivi.
+
+| Scrivi | Cosa succede |
 |---|---|
-| `/plan <richiesta, #work item>` | Crea il piano (template o da zero), chiede solo ciò che manca, dà l'URL della pagina |
-| `/plan-calibrate` (o `/plan-bootstrap`) | Bootstrap sui repo: stack, convenzioni del team, esempi, storico dei casi simili |
-| `/plan-open <id>` | Apre la pagina del piano |
-| `/plan-revise <id> <modifica a parole>` | Modifica il piano, nuova versione |
-| `/plan-run <id> [T2,T3]` | Esegue il piano, o solo alcune voci |
-| `/plan-status <id>` | Stato compatto |
-| `/plan-fix <id> <voce> [nota]` | Propone la correzione del piano per una voce fallita |
-| `/plan-close <id>` | Testi pronti per PR e work item (li pubblichi tu) |
-| `/plan-legacy <Entità>` | Regole di business nascoste nel codice, da confermare |
-| `/plan-learn` | Template nuovi dalle vostre modifiche ricorrenti |
-| `/plan-drift [base]` | Decisioni approvate toccate da modifiche successive |
+| `/plan #4821 aggiungi il codice SAP…` | Crea il piano (template o da zero) e ti dà l'indirizzo della pagina |
+| `/plan 4821` | Lo riapre, dal punto in cui è |
+| `/plan` | Tutti i piani: cosa tocca a te, cosa è fatto, cosa è da rivedere |
+| `/plan 4821 <modifica a parole>` | Cambia il piano |
+| `/plan calibra` | Una volta all'inizio: legge i repo e impara come lavora il team |
+
+Il resto si fa dalla pagina. Per chi preferisce scrivere: `/plan 4821 esegui [T2,T3]`, `/plan 4821 stato`,
+`/plan 4821 correggi T3 [nota]`, `/plan 4821 testi`, `/plan legacy <Entità>`, `/plan impara`, `/plan drift [base]`.
 
 ## Documentazione
 
@@ -82,7 +81,7 @@ alla prima installazione: vedi "Problemi comuni" in [docs/CONFIGURAZIONE.md](doc
 installa.mjs             installa o aggiorna plan-kit nella cartella dei repo
 opencode/                diventa <cartella dei repo>/.opencode
   agents/                plan-architect, plan-worker, plan-checker, plan-fixer, plan-guide
-  commands/              /plan, /plan-calibrate, /plan-run, ...
+  commands/              /plan, /plan calibra, /plan <id> esegui, ...
   plugins/plan-kit/      il plugin: strumenti plan_*, template, pagina HTML, CLI, test
 docs/                    configurazione, prompt, guida
 esempio/                 piano d'esempio

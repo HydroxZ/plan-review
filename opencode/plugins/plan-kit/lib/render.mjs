@@ -3,7 +3,9 @@ import fs from "node:fs";
 import { loadTeam } from "./bootstrap.mjs";
 import { loadSimilar } from "./history.mjs";
 import { isApproved } from "./approval.mjs";
-import { acceptanceStatus, metricsOf, closingTexts } from "./outcome.mjs";
+import { acceptanceStatus, metricsOf, closingTexts, loadOutcome, repoNames, workItemOf } from "./outcome.mjs";
+import { questionsOf } from "./questions.mjs";
+import { momentOf, isShort, stopsOf } from "./journey.mjs";
 import { screensOf, riskMap, businessRulesFor } from "./insight.mjs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -24,8 +26,14 @@ export function planData(root, id) {
   }
   const proposals = state.proposals.filter((p) => p.status === "open").map((p) => loadProposal(root, id, p.id)).filter(Boolean);
   const exec = state.execution?.runId ? loadRun(root, id, state.execution.runId) : null;
+  const outcome = loadOutcome(root, id);
   return {
-    plan, state, packets, proposals,
+    plan, state, packets, proposals, outcome,
+    moment: momentOf(plan, state, outcome),
+    short: isShort(plan),
+    questions: questionsOf(plan),
+    stops: stopsOf(root, plan, state),
+    names: repoNames(root, plan), ticket: workItemOf(plan),
     versions: listVersions(root, id),
     validation: validatePlan(plan),
     readiness: readiness(plan),
@@ -56,6 +64,9 @@ export function writeStatic(root, id) {
   fs.writeFileSync(file, renderHtml(planData(root, id), { live: false }));
   return file;
 }
+
+// The archive uses the same page, with the list instead of a plan.
+export const archiveHtml = (items, { token = "" } = {}) => renderHtml({ archive: items }, { live: true, token });
 
 export function writeFeedback(root, id, feedback) {
   const file = path.join(planDir(root, id), "feedback.json");
