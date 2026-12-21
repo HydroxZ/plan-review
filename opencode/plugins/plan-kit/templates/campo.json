@@ -1,0 +1,1100 @@
+{
+  "id": "campo",
+  "title": "Nuovo campo (DB → BE → FE)",
+  "description": "Aggiungere un dato a un'entità e mostrarlo/modificarlo in una schermata.",
+  "match": [
+    "aggiungere un campo",
+    "nuovo campo",
+    "nuovo dato",
+    "aggiungi il campo",
+    "mostrare il dato"
+  ],
+  "params": [
+    {
+      "id": "entity",
+      "label": "Entità di dominio",
+      "required": true,
+      "example": "Customer"
+    },
+    {
+      "id": "field",
+      "label": "Nome tecnico del campo (camelCase)",
+      "required": true,
+      "example": "sapCode"
+    },
+    {
+      "id": "label",
+      "label": "Etichetta in pagina",
+      "required": true,
+      "example": "Codice SAP"
+    },
+    {
+      "id": "screen",
+      "label": "Schermata",
+      "required": true,
+      "example": "Scheda cliente"
+    },
+    {
+      "id": "type",
+      "label": "Tipo",
+      "options": [
+        "testo",
+        "numero",
+        "decimale",
+        "booleano",
+        "data",
+        "elenco"
+      ],
+      "default": "testo"
+    },
+    {
+      "id": "maxLength",
+      "label": "Lunghezza massima",
+      "default": "255",
+      "if": {
+        "param": "type",
+        "eq": "testo"
+      }
+    },
+    {
+      "id": "values",
+      "label": "Valori ammessi",
+      "required": true,
+      "example": "ATTIVO, SOSPESO, CHIUSO",
+      "if": {
+        "param": "type",
+        "eq": "elenco"
+      }
+    },
+    {
+      "id": "required",
+      "label": "Obbligatorio",
+      "options": [
+        "no",
+        "sì"
+      ],
+      "default": "no"
+    },
+    {
+      "id": "existingData",
+      "label": "Record esistenti senza valore",
+      "options": [
+        "valore di default",
+        "backfill",
+        "obbligatorio solo da ora"
+      ],
+      "required": true,
+      "if": {
+        "all": [
+          {
+            "param": "required",
+            "eq": "sì"
+          },
+          {
+            "param": "layers",
+            "ne": "solo-fe"
+          }
+        ]
+      }
+    },
+    {
+      "id": "defaultValue",
+      "label": "Valore di default per i record esistenti",
+      "required": true,
+      "if": {
+        "param": "existingData",
+        "eq": "valore di default"
+      }
+    },
+    {
+      "id": "unique",
+      "label": "Valore univoco",
+      "options": [
+        "no",
+        "sì"
+      ],
+      "default": "no"
+    },
+    {
+      "id": "visibleBy",
+      "label": "Chi lo vede",
+      "default": "tutti"
+    },
+    {
+      "id": "editableBy",
+      "label": "Chi lo modifica",
+      "default": "chi oggi modifica {{entity}}"
+    },
+    {
+      "id": "inList",
+      "label": "Anche nella lista/tabella",
+      "options": [
+        "no",
+        "sì"
+      ],
+      "default": "no"
+    },
+    {
+      "id": "layers",
+      "label": "Dove",
+      "options": [
+        "fe+be",
+        "solo-fe",
+        "solo-be"
+      ],
+      "default": "fe+be"
+    },
+    {
+      "id": "e2e",
+      "label": "Test end-to-end",
+      "options": [
+        "sì",
+        "no"
+      ],
+      "default": "sì"
+    },
+    {
+      "id": "table",
+      "label": "Tabella DB",
+      "default": "{{entity|snake}}",
+      "if": {
+        "param": "layers",
+        "ne": "solo-fe"
+      }
+    },
+    {
+      "id": "column",
+      "label": "Colonna DB",
+      "default": "{{field|snake}}",
+      "if": {
+        "param": "layers",
+        "ne": "solo-fe"
+      }
+    },
+    {
+      "id": "why",
+      "label": "Perché serve (dal work item)",
+      "default": ""
+    },
+    {
+      "id": "beRepo",
+      "label": "Repo backend",
+      "required": true,
+      "if": {
+        "param": "layers",
+        "ne": "solo-fe"
+      }
+    },
+    {
+      "id": "feRepo",
+      "label": "Repo frontend",
+      "required": true,
+      "if": {
+        "param": "layers",
+        "ne": "solo-be"
+      }
+    }
+  ],
+  "derive": {
+    "sqlType": [
+      {
+        "if": {
+          "param": "type",
+          "eq": "testo"
+        },
+        "value": "VARCHAR({{maxLength}})"
+      },
+      {
+        "if": {
+          "param": "type",
+          "eq": "numero"
+        },
+        "value": "BIGINT"
+      },
+      {
+        "if": {
+          "param": "type",
+          "eq": "decimale"
+        },
+        "value": "DECIMAL(19,4)"
+      },
+      {
+        "if": {
+          "param": "type",
+          "eq": "booleano"
+        },
+        "value": "BOOLEAN"
+      },
+      {
+        "if": {
+          "param": "type",
+          "eq": "data"
+        },
+        "value": "DATE"
+      },
+      {
+        "value": "VARCHAR(50)"
+      }
+    ],
+    "javaType": [
+      {
+        "if": {
+          "param": "type",
+          "eq": "numero"
+        },
+        "value": "Long"
+      },
+      {
+        "if": {
+          "param": "type",
+          "eq": "decimale"
+        },
+        "value": "BigDecimal"
+      },
+      {
+        "if": {
+          "param": "type",
+          "eq": "booleano"
+        },
+        "value": "Boolean"
+      },
+      {
+        "if": {
+          "param": "type",
+          "eq": "data"
+        },
+        "value": "LocalDate"
+      },
+      {
+        "if": {
+          "param": "type",
+          "eq": "elenco"
+        },
+        "value": "enum {{field|pascal}} ({{values}})"
+      },
+      {
+        "value": "String"
+      }
+    ],
+    "tsType": [
+      {
+        "if": {
+          "param": "type",
+          "eq": "numero"
+        },
+        "value": "number"
+      },
+      {
+        "if": {
+          "param": "type",
+          "eq": "decimale"
+        },
+        "value": "number"
+      },
+      {
+        "if": {
+          "param": "type",
+          "eq": "booleano"
+        },
+        "value": "boolean"
+      },
+      {
+        "if": {
+          "param": "type",
+          "eq": "data"
+        },
+        "value": "string (ISO yyyy-MM-dd)"
+      },
+      {
+        "if": {
+          "param": "type",
+          "eq": "elenco"
+        },
+        "value": "union dei valori: {{values}}"
+      },
+      {
+        "value": "string"
+      }
+    ],
+    "dbNull": [
+      {
+        "if": {
+          "param": "existingData",
+          "eq": "valore di default"
+        },
+        "value": "NOT NULL DEFAULT '{{defaultValue}}'"
+      },
+      {
+        "value": "NULL"
+      }
+    ],
+    "rule": [
+      {
+        "if": {
+          "param": "required",
+          "eq": "sì"
+        },
+        "value": "obbligatorio"
+      },
+      {
+        "value": "facoltativo"
+      }
+    ],
+    "lengthRule": [
+      {
+        "if": {
+          "param": "type",
+          "eq": "testo"
+        },
+        "value": ", massimo {{maxLength}} caratteri"
+      },
+      {
+        "value": ""
+      }
+    ],
+    "uniqueRule": [
+      {
+        "if": {
+          "param": "unique",
+          "eq": "sì"
+        },
+        "value": "\nvalore già usato da un altro {{entity}} → 409 con errore sul campo {{field}}"
+      },
+      {
+        "value": ""
+      }
+    ],
+    "dbUnique": [
+      {
+        "if": {
+          "param": "unique",
+          "eq": "sì"
+        },
+        "value": "\n+ indice unico ux_{{table}}_{{column}} su ({{column}})"
+      },
+      {
+        "value": ""
+      }
+    ],
+    "dbUniqueRollback": [
+      {
+        "if": {
+          "param": "unique",
+          "eq": "sì"
+        },
+        "value": " e dell'indice"
+      },
+      {
+        "value": ""
+      }
+    ],
+    "nullTs": [
+      {
+        "if": {
+          "param": "required",
+          "eq": "sì"
+        },
+        "value": ""
+      },
+      {
+        "value": " | null"
+      }
+    ]
+  },
+  "plan": {
+    "title": "Aggiungere «{{label}}» a {{entity}} ({{screen}})",
+    "why": "{{why}}",
+    "risk": "low",
+    "acceptance": [
+      {
+        "id": "AC1",
+        "text": "In «{{screen}}» c'è «{{label}}»: chi può modificarlo lo inserisce, salva e lo ritrova dopo il ricaricamento"
+      },
+      {
+        "id": "AC2",
+        "text": "Senza «{{label}}» non si salva: errore chiaro sul campo",
+        "if": {
+          "param": "required",
+          "eq": "sì"
+        }
+      },
+      {
+        "id": "AC3",
+        "text": "Chi non è tra «{{visibleBy}}» non vede il campo",
+        "if": {
+          "param": "visibleBy",
+          "ne": "tutti"
+        }
+      },
+      {
+        "id": "AC4",
+        "text": "Due {{entity}} non possono avere lo stesso «{{label}}»",
+        "if": {
+          "param": "unique",
+          "eq": "sì"
+        }
+      },
+      {
+        "id": "AC5",
+        "text": "«{{label}}» compare anche nella lista",
+        "if": {
+          "param": "inList",
+          "eq": "sì"
+        }
+      }
+    ],
+    "constraints": [
+      {
+        "id": "V1",
+        "text": "Le API restano compatibili con i client esistenti",
+        "source": "team",
+        "verifiedBy": "contratto C-API + test del DTO",
+        "if": {
+          "param": "layers",
+          "ne": "solo-fe"
+        }
+      },
+      {
+        "id": "V2",
+        "text": "Deploy senza downtime: il nuovo schema DB funziona anche con il backend attuale",
+        "source": "team",
+        "verifiedBy": "contratto C-DB",
+        "if": {
+          "param": "layers",
+          "ne": "solo-fe"
+        }
+      },
+      {
+        "id": "V3",
+        "text": "Nessun testo fisso nel codice: etichette ed errori in i18n",
+        "source": "team",
+        "verifiedBy": "lint + revisione",
+        "if": {
+          "all": [
+            {
+              "param": "layers",
+              "ne": "solo-be"
+            },
+            {
+              "stack": "fe.i18n"
+            }
+          ]
+        }
+      }
+    ],
+    "decisions": [
+      {
+        "id": "D1",
+        "layer": "DB",
+        "auto": true,
+        "title": "Colonna {{column}} nullable, senza migrazione dati",
+        "why": "I record esistenti restano vuoti: nessun lock lungo e il backend attuale continua a funzionare.",
+        "rejected": "NOT NULL con un valore finto.",
+        "covers": [
+          "AC1",
+          "V2"
+        ],
+        "if": {
+          "all": [
+            {
+              "param": "layers",
+              "ne": "solo-fe"
+            },
+            {
+              "param": "required",
+              "eq": "no"
+            }
+          ]
+        }
+      },
+      {
+        "id": "D1",
+        "layer": "DB",
+        "title": "Colonna {{column}} NOT NULL con default «{{defaultValue}}» per i record esistenti",
+        "why": "Un solo changeset riempie i record esistenti. Da confermare che il valore abbia senso per il business.",
+        "rejected": "Backfill in due rilasci (più lento).",
+        "covers": [
+          "AC2",
+          "V2"
+        ],
+        "if": {
+          "param": "existingData",
+          "eq": "valore di default"
+        }
+      },
+      {
+        "id": "D1",
+        "layer": "DB",
+        "title": "Due passi: colonna nullable + backfill ora, NOT NULL in un rilascio successivo",
+        "why": "I record esistenti vanno riempiti con dati veri prima di imporre il vincolo.",
+        "rejected": "Default finto (dati sporchi).",
+        "covers": [
+          "AC2",
+          "V2"
+        ],
+        "if": {
+          "param": "existingData",
+          "eq": "backfill"
+        }
+      },
+      {
+        "id": "D1",
+        "layer": "DB",
+        "title": "Colonna nullable; obbligatorio solo in API e FE per creazioni e modifiche",
+        "why": "I record storici restano validi; l'obbligo vale da adesso.",
+        "rejected": "NOT NULL a DB (romperebbe i record esistenti).",
+        "covers": [
+          "AC2",
+          "V2"
+        ],
+        "if": {
+          "param": "existingData",
+          "eq": "obbligatorio solo da ora"
+        }
+      },
+      {
+        "id": "D2",
+        "layer": "API",
+        "title": "Richiesta senza {{field}} → 400: va bene solo se nessun altro client chiama l'API",
+        "why": "Rendere obbligatorio un campo nuovo nella richiesta è una breaking change per i client che non lo mandano (V1).",
+        "rejected": "Default lato server quando manca.",
+        "covers": [
+          "AC2",
+          "V1"
+        ],
+        "if": {
+          "all": [
+            {
+              "param": "required",
+              "eq": "sì"
+            },
+            {
+              "param": "layers",
+              "ne": "solo-fe"
+            }
+          ]
+        }
+      },
+      {
+        "id": "D3",
+        "layer": "FE",
+        "auto": true,
+        "title": "Campo con {{fe.components.field.name}} del design system, validazione {{fe.schema}}",
+        "why": "Stessi componenti e stessa validazione del resto del form.",
+        "covers": [
+          "AC1"
+        ],
+        "if": {
+          "param": "layers",
+          "ne": "solo-be"
+        }
+      },
+      {
+        "id": "D4",
+        "layer": "DB/API",
+        "auto": true,
+        "title": "Indice unico a DB e 409 dall'API con errore sul campo",
+        "why": "L'unicità la garantisce il DB; l'API la traduce in un errore leggibile.",
+        "rejected": "Controllo solo applicativo (race condition).",
+        "covers": [
+          "AC4"
+        ],
+        "if": {
+          "param": "unique",
+          "eq": "sì"
+        }
+      }
+    ],
+    "contracts": [
+      {
+        "id": "C-DB",
+        "kind": "db",
+        "title": "Colonna {{column}}",
+        "body": "tabella {{table}}: + {{column}} {{sqlType}} {{dbNull}}{{dbUnique}}\nrollback: drop della colonna{{dbUniqueRollback}}",
+        "producer": "T1",
+        "consumers": [
+          "T2"
+        ],
+        "if": {
+          "param": "layers",
+          "ne": "solo-fe"
+        }
+      },
+      {
+        "id": "C-API",
+        "kind": "api",
+        "title": "{{field}} nelle API di {{entity}}",
+        "body": "{{entity|pascal}}{{be.dtoSuffix}} (lettura e salvataggio): + \"{{field}}\": {{tsType}}{{nullTs}}   // Java: {{javaType}}\nsalvataggio: {{field}} {{rule}}{{lengthRule}}{{uniqueRule}}",
+        "producer": "T2",
+        "consumers": [
+          "T4"
+        ],
+        "if": {
+          "param": "layers",
+          "ne": "solo-fe"
+        }
+      },
+      {
+        "id": "C-UI",
+        "kind": "other",
+        "title": "Campo in «{{screen}}»",
+        "body": "«{{screen}}» · «{{label}}» ({{fe.components.field.name}})\nvisibile a: {{visibleBy}} · modificabile da: {{editableBy}}\nvalidazione: {{rule}}{{lengthRule}}\ntesti i18n: etichetta + messaggi di errore",
+        "producer": "T4",
+        "consumers": [
+          "T5"
+        ],
+        "if": {
+          "param": "layers",
+          "ne": "solo-be"
+        }
+      }
+    ],
+    "impact": [
+      {
+        "repo": "be",
+        "layer": "DB",
+        "note": "1 changeset",
+        "if": {
+          "param": "layers",
+          "ne": "solo-fe"
+        }
+      },
+      {
+        "repo": "be",
+        "layer": "API",
+        "note": "entità, DTO, mapper, validazione",
+        "if": {
+          "param": "layers",
+          "ne": "solo-fe"
+        }
+      },
+      {
+        "repo": "fe",
+        "layer": "UI",
+        "note": "campo in {{screen}}",
+        "if": {
+          "param": "layers",
+          "ne": "solo-be"
+        }
+      },
+      {
+        "repo": "fe",
+        "layer": "Test",
+        "note": "story, unit, e2e",
+        "if": {
+          "param": "layers",
+          "ne": "solo-be"
+        }
+      }
+    ],
+    "todos": [
+      {
+        "id": "T1",
+        "repo": "be",
+        "group": "Backend",
+        "if": {
+          "param": "layers",
+          "ne": "solo-fe"
+        },
+        "text": "Changeset Liquibase: {{column}} su {{table}}",
+        "instructions": "Nuovo file nella cartella dei changelog, stesso formato e stessa convenzione di nome degli ultimi file. Includilo nel master se il master non usa includeAll. Rollback obbligatorio. Esattamente come C-DB.",
+        "refs": [
+          "D1",
+          "D4",
+          "C-DB",
+          "V2"
+        ],
+        "allowedFiles": [
+          "{{be.liquibase.dir}}/**"
+        ],
+        "read": [
+          "{{be.liquibase.master}}",
+          "{{be.liquibase.recentFiles}}"
+        ],
+        "doneWhen": [
+          {
+            "run": "{{be.liquibaseValidate}}",
+            "label": "liquibase validate",
+            "if": {
+              "stack": "be.liquibaseValidate"
+            }
+          },
+          {
+            "run": "{{be.compile}}",
+            "label": "compila"
+          }
+        ]
+      },
+      {
+        "id": "T2",
+        "repo": "be",
+        "group": "Backend",
+        "if": {
+          "param": "layers",
+          "ne": "solo-fe"
+        },
+        "text": "{{entity}}: {{field}} in entità, DTO, mapper e validazione",
+        "instructions": "Segui C-API. Campo {{javaType}} nell'entità (colonna {{column}}), nei DTO di lettura e salvataggio e nel mapper. Validazione: {{rule}}{{lengthRule}}. Aggiungi o estendi i test del mapping e della validazione.",
+        "refs": [
+          "D2",
+          "D4",
+          "C-DB",
+          "C-API",
+          "V1",
+          "AC1",
+          "AC2",
+          "AC4"
+        ],
+        "dependsOn": [
+          "T1"
+        ],
+        "allowedFiles": [
+          "{{be.globs.entity}}",
+          "{{be.globs.dto}}",
+          "{{be.globs.mapper}}",
+          "{{be.globs.tests}}",
+          {
+            "if": {
+              "param": "unique",
+              "eq": "sì"
+            },
+            "value": "{{be.globs.service}}"
+          }
+        ],
+        "doneWhen": [
+          {
+            "run": "{{be.compile}}",
+            "label": "compila"
+          },
+          {
+            "run": "{{be.unitTest}}",
+            "label": "test delle classi toccate"
+          },
+          {
+            "run": "{{be.checkstyle}}",
+            "label": "checkstyle",
+            "if": {
+              "stack": "be.checkstyle"
+            }
+          }
+        ],
+        "main": true
+      },
+      {
+        "id": "T4",
+        "repo": "fe",
+        "group": "Frontend",
+        "if": {
+          "param": "layers",
+          "ne": "solo-be"
+        },
+        "text": "«{{label}}» in «{{screen}}»: tipo API, campo, validazione, testi",
+        "instructions": "Trova la schermata «{{screen}}» (titolo, rotta o testo i18n). Aggiorna tipo/client API secondo C-API, aggiungi il campo con {{fe.components.field.name}} ({{fe.components.field.from}}), validazione {{fe.schema}}: {{rule}}{{lengthRule}}. Etichetta ed errori in i18n. Visibile a: {{visibleBy}}; modificabile da: {{editableBy}}.",
+        "refs": [
+          "D3",
+          "C-API",
+          "C-UI",
+          "V3",
+          "AC1",
+          "AC2",
+          "AC3",
+          "AC5"
+        ],
+        "allowedFiles": [
+          "{{fe.featureRoot}}/**",
+          "{{fe.globs.api}}",
+          "{{fe.i18n.files}}"
+        ],
+        "doneWhen": [
+          {
+            "run": "{{fe.typecheck}}",
+            "label": "tipi",
+            "if": {
+              "stack": "fe.typecheck"
+            }
+          },
+          {
+            "run": "{{fe.lint}}",
+            "label": "lint dei file toccati",
+            "if": {
+              "stack": "fe.lint"
+            }
+          },
+          {
+            "run": "{{fe.unitTest}}",
+            "label": "test collegati",
+            "if": {
+              "stack": "fe.unitTest"
+            }
+          }
+        ],
+        "main": true
+      },
+      {
+        "id": "T5",
+        "repo": "fe",
+        "group": "Frontend",
+        "if": {
+          "param": "layers",
+          "ne": "solo-be"
+        },
+        "text": "Story e test unitari di «{{label}}»",
+        "instructions": "Story con il campo vuoto, compilato e in errore (se esiste la story della schermata o del form, estendila). Test unitario della validazione.",
+        "refs": [
+          "C-UI",
+          "AC1",
+          "AC2"
+        ],
+        "dependsOn": [
+          "T4"
+        ],
+        "allowedFiles": [
+          "{{fe.featureRoot}}/**/*.stories.*",
+          "{{fe.featureRoot}}/**/*.test.*",
+          "{{fe.globs.stories}}",
+          "{{fe.globs.tests}}"
+        ],
+        "doneWhen": [
+          {
+            "run": "{{fe.lint}}",
+            "label": "lint",
+            "if": {
+              "stack": "fe.lint"
+            }
+          },
+          {
+            "run": "{{fe.unitTest}}",
+            "label": "test",
+            "if": {
+              "stack": "fe.unitTest"
+            }
+          }
+        ]
+      },
+      {
+        "id": "T6",
+        "repo": "fe",
+        "group": "Test end-to-end",
+        "if": {
+          "all": [
+            {
+              "param": "e2e",
+              "eq": "sì"
+            },
+            {
+              "param": "layers",
+              "ne": "solo-be"
+            },
+            {
+              "stack": "fe.e2e"
+            }
+          ]
+        },
+        "text": "Test e2e di «{{label}}»",
+        "instructions": "Un file di spec per i test E1–E4 del piano, con le fixture e gli helper già presenti. Non serve eseguirli qui: girano a fine piano o dal bottone del test.",
+        "refs": [
+          "AC1",
+          "AC2",
+          "AC3",
+          "AC4"
+        ],
+        "dependsOn": [
+          "T4"
+        ],
+        "allowedFiles": [
+          "{{fe.e2eDir}}/**"
+        ],
+        "doneWhen": [
+          {
+            "run": "{{fe.lint}}",
+            "label": "lint della spec",
+            "if": {
+              "stack": "fe.lint"
+            }
+          }
+        ]
+      }
+    ],
+    "tests": [
+      {
+        "id": "E1",
+        "repo": "fe",
+        "type": "new",
+        "text": "Chi può modificarlo inserisce «{{label}}», salva, ricarica: il valore resta",
+        "covers": [
+          "AC1"
+        ],
+        "run": "{{fe.e2e}} -g \"{{label}}\"",
+        "if": {
+          "all": [
+            {
+              "param": "e2e",
+              "eq": "sì"
+            },
+            {
+              "stack": "fe.e2e"
+            },
+            {
+              "param": "layers",
+              "ne": "solo-be"
+            }
+          ]
+        }
+      },
+      {
+        "id": "E2",
+        "repo": "fe",
+        "type": "new",
+        "text": "Senza «{{label}}» il salvataggio è bloccato con errore sul campo",
+        "covers": [
+          "AC2"
+        ],
+        "if": {
+          "all": [
+            {
+              "param": "required",
+              "eq": "sì"
+            },
+            {
+              "param": "layers",
+              "ne": "solo-be"
+            }
+          ]
+        }
+      },
+      {
+        "id": "E3",
+        "repo": "fe",
+        "type": "new",
+        "text": "Chi non è tra «{{visibleBy}}» non vede «{{label}}»",
+        "covers": [
+          "AC3"
+        ],
+        "if": {
+          "all": [
+            {
+              "param": "visibleBy",
+              "ne": "tutti"
+            },
+            {
+              "param": "layers",
+              "ne": "solo-be"
+            }
+          ]
+        }
+      },
+      {
+        "id": "E4",
+        "repo": "fe",
+        "type": "new",
+        "text": "Un valore già usato da un altro {{entity}} dà errore sul campo",
+        "covers": [
+          "AC4"
+        ],
+        "if": {
+          "all": [
+            {
+              "param": "unique",
+              "eq": "sì"
+            },
+            {
+              "param": "layers",
+              "ne": "solo-be"
+            }
+          ]
+        }
+      }
+    ],
+    "evidence": [
+      {
+        "id": "EV1",
+        "claim": "Esiste l'entità {{entity|pascal}}",
+        "type": "grep",
+        "repo": "be",
+        "path": "{{be.globs.entity}}",
+        "pattern": "class {{entity|pascal}}\\b",
+        "if": {
+          "param": "layers",
+          "ne": "solo-fe"
+        }
+      },
+      {
+        "id": "EV2",
+        "claim": "Il master dei changelog è dove dice il profilo",
+        "type": "file",
+        "repo": "be",
+        "path": "{{be.liquibase.master}}",
+        "if": {
+          "param": "layers",
+          "ne": "solo-fe"
+        }
+      },
+      {
+        "id": "EV3",
+        "claim": "{{entity|pascal}} non ha già un campo {{field}}",
+        "type": "none",
+        "if": {
+          "param": "layers",
+          "ne": "solo-fe"
+        }
+      },
+      {
+        "id": "EV4",
+        "claim": "La schermata «{{screen}}» esiste nel FE",
+        "type": "grep",
+        "repo": "fe",
+        "path": "src/**/*.{ts,tsx,json}",
+        "pattern": "{{screen}}",
+        "if": {
+          "param": "layers",
+          "ne": "solo-be"
+        }
+      }
+    ],
+    "assumptions": [
+      {
+        "id": "A1",
+        "text": "Colonna {{column}} sulla tabella {{table}}: confermare la convenzione dei nomi DB",
+        "if": {
+          "param": "layers",
+          "ne": "solo-fe"
+        }
+      },
+      {
+        "id": "A2",
+        "text": "Dopo il backfill serve un piano separato per il NOT NULL",
+        "if": {
+          "param": "existingData",
+          "eq": "backfill"
+        }
+      }
+    ],
+    "finalChecks": {
+      "be": [
+        {
+          "run": "{{be.fullCheck}}",
+          "label": "build completa"
+        }
+      ],
+      "fe": [
+        {
+          "run": "{{fe.typecheck}}",
+          "label": "tipi"
+        }
+      ]
+    }
+  },
+  "checklist": [
+    "Il campo serve anche in export, report o stampe?",
+    "Va nei filtri o nella ricerca della lista?",
+    {
+      "text": "Il sistema legacy legge o scrive {{table}}? Una colonna in più gli crea problemi?",
+      "if": {
+        "param": "layers",
+        "ne": "solo-fe"
+      }
+    },
+    "Serve nello storico/audit delle modifiche?",
+    "Altri client oltre al nostro FE usano le API di {{entity}}?"
+  ]
+}

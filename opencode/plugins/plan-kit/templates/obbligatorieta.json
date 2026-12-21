@@ -1,0 +1,947 @@
+{
+  "id": "obbligatorieta",
+  "title": "Cambiare l'obbligatorietà di un campo",
+  "description": "Un campo esistente diventa obbligatorio (sempre, solo per i nuovi dati o in una condizione) oppure torna facoltativo.",
+  "match": [
+    "obbligatorio",
+    "obbligatorietà",
+    "rendere obbligatorio",
+    "facoltativo",
+    "non più obbligatorio",
+    "campo richiesto"
+  ],
+  "params": [
+    {
+      "id": "entity",
+      "label": "Entità di dominio",
+      "required": true,
+      "example": "Customer"
+    },
+    {
+      "id": "field",
+      "label": "Nome tecnico del campo",
+      "required": true,
+      "example": "vatNumber"
+    },
+    {
+      "id": "label",
+      "label": "Etichetta in pagina",
+      "required": true,
+      "example": "Partita IVA"
+    },
+    {
+      "id": "screen",
+      "label": "Schermata",
+      "required": true,
+      "example": "Anagrafica cliente"
+    },
+    {
+      "id": "direction",
+      "label": "Cambio",
+      "options": [
+        "diventa obbligatorio",
+        "diventa facoltativo"
+      ],
+      "default": "diventa obbligatorio"
+    },
+    {
+      "id": "scope",
+      "label": "Quando è obbligatorio",
+      "options": [
+        "sempre",
+        "solo per i nuovi dati",
+        "solo in una condizione"
+      ],
+      "default": "sempre",
+      "if": {
+        "param": "direction",
+        "eq": "diventa obbligatorio"
+      }
+    },
+    {
+      "id": "condition",
+      "label": "Condizione",
+      "required": true,
+      "example": "quando il cliente è un'azienda",
+      "if": {
+        "param": "scope",
+        "eq": "solo in una condizione"
+      }
+    },
+    {
+      "id": "existingNulls",
+      "label": "Record esistenti senza valore",
+      "options": [
+        "non so",
+        "nessuno",
+        "ci sono"
+      ],
+      "default": "non so",
+      "if": {
+        "all": [
+          {
+            "param": "direction",
+            "eq": "diventa obbligatorio"
+          },
+          {
+            "param": "scope",
+            "eq": "sempre"
+          }
+        ]
+      }
+    },
+    {
+      "id": "strategy",
+      "label": "Cosa fare dei record vuoti",
+      "options": [
+        "obbligo solo in API e FE",
+        "valore di default",
+        "backfill"
+      ],
+      "default": "obbligo solo in API e FE",
+      "if": {
+        "all": [
+          {
+            "param": "scope",
+            "eq": "sempre"
+          },
+          {
+            "param": "existingNulls",
+            "ne": "nessuno"
+          },
+          {
+            "param": "direction",
+            "eq": "diventa obbligatorio"
+          }
+        ]
+      }
+    },
+    {
+      "id": "defaultValue",
+      "label": "Valore di default",
+      "required": true,
+      "if": {
+        "param": "strategy",
+        "eq": "valore di default"
+      }
+    },
+    {
+      "id": "otherClients",
+      "label": "Altri client chiamano l'API oltre al nostro FE?",
+      "options": [
+        "non so",
+        "no",
+        "sì"
+      ],
+      "default": "non so"
+    },
+    {
+      "id": "message",
+      "label": "Messaggio di errore",
+      "default": "«{{label}}» è obbligatorio"
+    },
+    {
+      "id": "layers",
+      "label": "Dove",
+      "options": [
+        "fe+be",
+        "solo-fe",
+        "solo-be"
+      ],
+      "default": "fe+be"
+    },
+    {
+      "id": "e2e",
+      "label": "Test end-to-end",
+      "options": [
+        "sì",
+        "no"
+      ],
+      "default": "sì"
+    },
+    {
+      "id": "table",
+      "label": "Tabella DB",
+      "default": "{{entity|snake}}",
+      "if": {
+        "param": "layers",
+        "ne": "solo-fe"
+      }
+    },
+    {
+      "id": "column",
+      "label": "Colonna DB",
+      "default": "{{field|snake}}",
+      "if": {
+        "param": "layers",
+        "ne": "solo-fe"
+      }
+    },
+    {
+      "id": "why",
+      "label": "Perché (dal work item)",
+      "default": ""
+    },
+    {
+      "id": "beRepo",
+      "label": "Repo backend",
+      "required": true,
+      "if": {
+        "param": "layers",
+        "ne": "solo-fe"
+      }
+    },
+    {
+      "id": "feRepo",
+      "label": "Repo frontend",
+      "required": true,
+      "if": {
+        "param": "layers",
+        "ne": "solo-be"
+      }
+    }
+  ],
+  "derive": {
+    "dbChange": [
+      {
+        "if": {
+          "param": "direction",
+          "eq": "diventa facoltativo"
+        },
+        "value": "togliere NOT NULL da {{table}}.{{column}} (se presente)"
+      },
+      {
+        "if": {
+          "param": "existingNulls",
+          "eq": "nessuno"
+        },
+        "value": "addNotNullConstraint su {{table}}.{{column}}"
+      },
+      {
+        "if": {
+          "param": "strategy",
+          "eq": "valore di default"
+        },
+        "value": "UPDATE {{table}} SET {{column}} = '{{defaultValue}}' WHERE {{column}} IS NULL, poi addNotNullConstraint"
+      },
+      {
+        "if": {
+          "param": "strategy",
+          "eq": "backfill"
+        },
+        "value": "nessun vincolo ora: prima il backfill dei dati veri, NOT NULL in un piano successivo"
+      },
+      {
+        "value": "nessuna"
+      }
+    ],
+    "apiRule": [
+      {
+        "if": {
+          "param": "direction",
+          "eq": "diventa facoltativo"
+        },
+        "value": "facoltativo: niente più errore se manca"
+      },
+      {
+        "if": {
+          "param": "scope",
+          "eq": "solo in una condizione"
+        },
+        "value": "obbligatorio quando {{condition}}: altrimenti facoltativo → 400 con errore sul campo"
+      },
+      {
+        "if": {
+          "param": "scope",
+          "eq": "solo per i nuovi dati"
+        },
+        "value": "obbligatorio in creazione; in modifica solo se il record lo aveva già → 400 con errore sul campo"
+      },
+      {
+        "value": "obbligatorio in creazione e modifica → 400 con errore sul campo"
+      }
+    ],
+    "condTest": [
+      {
+        "if": {
+          "param": "scope",
+          "eq": "solo in una condizione"
+        },
+        "value": ", con la condizione vera e falsa"
+      },
+      {
+        "value": ""
+      }
+    ],
+    "uiRule": [
+      {
+        "if": {
+          "param": "direction",
+          "eq": "diventa facoltativo"
+        },
+        "value": "nessun asterisco, nessun errore se vuoto"
+      },
+      {
+        "if": {
+          "param": "scope",
+          "eq": "solo in una condizione"
+        },
+        "value": "asterisco ed errore «{{message}}» solo quando {{condition}}"
+      },
+      {
+        "value": "asterisco ed errore «{{message}}» se vuoto"
+      }
+    ]
+  },
+  "plan": {
+    "title": "«{{label}}» {{direction}} ({{screen}})",
+    "why": "{{why}}",
+    "risk": "medium",
+    "acceptance": [
+      {
+        "id": "AC1",
+        "text": "In «{{screen}}»: {{uiRule}}"
+      },
+      {
+        "id": "AC2",
+        "text": "L'API applica la stessa regola: {{apiRule}}",
+        "if": {
+          "param": "layers",
+          "ne": "solo-fe"
+        }
+      },
+      {
+        "id": "AC3",
+        "text": "I {{entity}} già salvati senza «{{label}}» si aprono e si modificano senza errori inattesi",
+        "if": {
+          "param": "direction",
+          "eq": "diventa obbligatorio"
+        }
+      }
+    ],
+    "constraints": [
+      {
+        "id": "V1",
+        "text": "Le API restano compatibili con i client esistenti, o la rottura è concordata",
+        "source": "team",
+        "verifiedBy": "decisione D2",
+        "if": {
+          "param": "layers",
+          "ne": "solo-fe"
+        }
+      },
+      {
+        "id": "V2",
+        "text": "Deploy senza downtime e senza bloccare i record esistenti",
+        "source": "team",
+        "verifiedBy": "contratto C-DB",
+        "if": {
+          "param": "layers",
+          "ne": "solo-fe"
+        }
+      },
+      {
+        "id": "V3",
+        "text": "Stessa regola in FE e BE: il FE non deve accettare dati che il BE rifiuta",
+        "source": "team",
+        "verifiedBy": "contratti C-API e C-UI",
+        "if": {
+          "param": "layers",
+          "eq": "fe+be"
+        }
+      }
+    ],
+    "decisions": [
+      {
+        "id": "D1",
+        "layer": "DB",
+        "auto": true,
+        "title": "DB invariato; l'obbligo vale in API e FE",
+        "why": "I record esistenti restano validi e non serve una migrazione.",
+        "rejected": "NOT NULL a DB (romperebbe i record vuoti).",
+        "covers": [
+          "AC3",
+          "V2"
+        ],
+        "if": {
+          "any": [
+            {
+              "param": "strategy",
+              "eq": "obbligo solo in API e FE"
+            },
+            {
+              "param": "scope",
+              "in": [
+                "solo per i nuovi dati",
+                "solo in una condizione"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "id": "D1",
+        "layer": "DB",
+        "title": "NOT NULL a DB: nessun record è vuoto",
+        "why": "Il vincolo a DB protegge anche da import e batch. Da verificare con la query di EV3 prima di eseguire.",
+        "rejected": "Obbligo solo applicativo.",
+        "covers": [
+          "AC2",
+          "V2"
+        ],
+        "if": {
+          "param": "existingNulls",
+          "eq": "nessuno"
+        }
+      },
+      {
+        "id": "D1",
+        "layer": "DB",
+        "title": "Default «{{defaultValue}}» sui record vuoti, poi NOT NULL",
+        "why": "Un solo changeset; il valore deve avere senso per il business.",
+        "rejected": "Backfill con dati veri (più lento).",
+        "covers": [
+          "AC3",
+          "V2"
+        ],
+        "if": {
+          "param": "strategy",
+          "eq": "valore di default"
+        }
+      },
+      {
+        "id": "D1",
+        "layer": "DB",
+        "title": "Backfill prima, NOT NULL in un piano successivo",
+        "why": "I dati vuoti vanno riempiti con valori veri prima del vincolo.",
+        "covers": [
+          "AC3",
+          "V2"
+        ],
+        "if": {
+          "param": "strategy",
+          "eq": "backfill"
+        }
+      },
+      {
+        "id": "D1",
+        "layer": "DB",
+        "auto": true,
+        "title": "Togliere il vincolo NOT NULL (se esiste)",
+        "why": "Il dato diventa facoltativo anche per chi scrive direttamente a DB.",
+        "covers": [
+          "AC1"
+        ],
+        "if": {
+          "param": "direction",
+          "eq": "diventa facoltativo"
+        }
+      },
+      {
+        "id": "D2",
+        "layer": "API",
+        "auto": true,
+        "title": "Nessun altro client: la regola nuova nell'API non rompe nessuno",
+        "why": "Solo il nostro FE chiama l'API.",
+        "covers": [
+          "V1"
+        ],
+        "if": {
+          "all": [
+            {
+              "param": "otherClients",
+              "eq": "no"
+            },
+            {
+              "param": "direction",
+              "eq": "diventa obbligatorio"
+            },
+            {
+              "param": "layers",
+              "ne": "solo-fe"
+            }
+          ]
+        }
+      },
+      {
+        "id": "D2",
+        "layer": "API",
+        "title": "Altri client riceveranno 400 se non mandano {{field}}: va concordato",
+        "why": "Rendere obbligatorio un campo della richiesta è una breaking change per chi non lo manda (V1).",
+        "rejected": "Default lato server quando manca.",
+        "covers": [
+          "V1"
+        ],
+        "if": {
+          "all": [
+            {
+              "param": "otherClients",
+              "ne": "no"
+            },
+            {
+              "param": "direction",
+              "eq": "diventa obbligatorio"
+            },
+            {
+              "param": "layers",
+              "ne": "solo-fe"
+            }
+          ]
+        }
+      },
+      {
+        "id": "D3",
+        "layer": "Regola",
+        "title": "La condizione «{{condition}}» si valuta uguale in BE (validator dedicato) e FE (schema {{fe.schema}})",
+        "why": "Una regola condizionale scritta due volte diverge facilmente: va confermata con il business e coperta da test su entrambi i lati.",
+        "covers": [
+          "AC1",
+          "AC2",
+          "V3"
+        ],
+        "if": {
+          "param": "scope",
+          "eq": "solo in una condizione"
+        }
+      }
+    ],
+    "contracts": [
+      {
+        "id": "C-DB",
+        "kind": "db",
+        "title": "{{table}}.{{column}}",
+        "body": "{{dbChange}}\nrollback: ripristinare lo stato precedente del vincolo",
+        "producer": "T1",
+        "if": {
+          "all": [
+            {
+              "param": "layers",
+              "ne": "solo-fe"
+            },
+            {
+              "param": "strategy",
+              "ne": "obbligo solo in API e FE"
+            },
+            {
+              "param": "scope",
+              "nin": [
+                "solo per i nuovi dati",
+                "solo in una condizione"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "id": "C-API",
+        "kind": "api",
+        "title": "Validazione di {{field}}",
+        "body": "salvataggio {{entity}}: {{field}} {{apiRule}}\nerrore: { \"field\": \"{{field}}\", \"message\": \"{{message}}\" }",
+        "producer": "T2",
+        "consumers": [
+          "T3"
+        ],
+        "if": {
+          "param": "layers",
+          "ne": "solo-fe"
+        }
+      },
+      {
+        "id": "C-UI",
+        "kind": "other",
+        "title": "«{{label}}» in «{{screen}}»",
+        "body": "{{uiRule}}\nmessaggio i18n: «{{message}}»",
+        "producer": "T3",
+        "if": {
+          "param": "layers",
+          "ne": "solo-be"
+        }
+      }
+    ],
+    "impact": [
+      {
+        "repo": "be",
+        "layer": "DB",
+        "note": "vincolo",
+        "if": {
+          "all": [
+            {
+              "param": "layers",
+              "ne": "solo-fe"
+            },
+            {
+              "param": "strategy",
+              "ne": "obbligo solo in API e FE"
+            }
+          ]
+        }
+      },
+      {
+        "repo": "be",
+        "layer": "API",
+        "note": "validazione",
+        "if": {
+          "param": "layers",
+          "ne": "solo-fe"
+        }
+      },
+      {
+        "repo": "fe",
+        "layer": "UI",
+        "note": "form di {{screen}}",
+        "if": {
+          "param": "layers",
+          "ne": "solo-be"
+        }
+      }
+    ],
+    "todos": [
+      {
+        "id": "T1",
+        "repo": "be",
+        "group": "Backend",
+        "if": {
+          "all": [
+            {
+              "param": "layers",
+              "ne": "solo-fe"
+            },
+            {
+              "any": [
+                {
+                  "param": "direction",
+                  "eq": "diventa facoltativo"
+                },
+                {
+                  "param": "existingNulls",
+                  "eq": "nessuno"
+                },
+                {
+                  "param": "strategy",
+                  "eq": "valore di default"
+                }
+              ]
+            }
+          ]
+        },
+        "text": "Changeset: {{dbChange}}",
+        "instructions": "Nuovo changeset con rollback, stessa convenzione degli ultimi file. Esattamente come C-DB.",
+        "refs": [
+          "D1",
+          "C-DB",
+          "V2"
+        ],
+        "allowedFiles": [
+          "{{be.liquibase.dir}}/**"
+        ],
+        "read": [
+          "{{be.liquibase.master}}",
+          "{{be.liquibase.recentFiles}}"
+        ],
+        "doneWhen": [
+          {
+            "run": "{{be.liquibaseValidate}}",
+            "label": "liquibase validate",
+            "if": {
+              "stack": "be.liquibaseValidate"
+            }
+          },
+          {
+            "run": "{{be.compile}}",
+            "label": "compila"
+          }
+        ]
+      },
+      {
+        "id": "T2",
+        "repo": "be",
+        "group": "Backend",
+        "if": {
+          "param": "layers",
+          "ne": "solo-fe"
+        },
+        "text": "Validazione di {{field}}: {{apiRule}}",
+        "instructions": "Aggiorna la validazione ({{be.validation}}) nel DTO di salvataggio di {{entity}}, o in un validator dedicato se la regola è condizionale. Messaggio: «{{message}}». Test: con e senza il campo{{condTest}}.",
+        "refs": [
+          "D1",
+          "D2",
+          "D3",
+          "C-API",
+          "V1",
+          "AC2",
+          "AC3"
+        ],
+        "allowedFiles": [
+          "{{be.globs.dto}}",
+          "{{be.globs.entity}}",
+          "{{be.globs.service}}",
+          "src/main/java/**/validation/**",
+          "{{be.globs.tests}}"
+        ],
+        "doneWhen": [
+          {
+            "run": "{{be.compile}}",
+            "label": "compila"
+          },
+          {
+            "run": "{{be.unitTest}}",
+            "label": "test delle classi toccate"
+          },
+          {
+            "run": "{{be.checkstyle}}",
+            "label": "checkstyle",
+            "if": {
+              "stack": "be.checkstyle"
+            }
+          }
+        ],
+        "main": true
+      },
+      {
+        "id": "T3",
+        "repo": "fe",
+        "group": "Frontend",
+        "if": {
+          "param": "layers",
+          "ne": "solo-be"
+        },
+        "text": "Form «{{screen}}»: {{uiRule}}",
+        "instructions": "Aggiorna lo schema {{fe.schema}} del form, l'asterisco sull'etichetta e il messaggio i18n «{{message}}». Se la regola è condizionale usa la stessa condizione del BE (C-API).",
+        "refs": [
+          "D3",
+          "C-API",
+          "C-UI",
+          "V3",
+          "AC1"
+        ],
+        "allowedFiles": [
+          "{{fe.featureRoot}}/**",
+          "{{fe.i18n.files}}"
+        ],
+        "doneWhen": [
+          {
+            "run": "{{fe.typecheck}}",
+            "label": "tipi",
+            "if": {
+              "stack": "fe.typecheck"
+            }
+          },
+          {
+            "run": "{{fe.lint}}",
+            "label": "lint",
+            "if": {
+              "stack": "fe.lint"
+            }
+          },
+          {
+            "run": "{{fe.unitTest}}",
+            "label": "test collegati",
+            "if": {
+              "stack": "fe.unitTest"
+            }
+          }
+        ],
+        "main": true
+      },
+      {
+        "id": "T4",
+        "repo": "fe",
+        "group": "Frontend",
+        "if": {
+          "param": "layers",
+          "ne": "solo-be"
+        },
+        "text": "Story e test della regola su «{{label}}»",
+        "instructions": "Story del form con il campo vuoto (errore) e compilato. Test unitario della validazione{{condTest}}.",
+        "refs": [
+          "C-UI",
+          "AC1"
+        ],
+        "dependsOn": [
+          "T3"
+        ],
+        "allowedFiles": [
+          "{{fe.featureRoot}}/**/*.stories.*",
+          "{{fe.featureRoot}}/**/*.test.*",
+          "{{fe.globs.stories}}",
+          "{{fe.globs.tests}}"
+        ],
+        "doneWhen": [
+          {
+            "run": "{{fe.lint}}",
+            "label": "lint",
+            "if": {
+              "stack": "fe.lint"
+            }
+          },
+          {
+            "run": "{{fe.unitTest}}",
+            "label": "test",
+            "if": {
+              "stack": "fe.unitTest"
+            }
+          }
+        ]
+      },
+      {
+        "id": "T5",
+        "repo": "fe",
+        "group": "Test end-to-end",
+        "if": {
+          "all": [
+            {
+              "param": "e2e",
+              "eq": "sì"
+            },
+            {
+              "param": "layers",
+              "ne": "solo-be"
+            },
+            {
+              "stack": "fe.e2e"
+            }
+          ]
+        },
+        "text": "Test e2e della regola su «{{label}}»",
+        "instructions": "Spec per E1–E2 con le fixture esistenti. Non serve eseguirla qui.",
+        "refs": [
+          "AC1",
+          "AC3"
+        ],
+        "dependsOn": [
+          "T3"
+        ],
+        "allowedFiles": [
+          "{{fe.e2eDir}}/**"
+        ],
+        "doneWhen": [
+          {
+            "run": "{{fe.lint}}",
+            "label": "lint della spec",
+            "if": {
+              "stack": "fe.lint"
+            }
+          }
+        ]
+      }
+    ],
+    "tests": [
+      {
+        "id": "E1",
+        "repo": "fe",
+        "type": "new",
+        "text": "«{{screen}}»: {{uiRule}}",
+        "covers": [
+          "AC1"
+        ],
+        "run": "{{fe.e2e}} -g \"{{label}}\"",
+        "if": {
+          "all": [
+            {
+              "param": "e2e",
+              "eq": "sì"
+            },
+            {
+              "stack": "fe.e2e"
+            },
+            {
+              "param": "layers",
+              "ne": "solo-be"
+            }
+          ]
+        }
+      },
+      {
+        "id": "E2",
+        "repo": "fe",
+        "type": "new",
+        "text": "Un {{entity}} esistente senza «{{label}}» si apre e si salva come previsto",
+        "covers": [
+          "AC3"
+        ],
+        "if": {
+          "all": [
+            {
+              "param": "direction",
+              "eq": "diventa obbligatorio"
+            },
+            {
+              "param": "layers",
+              "ne": "solo-be"
+            }
+          ]
+        }
+      }
+    ],
+    "evidence": [
+      {
+        "id": "EV1",
+        "claim": "{{field}} esiste nell'entità {{entity|pascal}}",
+        "type": "grep",
+        "repo": "be",
+        "path": "{{be.globs.entity}}",
+        "pattern": "\\b{{field}}\\b",
+        "if": {
+          "param": "layers",
+          "ne": "solo-fe"
+        }
+      },
+      {
+        "id": "EV2",
+        "claim": "{{field}} esiste nel FE",
+        "type": "grep",
+        "repo": "fe",
+        "path": "src/**/*.{ts,tsx}",
+        "pattern": "\\b{{field}}\\b",
+        "if": {
+          "param": "layers",
+          "ne": "solo-be"
+        }
+      },
+      {
+        "id": "EV3",
+        "claim": "Record vuoti: SELECT COUNT(*) FROM {{table}} WHERE {{column}} IS NULL (da eseguire su un DB con dati veri)",
+        "type": "none",
+        "if": {
+          "all": [
+            {
+              "param": "direction",
+              "eq": "diventa obbligatorio"
+            },
+            {
+              "param": "layers",
+              "ne": "solo-fe"
+            }
+          ]
+        }
+      }
+    ],
+    "finalChecks": {
+      "be": [
+        {
+          "run": "{{be.fullCheck}}",
+          "label": "build completa"
+        }
+      ],
+      "fe": [
+        {
+          "run": "{{fe.typecheck}}",
+          "label": "tipi"
+        }
+      ]
+    }
+  },
+  "checklist": [
+    "Import da file, batch o altri servizi creano {{entity}} senza passare dal form?",
+    {
+      "text": "Il sistema legacy scrive {{table}} senza {{column}}?",
+      "if": {
+        "param": "layers",
+        "ne": "solo-fe"
+      }
+    },
+    "Il messaggio di errore è approvato dal PO e tradotto?",
+    "Se diventa facoltativo: report, export e legacy gestiscono il valore vuoto?",
+    "Le schermate di sola lettura mostrano bene il campo vuoto?"
+  ]
+}

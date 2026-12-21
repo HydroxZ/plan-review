@@ -1,0 +1,161 @@
+// Local runner: serves the live HTML and the actions behind its buttons.
+// Listens on 127.0.0.1 only, needs a random token, and rejects other hosts and origins.
+import http from "node:http";
+import { randomBytes } from "node:crypto";
+import { bus, listPlans, loadPlan, loadRun, loadProposal, closeProposal } from "./store.mjs";
+import { planData, renderHtml, writeFeedback, writeStatic } from "./render.mjs";
+import { patchPlan } from "./patch.mjs";
+import { todoAction } from "./run.mjs";
+import { checkEvidence, runTest, trialRule } from "./checks.mjs";
+import { exportRules } from "./rules.mjs";
+import { buildPacket, unitPrompt, stepText } from "./packet.mjs";
+import { loadTeam, teamForUnit } from "./bootstrap.mjs";
+import { similarForPlan, lessonsFor } from "./history.mjs";
+import { repoDir } from "./store.mjs";
+import { loadStack } from "./stack.mjs";
+
+/**
+ * agent (optional, given by the opencode plugin):
+ *   start({ id, kind, target, text }) → runId     kind: check | ask | fix | alt | analyze
+ *   run({ id, only }) → void                       starts the orchestrator
+ *   stop({ id }) → void
+ */
+export function startServer({ root, port = 7420, token = randomBytes(12).toString("hex"), agent = null, onError = console.error }) {
+  const json = (res, code, body) => { res.writeHead(code, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }); res.end(JSON.stringify(body)); };
+  const html = (res, body) => { res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" }); res.end(body); };
+  const readBody = (req) => new Promise((resolve, reject) => {
+    let size = 0, buf = "";
+    req.on("data", (d) => { size += d.length; if (size > 1_000_000) { reject(new Error("body troppo grande")); req.destroy(); } else buf += d; });
+    req.on("end", () => { try { resolve(buf ? JSON.parse(buf) : {}); } catch (e) { reject(e); } });
+  });
+  const background = (p) => p.catch((err) => { onError(err); bus.emit("toast", { level: "error", text: err.message }); });
+
+  let actualPort = port;
+  const server = http.createServer(async (req, res) => {
+    try {
+      const url = new URL(req.url, `http://127.0.0.1:${actualPort}`);
+      const host = (req.headers.host ?? "").split(":")[0];
+      if (!["127.0.0.1", "localhost"].includes(host)) return json(res, 403, { error: "host non consentito" });
+      const origin = req.headers.origin;
+      if (origin && origin !== `http://127.0.0.1:${actualPort}` && origin !== `http://localhost:${actualPort}`) return json(res, 403, { error: "origine non consentita" });
+      const t = req.headers["x-plan-token"] ?? url.searchParams.get("t");
+      if (t !== token) return json(res, 401, { error: "token mancante o errato" });
+
+      const parts = url.pathname.split("/").filter(Boolean).map(decodeURIComponent);
+      const method = req.method;
+
+      if (method === "GET" && parts.length === 0) {
+        const items = listPlans(root).map((id) => { const p = loadPlan(root, id); return `<li><a href="/plans/${encodeURIComponent(id)}?t=${token}">${id} · ${escapeHtml(p.title)}</a> (v${p.version})</li>`; });
+        return html(res, `<!doctype html><meta charset="utf-8"><title>plan-kit</title><body style="font:15px system-ui;padding:32px"><h1>Piani</h1><ul>${items.join("") || "<li>nessun piano</li>"}</ul>`);
+      }
+      if (method === "GET" && parts[0] === "plans" && parts[1]) {
+        return html(res, renderHtml(planData(root, parts[1]), { live: true, token, api: "" }));
+      }
+      if (method === "GET" && parts[0] === "api" && parts[1] === "events") {
+        res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive" });
+        const send = (type) => (data) => res.write(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`);
+        const onChange = send("change"), onLog = send("log"), onToast = send("toast");
+        bus.on("change", onChange); bus.on("log", onLog); bus.on("toast", onToast);
+        const ping = setInterval(() => res.write(": ping\n\n"), 25_000);
+        req.on("close", () => { clearInterval(ping); bus.off("change", onChange); bus.off("log", onLog); bus.off("toast", onToast); });
+        return res.write(": ok\n\n");
+      }
+      if (parts[0] !== "api" || parts[1] !== "plans" || !parts[2]) return json(res, 404, { error: "non trovato" });
+      const id = parts[2];
+      const rest = parts.slice(3);
+
+      if (method === "GET") {
+        if (rest[0] === "data") return json(res, 200, planData(root, id));
+        if (rest[0] === "runs" && rest[1]) return json(res, 200, loadRun(root, id, rest[1]) ?? {});
+        if (rest[0] === "packets" && rest[1]) {
+          const plan = loadPlan(root, id);
+          const packet = buildPacket(plan, rest[1]);
+          const repoTodos = plan.todos.filter((t) => t.repo === packet.repo).map((t) => t.id);
+          const shared = unitPrompt(plan, packet.repo, [packet.todo, ...repoTodos.filter((t) => t !== packet.todo)], { versions: loadStack(root).repos?.[packet.repo]?.versions, team: teamForUnit(loadTeam(root), loadStack(root).repos?.[packet.repo]?.role, plan, repoTodos), lessons: lessonsFor(root, id, packet.repo) });
+          const step = stepText(packet);
+          return json(res, 200, { packet, step, shared, chars: step.length, sharedChars: shared.length });
+        }
+        if (rest[0] === "proposals" && rest[1]) return json(res, 200, loadProposal(root, id, rest[1]) ?? {});
+        return json(res, 404, { error: "non trovato" });
+      }
+      if (method !== "POST") return json(res, 405, { error: "metodo non consentito" });
+      const body = await readBody(req);
+
+      switch (rest[0]) {
+        case "patch": {
+          const out = patchPlan(root, id, body.ops, { by: "user", reason: body.reason ?? "modifiche dall'HTML" });
+          writeStatic(root, id);
+          return json(res, 200, { version: out.plan.version, effects: out.effects });
+        }
+        case "proposals": {
+          const p = loadProposal(root, id, rest[1]);
+          if (!p || p.status !== "open") return json(res, 404, { error: "proposta non aperta" });
+          if (rest[2] === "apply") {
+            const out = patchPlan(root, id, p.ops, { by: p.source ?? "agent", reason: `proposta: ${p.title}` });
+            closeProposal(root, id, p.id, "applied");
+            writeStatic(root, id);
+            return json(res, 200, { version: out.plan.version, effects: out.effects });
+          }
+          closeProposal(root, id, p.id, "rejected");
+          return json(res, 200, { ok: true });
+        }
+        case "todo":
+          todoAction(root, id, rest[1], body.action, { hint: body.hint });
+          return json(res, 200, { ok: true });
+        case "check":
+          background(checkEvidence(root, loadPlan(root, id), { ids: body.ids, force: !!body.force }));
+          return json(res, 202, { ok: true });
+        case "test":
+          background(runTest(root, loadPlan(root, id), rest[1]));
+          return json(res, 202, { ok: true });
+        case "rule":
+          background(trialRule(root, loadPlan(root, id), rest[1]));
+          return json(res, 202, { ok: true });
+        case "rules-export": {
+          const plan = loadPlan(root, id);
+          return json(res, 200, { written: exportRules(plan, (r) => repoDir(root, plan, r)) });
+        }
+        case "feedback":
+          return json(res, 200, { file: writeFeedback(root, id, body) });
+        case "similar": {
+          const saved = similarForPlan(root, loadPlan(root, id), { limit: body.limit ?? 3 });
+          if (!saved) return json(res, 409, { error: "Nessuno storico: lancia /plan-calibrate o plan_history" });
+          bus.emit("change", { id });
+          return json(res, 200, saved);
+        }
+        case "agent":
+          if (!agent) return json(res, 501, { error: "Agenti disponibili solo con il runner avviato da opencode" });
+          return json(res, 202, { runId: await agent.start({ id, kind: body.kind, target: body.target, text: body.text }) });
+        case "run":
+          if (!agent) return json(res, 501, { error: "L'esecuzione parte solo dal runner avviato da opencode" });
+          background(agent.run({ id, only: body.only }));
+          return json(res, 202, { ok: true });
+        case "stop":
+          if (!agent) return json(res, 501, { error: "runner senza agenti" });
+          await agent.stop({ id });
+          return json(res, 200, { ok: true });
+        default:
+          return json(res, 404, { error: "azione sconosciuta" });
+      }
+    } catch (err) {
+      return json(res, err.validation ? 422 : 500, { error: err.message, validation: err.validation });
+    }
+  });
+
+  return new Promise((resolve, reject) => {
+    let tries = 0;
+    const listen = () => server.listen(actualPort, "127.0.0.1");
+    server.on("error", (err) => {
+      if (err.code === "EADDRINUSE" && tries++ < 10) { actualPort++; listen(); }
+      else reject(err);
+    });
+    server.on("listening", () => resolve({
+      port: actualPort, token,
+      url: (id) => `http://127.0.0.1:${actualPort}/${id ? `plans/${encodeURIComponent(id)}` : ""}?t=${token}`,
+      close: () => new Promise((r) => server.close(() => r())),
+    }));
+    listen();
+  });
+}
+
+const escapeHtml = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);

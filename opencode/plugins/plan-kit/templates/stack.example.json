@@ -1,0 +1,58 @@
+{
+  "note": "Default generici Spring Boot + React. /plan-calibrate li sostituisce con i valori veri dei vostri repo e li salva in .plans/stack.json.",
+  "calibrated": false,
+  "repos": {},
+  "defaults": {
+    "be": {
+      "build": "mvn",
+      "buildTool": "maven",
+      "compile": "mvn -q -DskipTests compile",
+      "unitTest": "mvn -q test -Dtest={javaTests} -Dsurefire.failIfNoSpecifiedTests=false",
+      "fullCheck": "mvn -q verify",
+      "checkstyle": "mvn -q checkstyle:check",
+      "liquibase": {
+        "dir": "src/main/resources/db/changelog",
+        "master": "src/main/resources/db/changelog/db.changelog-master.yaml",
+        "format": "yaml"
+      },
+      "validation": "jakarta.validation",
+      "mapstruct": true,
+      "dtoSuffix": "Dto",
+      "globs": {
+        "entity": "src/main/java/**/{{entity|pascal}}.java",
+        "dto": "src/main/java/**/{{entity|pascal}}*Dto.java",
+        "mapper": "src/main/java/**/{{entity|pascal}}*Mapper*.java",
+        "controller": "src/main/java/**/{{entity|pascal}}*Controller.java",
+        "service": "src/main/java/**/{{entity|pascal}}*Service*.java",
+        "tests": "src/test/java/**/{{entity|pascal}}*"
+      }
+    },
+    "fe": {
+      "packageManager": "npm",
+      "typecheck": "npx tsc --noEmit -p .",
+      "lint": "npx eslint {tsFiles}",
+      "unitTest": "npx vitest related {tsFiles} --run",
+      "e2e": "npx playwright test",
+      "e2eDir": "e2e",
+      "storybook": true,
+      "forms": "react-hook-form",
+      "schema": "zod",
+      "i18n": { "lib": "i18next", "files": ["src/locales/it.json", "src/locales/en.json"] },
+      "featureRoot": "src/features",
+      "components": {
+        "modal": { "name": "Modal", "from": "@/components/ui" },
+        "alert": { "name": "Alert", "from": "@/components/ui" },
+        "toast": { "name": "toast", "from": "@/components/ui" },
+        "field": { "name": "TextField", "from": "@/components/ui" },
+        "select": { "name": "Select", "from": "@/components/ui" }
+      },
+      "globs": {
+        "feature": "src/features/**",
+        "api": "src/**/api/**",
+        "stories": "src/**/*.stories.tsx",
+        "tests": "src/**/*.test.tsx"
+      }
+    }
+  },
+  "examples": {}
+}

@@ -1,0 +1,7 @@
+node_modules/
+*.log
+/.plans/
+esempio/.plans/*/plan.html
+esempio/.plans/*/state.json
+esempio/.plans/*/runs/
+esempio/.plans/*/similar.json

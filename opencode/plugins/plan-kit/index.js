@@ -1,0 +1,465 @@
+// plan-kit · opencode plugin
+// Deterministic work (validation, packets, gate, merge, HTML) runs here as plain code.
+// Agents are only started for what needs judgment: drafting the plan, writing code, checks, fixes, answers.
+//
+// Written against @opencode/plugin 2.6.x (Plugin = { id, setup(ctx) }). Plugin.define is the identity
+// function, so a plain object is exported and no dependency is needed.
+import path from "node:path";
+import * as K from "./lib/index.mjs";
+
+const SECTIONS = ["summary", "acceptance", "constraints", "decisions", "contracts", "impact", "todos", "tests", "rules", "evidence", "assumptions", "anchors", "state"];
+
+function parseModel(spec) {
+  if (!spec || typeof spec !== "string" || !spec.includes("/")) return undefined;
+  const [providerID, ...rest] = spec.split("/");
+  return { providerID, id: rest.join("/") };
+}
+
+function describeCall(e) {
+  const input = e.input && typeof e.input === "object" ? e.input : {};
+  const arg = input.filePath ?? input.path ?? input.pattern ?? input.command ?? input.query ?? input.url ?? input.plan ?? "";
+  const mark = e.status === "error" ? " ✗" : "";
+  return `${e.tool}${arg ? " " + String(arg).slice(0, 140) : ""}${mark}`;
+}
+
+const text = (content) => ({ content: typeof content === "string" ? content : JSON.stringify(content) });
+
+export default {
+  id: "plan-kit",
+  async setup(ctx) {
+    // Options: opencode config ("options" of the plugin entry) or .plans/config.json, the file wins.
+    const base = ctx.options?.root ? path.resolve(ctx.location.directory, ctx.options.root) : ctx.location.directory;
+    const o = { ...(ctx.options ?? {}), ...K.readJson(path.join(base, ".plans", "config.json"), {}) };
+    const root = o.root && o.root !== ctx.options?.root ? path.resolve(ctx.location.directory, o.root) : base;
+    const opts = {
+      parallel: o.parallel ?? 3,          // repos worked on at the same time
+      maxAttempts: o.maxAttempts ?? 3,    // gate failures per todo before giving up (or escalating)
+      rollAfter: o.rollAfter ?? 6,        // todos per agent session, then a fresh session
+      branch: o.branch ?? "auto",         // "auto" | "current" | a pattern like "feature/{id}"
+      branchPattern: o.branchPattern ?? "feature/{id}",
+      checkpoint: o.checkpoint ?? "commit", // "commit" (one per todo) | "stage" (git add only)
+      port: o.port ?? 7420,
+      models: o.models ?? {}, // { worker, escalate, checker, fixer, guide } as "provider/model"
+    };
+
+    // sessionID → { planId, kind, target, runId, onLog, report }
+    const tracked = new Map();
+    const executions = new Map(); // planId → AbortController
+    let server = null;
+
+    // ---------- sessions
+    async function openSession({ agent, title, cwd, prompt, permissions, model, info }) {
+      const s = await ctx.session.create({ agent, title, location: { directory: cwd }, permissions, model: parseModel(model) });
+      tracked.set(s.id, { ...info, report: null });
+      await ctx.session.prompt({ sessionID: s.id, text: prompt });
+      return s.id;
+    }
+    async function continueSession(sessionID, prompt, info) {
+      tracked.set(sessionID, { ...(tracked.get(sessionID) ?? {}), ...info, report: null });
+      await ctx.session.prompt({ sessionID, text: prompt });
+    }
+    async function waitFor(sessionID, signal) {
+      const stop = () => ctx.session.interrupt({ sessionID }).catch(() => {});
+      signal?.addEventListener?.("abort", stop, { once: true });
+      await ctx.session.wait({ sessionID });
+      signal?.removeEventListener?.("abort", stop);
+      return tracked.get(sessionID)?.report ?? null;
+    }
+
+    // One session per repo (and per rollover). The worker may edit only the unit's paths;
+    // the gate checks each todo's own paths afterwards, whatever happens here.
+    const executorFor = (planId) => ({
+      async work({ unit, signal }) {
+        const permissions = [
+          { action: "edit", resource: "*", effect: "deny" },
+          ...unit.allowedFiles.flatMap((g) => [
+            { action: "edit", resource: g, effect: "allow" },
+            { action: "edit", resource: path.join(unit.dir, g), effect: "allow" },
+          ]),
+        ];
+        const sid = await openSession({
+          agent: "plan-worker", title: `plan ${planId} · ${unit.repo}`, cwd: unit.dir, prompt: unit.prompt,
+          permissions, model: unit.model ?? opts.models.worker, info: { planId, kind: "worker", target: unit.repo, unit, onLog: unit.log },
+        });
+        unit.sessionID = sid;
+        await waitFor(sid, signal);
+        // Stopped without closing the current todo: one reminder, then the orchestrator takes over.
+        const cur = unit.currentId;
+        if (!signal?.aborted && !unit.handoff && cur && K.todoState(K.loadState(root, planId), cur).status === "running") {
+          await ctx.session.prompt({ sessionID: sid, text: `You stopped before finishing ${cur}. Finish it and call plan_report with todo "${cur}".` });
+          await waitFor(sid, signal);
+        }
+      },
+    });
+
+    // ---------- agent actions behind the HTML buttons
+    const agentApi = {
+      async start({ id, kind, target, text: note }) {
+        const plan = K.loadPlan(root, id);
+        const LABEL = { check: "Verifica", fix: "Correzione del piano", alt: "Alternativa a" };
+        const label = kind === "ask" ? K.clip(note, 300) : `${LABEL[kind] ?? kind} ${target ?? ""}`.trim();
+        const run = K.startRun(root, id, { kind, target, label });
+        const onLog = (line) => K.appendRunLog(root, id, run.id, line);
+        const info = { planId: id, kind, target, runId: run.id, onLog };
+        let agent = "plan-checker", model = opts.models.checker, prompt;
+        const head = `Plan ${id} v${plan.version}. Read only what you need with plan_get (start with section "summary").`;
+
+        if (kind === "check") {
+          prompt = `${head}\nVerify item ${target}${note ? `: ${note}` : ""}.\nUse read/grep/glob and the allowed commands. Do not edit files.\nFinish with plan_report: status "ok" or "fail", summary of at most 5 lines, findings with file:line.`;
+        } else if (kind === "fix" || kind === "alt") {
+          agent = "plan-fixer"; model = opts.models.fixer;
+          const ts = K.todoState(K.loadState(root, id), target);
+          const failure = ts.failure ?? ts.lastFailure;
+          prompt = kind === "fix"
+            ? `${head}\nTodo ${target} needs a plan change.\n${ts.blocked ? `Worker blocked: ${ts.blocked.reason}\n` : ""}${failure ? `Gate failure (${failure.kind})${failure.command ? ` on \`${failure.command}\`` : ""}:\n\`\`\`\n${failure.excerpt ?? (failure.files ?? []).join("\n")}\n\`\`\`\n` : ""}${note ? `Reviewer note: ${note}\n` : ""}Find the cause in the plan (packet scope, allowed files, doneWhen, contract, dependency). Propose the smallest fix with plan_propose, then plan_report.`
+            : `${head}\nPropose one alternative to decision ${target}${note ? ` (${note})` : ""}. Use plan_propose with ops that change the decision and every contract or todo it affects. Then plan_report.`;
+        } else if (kind === "ask") {
+          agent = "plan-guide"; model = opts.models.guide;
+          const state = K.loadState(root, id);
+          const sid = state.sessions?.ask;
+          const q = `${note}\n\n(Answer with plan_report, status "answer". Cite plan ids like D2, V1, E3.)`;
+          if (sid) {
+            try {
+              await continueSession(sid, q, info);
+              waitFor(sid).then(() => finishIfOpen(id, run.id, sid)).catch((e) => K.finishRun(root, id, run.id, { status: "failed", summary: e.message }));
+              return run.id;
+            } catch { /* session gone: open a new one */ }
+          }
+          prompt = `${head}\nQuestion about the plan: ${q}`;
+          const newSid = await openSession({ agent, title: `plan ${id} · domande`, cwd: root, prompt, model, info });
+          K.updateState(root, id, (s) => { s.sessions = { ...(s.sessions ?? {}), ask: newSid }; });
+          waitFor(newSid).then(() => finishIfOpen(id, run.id, newSid)).catch((e) => K.finishRun(root, id, run.id, { status: "failed", summary: e.message }));
+          return run.id;
+        } else {
+          throw new Error(`azione agente sconosciuta: ${kind}`);
+        }
+        const sid = await openSession({ agent, title: `plan ${id} · ${kind} ${target ?? ""}`, cwd: root, prompt, model, info });
+        waitFor(sid).then(() => finishIfOpen(id, run.id, sid)).catch((e) => K.finishRun(root, id, run.id, { status: "failed", summary: e.message }));
+        return run.id;
+      },
+      async run({ id, only }) {
+        if (executions.has(id)) throw new Error(`Il piano ${id} è già in esecuzione`);
+        const ac = new AbortController();
+        executions.set(id, ac);
+        try {
+          return await K.runPlan({
+            root, id, executor: executorFor(id), only, signal: ac.signal,
+            parallel: opts.parallel, maxAttempts: opts.maxAttempts, rollAfter: opts.rollAfter,
+            branch: opts.branch, branchPattern: opts.branchPattern, checkpointMode: opts.checkpoint,
+            model: opts.models.worker, escalateModel: opts.models.escalate,
+          });
+        } finally {
+          executions.delete(id);
+          K.writeStatic(root, id);
+        }
+      },
+      async stop({ id }) { executions.get(id)?.abort(); },
+    };
+
+    function finishIfOpen(planId, runId, sessionID) {
+      const run = K.loadRun(root, planId, runId);
+      if (run?.status === "running") K.finishRun(root, planId, runId, { status: "done", summary: "(l'agente non ha inviato un report)", sessionID });
+    }
+
+    const ensureServer = async () => {
+      server ??= await K.startServer({ root, port: opts.port, agent: agentApi, onError: () => {} });
+      return server;
+    };
+
+    // ---------- tool activity → live log in the HTML (no extra tokens)
+    await ctx.tool.hook("execute.after", (e) => {
+      const t = tracked.get(e.sessionID);
+      if (t?.onLog && !String(e.tool).startsWith("plan_")) t.onLog(describeCall(e));
+    });
+
+    // ---------- tools
+    await ctx.tool.transform((editor) => {
+      const add = (name, description, properties, required, execute) => editor.add({
+        name, description,
+        input: { type: "object", properties, required, additionalProperties: false },
+        execute: async (input, context) => {
+          try { return text(await execute(input ?? {}, context)); }
+          catch (err) { return text(`✗ ${err.message}`); }
+        },
+      });
+      const planProp = { plan: { type: "string", description: "Plan id, e.g. the work item number" } };
+      // The Azure DevOps MCP server configured in opencode, called from inside the running tool call:
+      // its answers reach plan-kit's code, not the model. Null when it is not configured (then: Azure CLI).
+      const adoClient = async (context) => {
+        try { const list = await ctx.tool.list?.(); return list?.length ? K.mcpAzure(list, context) : null; } catch { return null; }
+      };
+
+      add("plan_get", "Read part of a plan. Prefer small sections: summary first, then only the ids you need.",
+        { ...planProp, section: { type: "string", enum: SECTIONS }, ids: { type: "array", items: { type: "string" } } }, ["plan"],
+        ({ plan, section, ids }) => {
+          if (section === "state") {
+            const p = K.loadPlan(root, plan), s = K.loadState(root, plan);
+            return (p.todos ?? []).map((t) => { const ts = K.todoState(s, t.id); return `${t.id} ${ts.status}${ts.failure ? ` (${ts.failure.kind})` : ""}`; }).join("\n");
+          }
+          return K.slicePlan(K.loadPlan(root, plan), { section, ids });
+        });
+
+      add("plan_write", "Create a new plan (version 1). The full plan JSON as described in the plan-architect instructions. Returns validation errors to fix, if any.",
+        { plan: { type: "object", description: "The whole plan object" } }, ["plan"],
+        ({ plan }) => {
+          plan.version = 1;
+          plan.status ??= "draft";
+          for (const d of plan.decisions ?? []) d.status ??= "proposed";
+          for (const r of plan.rules ?? []) r.status ??= "proposed";
+          const v = K.validatePlan(plan);
+          if (!v.ok) return `Non salvato. Correggi:\n${K.formatErrors(v)}`;
+          let existing = null;
+          try { existing = K.loadPlan(root, plan.id); } catch {}
+          if (existing && (existing.history?.length || existing.version > 1)) return `Il piano ${plan.id} esiste già con modifiche: usa plan_patch.`;
+          plan.history = [{ version: 1, at: K.now(), by: "plan-architect", reason: "prima stesura", ops: [] }];
+          K.savePlan(root, plan);
+          K.writeStatic(root, plan.id);
+          return `✓ piano ${plan.id} v1 salvato${v.warnings.length ? `\n${K.formatErrors(v)}` : ""}`;
+        });
+
+      add("plan_patch", "Change a plan with small operations; creates a new version. ops: {op:set|merge, path:'todos/T2/allowedFiles', value} | {op:add, collection, item} | {op:remove, collection, id}.",
+        { ...planProp, ops: { type: "array", items: { type: "object" } }, reason: { type: "string" } }, ["plan", "ops", "reason"],
+        ({ plan, ops, reason }, context) => {
+          const r = K.patchPlan(root, plan, ops, { by: context?.agent ?? "agent", reason });
+          K.writeStatic(root, plan);
+          return `✓ v${r.plan.version}${r.effects.stale.length ? ` · da rifare: ${r.effects.stale.join(", ")}` : ""}`;
+        });
+
+      add("plan_propose", "Propose a plan change for the user to approve (does not apply it). Same ops as plan_patch.",
+        { ...planProp, title: { type: "string" }, rationale: { type: "string" }, ops: { type: "array", items: { type: "object" } }, target: { type: "string" } },
+        ["plan", "title", "rationale", "ops"],
+        ({ plan, title, rationale, ops, target }, context) => {
+          const next = K.applyOps(K.loadPlan(root, plan), ops);
+          const v = K.validatePlan(next);
+          if (!v.ok) return `Proposta non valida, correggi:\n${K.formatErrors(v)}`;
+          const p = K.saveProposal(root, plan, { title, rationale, ops, target, source: context?.agent ?? "agent" });
+          return `✓ proposta ${p.id} in attesa dell'utente`;
+        });
+
+      add("plan_report", "Report the outcome. Workers: after EACH todo, { todo, status: done|blocked } — the answer is the next todo or the error to fix. Checkers: ok|fail + findings. Guide: status answer.",
+        {
+          todo: { type: "string", description: "Workers: the todo you just finished, e.g. T2" },
+          status: { type: "string", enum: ["done", "blocked", "ok", "fail", "answer"] },
+          summary: { type: "string", description: "At most 5 lines (answers: up to 15)" },
+          findings: { type: "array", items: { type: "object", properties: { text: { type: "string" }, file: { type: "string" }, severity: { type: "string" } } } },
+          contractChange: { type: "object", properties: { contract: { type: "string" }, body: { type: "string" }, reason: { type: "string" } } },
+        }, ["status", "summary"],
+        async (input, context) => {
+          const t = tracked.get(context?.sessionID);
+          if (!t) return "Report ricevuto (nessuna attività plan-kit collegata a questa sessione).";
+          t.report = input;
+          if (t.kind === "worker" && t.unit) return await t.unit.report(input); // runs the gate, answers with the next step
+          if (t.runId && t.kind !== "worker") {
+            K.finishRun(root, t.planId, t.runId, {
+              status: { ok: "ok", fail: "fail", answer: "answer", done: "ok", blocked: "blocked" }[input.status] ?? input.status,
+              summary: input.summary, findings: (input.findings ?? []).slice(0, 20), report: input, sessionID: context.sessionID,
+            });
+          }
+          return "Report salvato. Hai finito: non aggiungere altro.";
+        });
+
+      add("plan_templates", "List the plan templates (recurring change types) and their parameters. Use one whenever the request fits: it is much cheaper than writing a plan.",
+        {}, [],
+        () => K.listTemplates(root).map((t) => `${t.id} — ${t.title}${t.source === "team" ? " (team)" : ""}\n  quando: ${t.description}\n  parametri: ${(t.params ?? []).map((p) => `${p.id}${p.required ? "*" : ""}${p.options ? ` [${p.options.join(" | ")}]` : ""}${p.default !== undefined && p.default !== "" ? ` = ${p.default}` : ""}`).join(", ")}`).join("\n\n"));
+
+      add("plan_from_template", "Create a plan from a template with the parameters you extracted from the request. If parameters are missing it lists them: ask the user, then call again. Saves version 1 and returns what is still open.",
+        { template: { type: "string" }, id: { type: "string", description: "Plan id, e.g. the work item number" }, params: { type: "object" }, title: { type: "string" } },
+        ["template", "id", "params"],
+        async ({ template, id, params, title }, context) => {
+          const r = K.instantiate(root, template, { id, params, title });
+          if (r.missing) return `Mancano dei parametri. Chiedili all'utente (una domanda sola, con le opzioni; dove c'è lo storico, proponi la scelta più frequente):\n${r.missing.map((m) => `- ${m.id}: ${m.label}${m.options ? ` [${m.options.join(" | ")}]` : ""}${m.example ? ` (es. ${m.example})` : ""}${m.history ? ` · nei piani passati: ${m.history}` : ""}${m.problem ? ` — ${m.problem}` : ""}`).join("\n")}`;
+          let existing = null;
+          try { existing = K.loadPlan(root, r.plan.id); } catch {}
+          if (existing && (existing.version > 1 || existing.history?.length > 1)) return `Il piano ${r.plan.id} esiste già con modifiche: usa plan_patch.`;
+          const v = K.validatePlan(r.plan);
+          if (!v.ok) return `Template non valido con questi parametri:\n${K.formatErrors(v)}`;
+          K.savePlan(root, r.plan);
+          K.writeStatic(root, r.plan.id);
+          const open = r.plan.decisions.filter((d) => d.status === "proposed").map((d) => `${d.id}: ${d.title}`);
+          const gaps = [...r.plan.contracts, ...r.plan.todos].filter((x) => JSON.stringify(x).includes("⟨")).map((x) => x.id);
+          let sim = K.similarForPlan(root, r.plan);
+          if (sim) sim = await K.addAzureMatches(root, sim, await adoClient(context), [r.plan.title, ...K.paramWords(r.plan.template?.params)].join(" "));
+          const fromHistory = r.plan.assumptions.filter((a) => a.source === "history").map((a) => `${a.id}: ${a.text}`);
+          return [
+            `✓ piano ${r.plan.id} v1 dal template ${template}: ${r.plan.todos.map((t) => t.id).join(", ")}`,
+            open.length ? `Decisioni per l'utente:\n- ${open.join("\n- ")}` : "Nessuna decisione aperta: le scelte standard sono già approvate dal template.",
+            gaps.length ? `Da completare con plan_patch: ${gaps.join(", ")} (testi tra ⟨ ⟩)` : "",
+            r.warnings.length ? `Avvisi:\n- ${r.warnings.join("\n- ")}` : "",
+            fromHistory.length ? `Dallo storico (verifiche aggiunte al piano):\n- ${fromHistory.join("\n- ")}` : "",
+            sim ? `Casi simili (fai come lì, salvo motivo; segnala le differenze nel "why" delle decisioni):\n${K.formatCases(sim.cases)}` : "Nessuno storico: plan_history lo costruisce da git e Azure.",
+            "Ora: cerca solo ciò che il template non sa (file esatti della schermata, casi particolari) e aggiungilo con plan_patch.",
+          ].filter(Boolean).join("\n");
+        });
+
+      add("plan_calibrate", "Bootstrap: scan the workspace repos (build, tests, Liquibase, forms, design system, versions, conventions, docs, git, Azure) and suggest example commits per template. With examples, also previews the files those examples touch that the template does not (extras). save=true writes .plans/stack.json with the examples, extras and overrides you pass.",
+        {
+          save: { type: "boolean" },
+          examples: { type: "object", description: "{ template: { repo: sha } }" },
+          extras: { type: "object", description: "{ template: { repo: [paths or globs] } } confirmed by the user" },
+          overrides: { type: "object", description: "{ repo: { be|fe: {...} } } hand corrections" },
+          repos: { type: "object", description: "Optional { name: relative path } if auto-detection misses some" },
+        },
+        [],
+        async ({ save, examples, extras, overrides, repos }) => {
+          const { stack, candidates, scanned } = await K.scanWorkspace(root, repos ?? K.findRepos(root));
+          if (examples) stack.examples = K.mergeStack(stack.examples ?? {}, examples);
+          if (extras) stack.templateExtras = K.mergeStack(stack.templateExtras ?? {}, Object.fromEntries(Object.entries(extras).map(([t, byRepo]) => [t, Object.fromEntries(Object.entries(byRepo).map(([r, f]) => [r, { allowedFiles: [].concat(f) }]))])));
+          for (const [repo, ov] of Object.entries(overrides ?? {})) if (stack.repos[repo]) stack.repos[repo].overrides = K.mergeStack(stack.repos[repo].overrides ?? {}, ov);
+          if (save) K.saveStack(root, stack);
+          const L = [save ? "✓ .plans/stack.json salvato" : "Anteprima (save=true per salvare)"];
+          for (const name of scanned) {
+            const r = stack.repos[name], c = r.conventions ?? {}, g = r.git ?? {};
+            L.push(`\n## ${name} (${r.role}) · ${Object.entries(r.versions ?? {}).map(([k, v]) => `${k} ${v}`).join(", ")}`);
+            if (r.be) {
+              L.push(`build: ${r.be.compile} · test: ${r.be.unitTest}${r.be.checkstyle ? " · checkstyle" : ""}`);
+              L.push(`liquibase: ${r.be.liquibase ? `${r.be.liquibase.master} (${r.be.liquibase.format}${c.be?.liquibase?.namePattern ? `, nomi ${c.be.liquibase.namePattern}` : ""}${c.be?.liquibase?.authors?.length ? `, autore ${c.be.liquibase.authors[0]}` : ""})` : "non trovato"} · validazione: ${r.be.validation ?? "?"} · DTO *${r.be.dtoSuffix}${r.be.mapstruct ? " · MapStruct" : ""}${r.be.lombok ? " · Lombok" : ""}`);
+              if (c.be) L.push(`package ${c.be.basePackage ?? "?"} (${c.be.layout ?? "?"}) · ${c.be.entities.length} entità: ${c.be.entities.slice(0, 12).join(", ")} · ${c.be.endpointCount} endpoint · ruoli: ${c.be.roles.slice(0, 8).join(", ") || "-"}\nerrori: ${c.be.errorHandling.advice[0] ?? "nessun ControllerAdvice"} ${c.be.errorHandling.types.join(", ")} · messaggi: ${c.be.validationMessages.slice(0, 2).join(" | ") || "-"} · test: ${c.be.tests.libs.join(", ")}${c.be.openapi ? " · OpenAPI" : ""}${c.be.messaging.length ? ` · ${c.be.messaging.join(", ")}` : ""}`);
+            }
+            if (r.fe) {
+              L.push(`${r.fe.packageManager} · tipi: ${r.fe.typecheck ?? "-"} · lint: ${r.fe.lint ?? "-"} · test: ${r.fe.unitTest ?? "-"} · e2e: ${r.fe.e2e ?? "-"}`);
+              L.push(`form: ${r.fe.forms ?? "?"} + ${r.fe.schema ?? "?"} · i18n: ${r.fe.i18n?.files?.join(", ") || "?"}${c.fe?.i18n ? ` (chiavi ${c.fe.i18n.style}, es. ${c.fe.i18n.sample.slice(0, 3).join(", ")})` : ""} · feature: ${r.fe.featureRoot ?? "?"}`);
+              if (c.fe) L.push(`design system: ${c.fe.designSystem ?? "?"} → ${c.fe.dsComponents.slice(0, 12).join(", ")}\nfeature: ${c.fe.features.slice(0, 12).join(", ")} · rotte: ${c.fe.routes.length} · API: ${c.fe.api.join(", ") || "-"} · stato: ${c.fe.state.join(", ") || "-"} · guard: ${c.fe.guards.join(", ") || "-"}`);
+            }
+            L.push(`git: ticket ${g.ticket ?? "?"} · conventional ${g.conventionalCommits ?? 0}% · branch ${g.branchPrefixes?.join(", ") || "-"}${g.azure ? ` · Azure ${g.azure.org}/${g.azure.project}` : ""}`);
+            if (c.keyFiles?.length) L.push(`DA LEGGERE: ${c.keyFiles.map((f) => `${f.path} (${f.kb}KB)`).join(", ")}`);
+            if (c.docs?.length) L.push(`altri documenti: ${c.docs.filter((d) => !c.keyFiles.some((k) => k.path === d.path)).slice(0, 15).map((d) => d.path).join(", ") || "-"}`);
+          }
+          const cand = Object.entries(candidates).filter(([, list]) => list.length).map(([tpl, list]) => `${tpl}: ${list.slice(0, 3).map((e) => `${e.ticket ? `[${e.ticket}] ` : ""}${Object.entries(e.commits).map(([r, sha]) => `${r}@${sha}`).join(" + ")} «${e.subjects.join(" / ")}»`).join(" · ")}`);
+          if (cand.length) L.push(`\n## Commit di esempio candidati (verifica con plan_example)\n${cand.join("\n")}`);
+          if (examples) {
+            const extraLines = [];
+            for (const [tpl, byRepo] of Object.entries(examples)) for (const [repo, sha] of Object.entries(byRepo)) {
+              const r = stack.repos[repo];
+              if (!r) continue;
+              const role = r.role === "fullstack" ? "be" : r.role;
+              const files = await K.exampleExtras(path.resolve(root, r.path), sha, K.roleGlobs(K.profileOf(stack, repo, role), role));
+              if (files.length) extraLines.push(`${tpl} · ${repo}: ${files.join(", ")}`);
+            }
+            L.push(`\n## File toccati dagli esempi ma non coperti dal template (proponili come extras)\n${extraLines.join("\n") || "nessuno: il template copre già tutto"}`);
+          }
+          L.push(`\nEsempi registrati: ${JSON.stringify(stack.examples ?? {})}${stack.templateExtras ? ` · extras: ${JSON.stringify(stack.templateExtras)}` : ""}`);
+          return L.join("\n");
+        });
+
+      add("plan_history", "Build or refresh the index of past changes used to find similar cases: commits of every repo (last 2 years) grouped by ticket and, through the Azure DevOps MCP server (or the Azure CLI), completed PRs, work item titles and PR review comments. Azure data goes to plan-kit directly, not through you. Azure answers are cached. Returns counts per kind of change, what such changes usually touch, and sample review comments.",
+        { azure: { type: "boolean", description: "Default true" }, threads: { type: "number", description: "Max new PRs whose review comments are read (default 30)" } }, [],
+        async ({ azure = true, threads = 30 }, context) => {
+          const h = await K.buildHistory(root, { azure, threads, client: azure ? await adoClient(context) : null });
+          const s = K.historySummary(h);
+          const L = [`✓ .plans/history.json · ${s.cases} casi (${s.git} da git, ${s.plans} piani) · ${s.withWorkItem} con work item · ${s.withPr} con PR · ${s.reviews} commenti di review · Azure: ${s.azure}${s.via ? ` (${s.via})` : ""}`];
+          if (s.errors.length) L.push(`Errori Azure: ${s.errors.slice(0, 3).join(" · ")}`);
+          L.push(`Per tipo: ${Object.entries(s.byKind).map(([k, n]) => `${k} ${n}`).join(", ")}`);
+          for (const kind of K.KINDS) {
+            const st = K.kindStats(h, kind);
+            if (st.cases < 2) continue;
+            L.push(`${kind} (${st.cases}): ${st.categories.slice(0, 8).map((c) => `${c.name} ${c.count}`).join(", ")}${st.files.length ? ` · file frequenti: ${st.files.slice(0, 4).map((f) => `${f.path.split("/").pop()} ${f.count}`).join(", ")}` : ""}`);
+          }
+          if (s.reviewSamples.length) L.push(`Commenti di review (candidati per team.json):\n- ${s.reviewSamples.join("\n- ")}`);
+          return L.join("\n");
+        });
+
+      add("plan_similar", "Find past changes similar to a request or to a plan: work item, PRs, commits, files, review comments, earlier plan-kit decisions and failures; with the Azure DevOps MCP server also older work items found by Azure's text search. With plan, the result is saved next to the plan (shown in the page, review notes go to the workers).",
+        { text: { type: "string" }, plan: { type: "string" }, kind: { type: "string", enum: ["campo", "obbligatorieta", "modale", "alert"] }, limit: { type: "number" } }, [],
+        async ({ text, plan, kind, limit = 3 }, context) => {
+          const h = K.loadHistory(root);
+          if (!h) return "Nessuno storico: chiama prima plan_history.";
+          const age = Math.round((Date.now() - Date.parse(h.builtAt)) / 864e5);
+          const note = age > 14 ? `\n(indice di ${age} giorni fa: plan_history per aggiornarlo)` : "";
+          const client = await adoClient(context);
+          if (plan) {
+            const p = K.loadPlan(root, plan);
+            const saved = await K.addAzureMatches(root, K.similarForPlan(root, p, { limit }), client, text ?? p.title);
+            return K.formatCases(saved.cases) + note;
+          }
+          if (!text) return "Passa text o plan.";
+          const found = { cases: K.similar(h, { text, kind, limit, glossary: K.loadTeam(root)?.glossary }).map(K.compactCase) };
+          return K.formatCases((await K.addAzureMatches(root, found, client, text)).cases) + note;
+        });
+
+      add("plan_team_write", "Save the team knowledge distilled from the repos: { common: [lines], be: [lines], fe: [lines], glossary: { term: meaning }, decisions: [{ id, title, source, repos }] }. Short lines that change the code an agent would write; limits are enforced.",
+        { team: { type: "object" } }, ["team"],
+        ({ team }) => {
+          try { K.saveTeam(root, team); } catch (err) { return `Non salvato:\n${err.message}`; }
+          return `✓ .plans/team.json · ${team.common?.length ?? 0} comuni, ${team.be?.length ?? 0} BE, ${team.fe?.length ?? 0} FE, ${Object.keys(team.glossary ?? {}).length} termini, ${team.decisions?.length ?? 0} decisioni`;
+        });
+
+      add("plan_team", "Read the team knowledge (conventions, glossary, decisions already taken). Use it before planning.", { role: { type: "string", enum: ["be", "fe", "all"] } }, [],
+        ({ role }) => {
+          const t = K.loadTeam(root);
+          if (!t) return "Nessuna conoscenza del team: lancia /plan-calibrate.";
+          const part = (k) => (t[k]?.length ? `## ${k}\n${t[k].map((l) => `- ${l}`).join("\n")}` : "");
+          return [part("common"), role !== "fe" ? part("be") : "", role !== "be" ? part("fe") : "",
+            Object.keys(t.glossary ?? {}).length ? `## glossario\n${Object.entries(t.glossary).map(([k, v]) => `${k} = ${v}`).join("; ")}` : "",
+            t.decisions?.length ? `## decisioni del team\n${t.decisions.map((d) => `${d.id}: ${d.title}${d.source ? ` (${d.source})` : ""}`).join("\n")}` : ""].filter(Boolean).join("\n\n");
+        });
+
+      add("plan_example", "Show a commit as the agents would see it (subject, files, short diff), to judge whether it is a good example for a template.",
+        { repo: { type: "string" }, sha: { type: "string" } }, ["repo", "sha"],
+        async ({ repo, sha }) => {
+          const stack = K.loadStack(root);
+          const rel = stack.repos?.[repo]?.path ?? K.findRepos(root)[repo];
+          if (rel === undefined) return `Repo ${repo} sconosciuto`;
+          return (await K.exampleText(path.resolve(root, rel), sha, 3000)) ?? `Commit ${sha} non trovato in ${repo}`;
+        });
+
+      add("plan_workitem", "Read an Azure DevOps work item in compact form (title, state, description, acceptance criteria, children). Uses the Azure DevOps MCP server of opencode, else the Azure CLI. Prefer it to the raw MCP tools: same data, far fewer tokens.",
+        { id: { type: "number" } }, ["id"],
+        async ({ id }, context) => {
+          const cfg = Object.values(K.azureConfigs(root))[0] ?? null;
+          const client = (await adoClient(context)) ?? K.cliAzure(root);
+          const r = await client.workItem(cfg, id);
+          if (!r.ok) return `✗ ${client.kind === "mcp" ? "MCP Azure DevOps" : "az"}: ${r.error}`;
+          const w = r.data;
+          return {
+            id: w.id, type: w.type, title: w.title, state: w.state, tags: w.tags, url: w.url,
+            description: K.clip(w.descriptionFull, 2500), acceptance: K.clip(w.acceptance, 2000), children: w.children,
+          };
+        });
+
+      add("plan_registry", "Active and superseded decisions of all plans, optionally for one repo. Read it before proposing decisions.",
+        { repo: { type: "string" } }, [],
+        ({ repo }) => K.decisionRegistry(root, { repo }).map((d) => `${d.plan}/${d.id} [${d.status}] ${d.title} (${d.repos.join(", ")})`).join("\n") || "nessuna decisione registrata");
+
+      add("plan_open", "Open the interactive HTML of a plan: returns its local URL.", planProp, ["plan"],
+        async ({ plan }) => { const s = await ensureServer(); K.writeStatic(root, plan); return `Apri: ${s.url(plan)}`; });
+
+      add("plan_run", "Start executing an approved plan (one isolated worker per todo, automatic gate and merge). Returns at once; progress is in the HTML.",
+        { ...planProp, only: { type: "array", items: { type: "string" } } }, ["plan"],
+        async ({ plan, only }) => {
+          const problems = K.readiness(K.loadPlan(root, plan));
+          if (problems.length) return `Non posso partire:\n${problems.join("\n")}`;
+          const s = await ensureServer();
+          agentApi.run({ id: plan, only }).catch((err) => K.bus.emit("toast", { level: "error", text: err.message }));
+          return `Esecuzione avviata. Segui qui: ${s.url(plan)}`;
+        });
+
+      add("plan_status", "Compact status of a plan and of its execution.", planProp, ["plan"],
+        ({ plan }) => {
+          const p = K.loadPlan(root, plan), s = K.loadState(root, plan);
+          const lines = [`${p.id} v${p.version} · esecuzione: ${s.execution.status}`];
+          for (const t of p.todos ?? []) {
+            const ts = K.todoState(s, t.id);
+            lines.push(`${t.id} ${ts.status}${ts.attempts ? ` (${ts.attempts} tent.)` : ""}${ts.failure ? ` ← ${ts.failure.kind}${ts.failure.command ? `: ${ts.failure.command}` : ""}` : ""}${ts.blocked ? ` ← bloccato: ${K.clip(ts.blocked.reason, 120)}` : ""}`);
+          }
+          return lines.join("\n");
+        });
+
+      add("plan_validate", "Validate a plan.", planProp, ["plan"],
+        ({ plan }) => { const v = K.validatePlan(K.loadPlan(root, plan)); return v.ok ? `✓ valido${v.warnings.length ? "\n" + K.formatErrors(v) : ""}` : K.formatErrors(v); });
+
+      add("plan_check", "Run the deterministic evidence checks of a plan (cached on repo state).", { ...planProp, force: { type: "boolean" } }, ["plan"],
+        async ({ plan, force }) => {
+          const res = await K.checkEvidence(root, K.loadPlan(root, plan), { force });
+          return Object.entries(res).map(([k, v]) => `${k} ${v.status}: ${K.clip(v.detail, 140)}`).join("\n") || "nessuna prova da controllare";
+        });
+
+      add("plan_drift", "List approved decisions touched by the changes between base and HEAD (no AI).", { base: { type: "string" } }, [],
+        async ({ base }) => K.driftMarkdown(await K.driftReport(root, { base: base ?? "origin/main" })));
+    });
+
+    return async () => {
+      for (const ac of executions.values()) ac.abort();
+      if (server) await server.close();
+    };
+  },
+};

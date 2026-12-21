@@ -1,0 +1,618 @@
+{
+  "id": "modale",
+  "title": "Nuova modale (conferma, informativa o con form)",
+  "description": "Una modale aperta da un'azione in una schermata, con le sue azioni e l'effetto alla conferma.",
+  "match": [
+    "modale",
+    "popup",
+    "dialog",
+    "finestra di conferma",
+    "conferma prima di"
+  ],
+  "params": [
+    {
+      "id": "screen",
+      "label": "Schermata",
+      "required": true,
+      "example": "Scheda cliente"
+    },
+    {
+      "id": "trigger",
+      "label": "Cosa la apre",
+      "required": true,
+      "example": "click su «Elimina cliente»"
+    },
+    {
+      "id": "kind",
+      "label": "Tipo",
+      "options": [
+        "conferma",
+        "informativa",
+        "form"
+      ],
+      "default": "conferma"
+    },
+    {
+      "id": "title",
+      "label": "Titolo",
+      "required": true,
+      "example": "Eliminare il cliente?"
+    },
+    {
+      "id": "body",
+      "label": "Testo",
+      "required": true,
+      "example": "L'operazione non si può annullare."
+    },
+    {
+      "id": "fields",
+      "label": "Campi del form",
+      "required": true,
+      "example": "motivo (testo, obbligatorio)",
+      "if": {
+        "param": "kind",
+        "eq": "form"
+      }
+    },
+    {
+      "id": "confirmLabel",
+      "label": "Testo del pulsante di conferma",
+      "default": "Conferma",
+      "if": {
+        "param": "kind",
+        "ne": "informativa"
+      }
+    },
+    {
+      "id": "cancelLabel",
+      "label": "Testo del pulsante per chiudere",
+      "default": "Annulla"
+    },
+    {
+      "id": "onConfirm",
+      "label": "Cosa succede alla conferma",
+      "required": true,
+      "example": "chiama DELETE /customers/{id} e torna alla lista",
+      "if": {
+        "param": "kind",
+        "ne": "informativa"
+      }
+    },
+    {
+      "id": "api",
+      "label": "API",
+      "options": [
+        "API esistente",
+        "serve una API nuova",
+        "nessuna API"
+      ],
+      "default": "API esistente",
+      "if": {
+        "param": "kind",
+        "ne": "informativa"
+      }
+    },
+    {
+      "id": "entity",
+      "label": "Entità della nuova API",
+      "required": true,
+      "example": "Customer",
+      "if": {
+        "param": "api",
+        "eq": "serve una API nuova"
+      }
+    },
+    {
+      "id": "destructive",
+      "label": "Azione distruttiva",
+      "options": [
+        "no",
+        "sì"
+      ],
+      "default": "no",
+      "if": {
+        "param": "kind",
+        "ne": "informativa"
+      }
+    },
+    {
+      "id": "roles",
+      "label": "Chi può aprirla",
+      "default": "tutti"
+    },
+    {
+      "id": "e2e",
+      "label": "Test end-to-end",
+      "options": [
+        "sì",
+        "no"
+      ],
+      "default": "sì"
+    },
+    {
+      "id": "why",
+      "label": "Perché (dal work item)",
+      "default": ""
+    },
+    {
+      "id": "beRepo",
+      "label": "Repo backend",
+      "required": true,
+      "if": {
+        "param": "api",
+        "eq": "serve una API nuova"
+      }
+    },
+    {
+      "id": "feRepo",
+      "label": "Repo frontend",
+      "required": true
+    }
+  ],
+  "derive": {
+    "closeRule": [
+      {
+        "if": {
+          "param": "destructive",
+          "eq": "sì"
+        },
+        "value": "si chiude solo con i pulsanti o ESC, non con il click fuori"
+      },
+      {
+        "value": "si chiude con i pulsanti, ESC o click fuori"
+      }
+    ],
+    "confirmStyle": [
+      {
+        "if": {
+          "param": "destructive",
+          "eq": "sì"
+        },
+        "value": "pulsante «{{confirmLabel}}» in stile pericoloso"
+      },
+      {
+        "if": {
+          "param": "kind",
+          "eq": "informativa"
+        },
+        "value": "solo «{{cancelLabel}}»"
+      },
+      {
+        "value": "pulsante principale «{{confirmLabel}}»"
+      }
+    ],
+    "effect": [
+      {
+        "if": {
+          "param": "kind",
+          "eq": "informativa"
+        },
+        "value": "nessun effetto"
+      },
+      {
+        "value": "{{onConfirm}}"
+      }
+    ],
+    "formText": [
+      {
+        "if": {
+          "param": "kind",
+          "eq": "form"
+        },
+        "value": "\ncampi: {{fields}}"
+      },
+      {
+        "value": ""
+      }
+    ]
+  },
+  "plan": {
+    "title": "Modale «{{title}}» in «{{screen}}»",
+    "why": "{{why}}",
+    "risk": "low",
+    "acceptance": [
+      {
+        "id": "AC1",
+        "text": "{{trigger}} apre la modale «{{title}}» con il testo previsto"
+      },
+      {
+        "id": "AC2",
+        "text": "«{{cancelLabel}}» chiude senza effetti; {{closeRule}}"
+      },
+      {
+        "id": "AC3",
+        "text": "«{{confirmLabel}}»: {{effect}}; poi la modale si chiude e compare l'esito",
+        "if": {
+          "param": "kind",
+          "ne": "informativa"
+        }
+      },
+      {
+        "id": "AC4",
+        "text": "Se l'operazione fallisce, l'errore resta nella modale e si può riprovare",
+        "if": {
+          "param": "api",
+          "ne": "nessuna API"
+        }
+      },
+      {
+        "id": "AC5",
+        "text": "Il form valida i campi prima di confermare",
+        "if": {
+          "param": "kind",
+          "eq": "form"
+        }
+      }
+    ],
+    "constraints": [
+      {
+        "id": "V1",
+        "text": "Componente modale del design system, accessibile: focus dentro la modale, ESC, focus che torna su chi l'ha aperta",
+        "source": "team",
+        "verifiedBy": "story + test"
+      },
+      {
+        "id": "V2",
+        "text": "Testi in i18n",
+        "source": "team",
+        "verifiedBy": "lint + revisione",
+        "if": {
+          "stack": "fe.i18n"
+        }
+      },
+      {
+        "id": "V3",
+        "text": "Nessun doppio invio: pulsante disabilitato durante la chiamata",
+        "source": "team",
+        "verifiedBy": "test",
+        "if": {
+          "param": "api",
+          "ne": "nessuna API"
+        }
+      }
+    ],
+    "decisions": [
+      {
+        "id": "D1",
+        "layer": "FE",
+        "auto": true,
+        "title": "{{fe.components.modal.name}} ({{fe.components.modal.from}}), {{confirmStyle}}",
+        "why": "Stessa modale e stesse regole di accessibilità del resto dell'app.",
+        "covers": [
+          "AC1",
+          "AC2",
+          "V1"
+        ]
+      },
+      {
+        "id": "D2",
+        "layer": "FE",
+        "auto": true,
+        "title": "Esito con {{fe.components.toast.name}}; errori dentro la modale",
+        "why": "L'utente vede il risultato senza perdere il contesto; in errore non perde quello che ha scritto.",
+        "covers": [
+          "AC3",
+          "AC4"
+        ],
+        "if": {
+          "param": "api",
+          "ne": "nessuna API"
+        }
+      },
+      {
+        "id": "D3",
+        "layer": "API",
+        "title": "Nuova API per: {{onConfirm}}",
+        "why": "Va definita nel contratto C-API prima di scrivere codice.",
+        "covers": [
+          "AC3"
+        ],
+        "if": {
+          "param": "api",
+          "eq": "serve una API nuova"
+        }
+      }
+    ],
+    "contracts": [
+      {
+        "id": "C-API",
+        "kind": "api",
+        "title": "API per la conferma",
+        "body": "⟨da definire dall'architect: metodo, path, body, risposte⟩\nserve a: {{onConfirm}}",
+        "producer": "T1",
+        "consumers": [
+          "T2"
+        ],
+        "if": {
+          "param": "api",
+          "eq": "serve una API nuova"
+        }
+      },
+      {
+        "id": "C-UI",
+        "kind": "other",
+        "title": "Modale «{{title}}»",
+        "body": "apertura: {{trigger}} (ruoli: {{roles}})\ntitolo: «{{title}}» · testo: «{{body}}»{{formText}}\nazioni: {{confirmStyle}} · «{{cancelLabel}}»\nchiusura: {{closeRule}}\nconferma: {{effect}}",
+        "producer": "T2",
+        "consumers": [
+          "T3"
+        ]
+      }
+    ],
+    "impact": [
+      {
+        "repo": "be",
+        "layer": "API",
+        "note": "nuova API",
+        "if": {
+          "param": "api",
+          "eq": "serve una API nuova"
+        }
+      },
+      {
+        "repo": "fe",
+        "layer": "UI",
+        "note": "modale in {{screen}}"
+      }
+    ],
+    "todos": [
+      {
+        "id": "T1",
+        "repo": "be",
+        "group": "Backend",
+        "if": {
+          "param": "api",
+          "eq": "serve una API nuova"
+        },
+        "text": "API per la modale: {{onConfirm}}",
+        "instructions": "Esattamente come C-API. Controller, service e test.",
+        "refs": [
+          "D3",
+          "C-API",
+          "AC3"
+        ],
+        "allowedFiles": [
+          "{{be.globs.controller}}",
+          "{{be.globs.service}}",
+          "{{be.globs.dto}}",
+          "{{be.globs.tests}}"
+        ],
+        "doneWhen": [
+          {
+            "run": "{{be.compile}}",
+            "label": "compila"
+          },
+          {
+            "run": "{{be.unitTest}}",
+            "label": "test delle classi toccate"
+          }
+        ],
+        "main": true
+      },
+      {
+        "id": "T2",
+        "repo": "fe",
+        "group": "Frontend",
+        "text": "Modale «{{title}}» in «{{screen}}»",
+        "instructions": "Componente della modale nella feature della schermata, con {{fe.components.modal.name}}. Apertura: {{trigger}}. {{confirmStyle}}; {{closeRule}}. Conferma: {{effect}}. Testi in i18n.",
+        "refs": [
+          "D1",
+          "D2",
+          "C-API",
+          "C-UI",
+          "V1",
+          "V2",
+          "V3",
+          "AC1",
+          "AC2",
+          "AC3",
+          "AC4",
+          "AC5"
+        ],
+        "allowedFiles": [
+          "{{fe.featureRoot}}/**",
+          "{{fe.globs.api}}",
+          "{{fe.i18n.files}}"
+        ],
+        "doneWhen": [
+          {
+            "run": "{{fe.typecheck}}",
+            "label": "tipi",
+            "if": {
+              "stack": "fe.typecheck"
+            }
+          },
+          {
+            "run": "{{fe.lint}}",
+            "label": "lint",
+            "if": {
+              "stack": "fe.lint"
+            }
+          },
+          {
+            "run": "{{fe.unitTest}}",
+            "label": "test collegati",
+            "if": {
+              "stack": "fe.unitTest"
+            }
+          }
+        ],
+        "main": true
+      },
+      {
+        "id": "T3",
+        "repo": "fe",
+        "group": "Frontend",
+        "text": "Story e test della modale",
+        "instructions": "Story: aperta, in caricamento, in errore. Test: apri, annulla, conferma, errore dell'API, doppio click, focus che torna sul pulsante che l'ha aperta.",
+        "refs": [
+          "C-UI",
+          "V1",
+          "V3",
+          "AC1",
+          "AC2",
+          "AC3",
+          "AC4"
+        ],
+        "dependsOn": [
+          "T2"
+        ],
+        "allowedFiles": [
+          "{{fe.featureRoot}}/**/*.stories.*",
+          "{{fe.featureRoot}}/**/*.test.*",
+          "{{fe.globs.stories}}",
+          "{{fe.globs.tests}}"
+        ],
+        "doneWhen": [
+          {
+            "run": "{{fe.lint}}",
+            "label": "lint",
+            "if": {
+              "stack": "fe.lint"
+            }
+          },
+          {
+            "run": "{{fe.unitTest}}",
+            "label": "test",
+            "if": {
+              "stack": "fe.unitTest"
+            }
+          }
+        ]
+      },
+      {
+        "id": "T4",
+        "repo": "fe",
+        "group": "Test end-to-end",
+        "if": {
+          "all": [
+            {
+              "param": "e2e",
+              "eq": "sì"
+            },
+            {
+              "stack": "fe.e2e"
+            }
+          ]
+        },
+        "text": "Test e2e della modale",
+        "refs": [
+          "AC1",
+          "AC2",
+          "AC3"
+        ],
+        "dependsOn": [
+          "T2"
+        ],
+        "allowedFiles": [
+          "{{fe.e2eDir}}/**"
+        ],
+        "doneWhen": [
+          {
+            "run": "{{fe.lint}}",
+            "label": "lint della spec",
+            "if": {
+              "stack": "fe.lint"
+            }
+          }
+        ]
+      }
+    ],
+    "tests": [
+      {
+        "id": "E1",
+        "repo": "fe",
+        "type": "new",
+        "text": "{{trigger}} apre la modale «{{title}}»",
+        "covers": [
+          "AC1"
+        ],
+        "run": "{{fe.e2e}} -g \"{{title}}\"",
+        "if": {
+          "all": [
+            {
+              "param": "e2e",
+              "eq": "sì"
+            },
+            {
+              "stack": "fe.e2e"
+            }
+          ]
+        }
+      },
+      {
+        "id": "E2",
+        "repo": "fe",
+        "type": "new",
+        "text": "«{{cancelLabel}}» chiude senza effetti",
+        "covers": [
+          "AC2"
+        ]
+      },
+      {
+        "id": "E3",
+        "repo": "fe",
+        "type": "new",
+        "text": "«{{confirmLabel}}»: {{effect}}",
+        "covers": [
+          "AC3"
+        ],
+        "if": {
+          "param": "kind",
+          "ne": "informativa"
+        }
+      },
+      {
+        "id": "E4",
+        "repo": "fe",
+        "type": "new",
+        "text": "Errore dell'API: messaggio nella modale, nessuna chiusura",
+        "covers": [
+          "AC4"
+        ],
+        "if": {
+          "param": "api",
+          "ne": "nessuna API"
+        }
+      }
+    ],
+    "evidence": [
+      {
+        "id": "EV1",
+        "claim": "La schermata «{{screen}}» esiste nel FE",
+        "type": "grep",
+        "repo": "fe",
+        "path": "src/**/*.{ts,tsx,json}",
+        "pattern": "{{screen}}"
+      },
+      {
+        "id": "EV2",
+        "claim": "{{fe.components.modal.name}} è già usato nell'app",
+        "type": "grep",
+        "repo": "fe",
+        "path": "src/**/*.tsx",
+        "pattern": "<{{fe.components.modal.name}}\\b"
+      }
+    ],
+    "finalChecks": {
+      "be": [
+        {
+          "run": "{{be.fullCheck}}",
+          "label": "build completa"
+        }
+      ],
+      "fe": [
+        {
+          "run": "{{fe.typecheck}}",
+          "label": "tipi"
+        }
+      ]
+    }
+  },
+  "checklist": [
+    "Doppio click o invio ripetuto: il pulsante si disabilita durante la chiamata?",
+    "Cosa succede se nel frattempo il dato è cambiato o l'utente ha perso i permessi?",
+    "Testi approvati e tradotti?",
+    "Tastiera: Tab resta dentro la modale, ESC chiude, il focus torna sul pulsante che l'ha aperta?"
+  ]
+}

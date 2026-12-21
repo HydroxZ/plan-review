@@ -1,0 +1,16 @@
+{
+  "name": "plan-kit",
+  "version": "0.1.0",
+  "description": "Planning interattivo per opencode: piano in HTML, agenti isolati per pacchetto, gate deterministico, storico e drift.",
+  "type": "module",
+  "exports": {
+    ".": "./index.js"
+  },
+  "bin": {
+    "plan-kit": "./bin/plan.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "license": "Apache-2.0"
+}

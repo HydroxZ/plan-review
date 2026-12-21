@@ -1,0 +1,159 @@
+#!/usr/bin/env node
+// plan-kit CLI: everything that needs no AI. Used by CI, by scripts, and to debug a plan.
+import fs from "node:fs";
+import path from "node:path";
+import * as K from "../lib/index.mjs";
+
+const argv = process.argv.slice(2);
+const flags = {};
+const pos = [];
+for (let i = 0; i < argv.length; i++) {
+  const a = argv[i];
+  if (a.startsWith("--")) {
+    const eq = a.indexOf("=");
+    const k = eq > -1 ? a.slice(2, eq) : a.slice(2);
+    let v = eq > -1 ? a.slice(eq + 1) : undefined;
+    if (v === undefined) v = argv[i + 1] && !argv[i + 1].startsWith("--") ? argv[++i] : true;
+    flags[k] = k in flags ? [].concat(flags[k], v) : v; // repeated flags become a list
+  } else pos.push(a);
+}
+
+function findRoot(start) {
+  let dir = path.resolve(start);
+  for (;;) {
+    if (fs.existsSync(path.join(dir, ".plans"))) return dir;
+    const up = path.dirname(dir);
+    if (up === dir) return path.resolve(start);
+    dir = up;
+  }
+}
+const root = flags.root ? path.resolve(flags.root) : findRoot(process.cwd());
+const [cmd, id, arg] = pos;
+const out = (x) => console.log(typeof x === "string" ? x : JSON.stringify(x, null, 2));
+
+const HELP = `plan-kit · comandi senza AI
+
+  validate <id>                    controlla il piano
+  status <id>                      stato delle voci
+  render <id>                      scrive .plans/<id>/plan.html (versione statica)
+  packet <id> <todo> [--shared]    mostra cosa riceve l'agente per una voce (o il contesto comune)
+  templates                        elenca i template
+  new <template> <id> --param k=v  crea un piano da un template (senza AI)
+  scan [--save]                    legge i repo (stack, convenzioni, git, esempi) e scrive .plans/stack.json
+  team [be|fe|fullstack] [--text …]  conoscenza del team; con un ruolo, la parte che riceve un agente
+  history [--no-azure]             indice dei casi passati (git, Azure, piani) in .plans/history.json
+  similar <id> | --text "…" [--kind campo]   casi simili a un piano o a una richiesta
+  stats <campo|obbligatorieta|alert|modale>  cosa toccano di solito le vostre modifiche di quel tipo
+  example <repo> <sha>             mostra un commit come lo vedono gli agenti
+  check <id> [--force]             controlli deterministici delle prove
+  test <id> <testId>               esegue un test del piano
+  patch <id> <file.json>           applica modifiche (lista di op o feedback.json)
+  todo <id> <todo> retry|skip|unskip [--hint "nota"]
+  rules-export <id>                scrive le regole approvate nei repo
+  drift [--base origin/main] [--format md|json] [--fail-on-touch] [--repo nome=percorso]
+  registry [--repo nome]           decisioni attive in tutti i piani
+  serve [--port 7420]              HTML live senza agenti
+
+Opzioni: --root <cartella con .plans>`;
+
+try {
+  switch (cmd) {
+    case "validate": {
+      const r = K.validatePlan(K.loadPlan(root, id));
+      out(r.ok ? `✓ piano ${id} valido${r.warnings.length ? "\n" + K.formatErrors(r) : ""}` : K.formatErrors(r));
+      process.exitCode = r.ok ? 0 : 1;
+      break;
+    }
+    case "status": {
+      const plan = K.loadPlan(root, id), s = K.loadState(root, id);
+      out(`${plan.id} v${plan.version} · ${plan.title} · esecuzione: ${s.execution.status}`);
+      for (const t of plan.todos ?? []) {
+        const ts = K.todoState(s, t.id);
+        out(`  ${ts.status.padEnd(8)} ${t.id} ${t.text}${ts.failure ? `  ← ${ts.failure.kind}` : ""}`);
+      }
+      break;
+    }
+    case "render": out(K.writeStatic(root, id)); break;
+    case "packet": {
+      const plan = K.loadPlan(root, id);
+      const p = K.buildPacket(plan, arg);
+      const repoTodos = plan.todos.filter((t) => t.repo === p.repo).map((t) => t.id);
+      const shared = K.unitPrompt(plan, p.repo, [p.todo, ...repoTodos.filter((t) => t !== p.todo)], { versions: K.loadStack(root).repos?.[p.repo]?.versions, team: K.teamForUnit(K.loadTeam(root), K.loadStack(root).repos?.[p.repo]?.role, plan, repoTodos), lessons: K.lessonsFor(root, id, p.repo) });
+      out(flags.shared ? shared : K.stepText(p));
+      console.error(`\n— passo ${K.stepText(p).length} caratteri · contesto comune del repo ${shared.length} caratteri (~${Math.round(shared.length / 4)} token, una volta per sessione)`);
+      break;
+    }
+    case "templates":
+      for (const t of K.listTemplates(root)) out(`${t.id} — ${t.title}\n  ${(t.params ?? []).map((p) => `${p.id}${p.required ? "*" : ""}${p.options ? `[${p.options.join("|")}]` : ""}`).join(" ")}`);
+      break;
+    case "new": {
+      // plan new <template> <id> --param entity=Customer --param field=sapCode ...
+      const params = {};
+      for (const kv of [].concat(flags.param ?? [])) { const i = String(kv).indexOf("="); params[kv.slice(0, i)] = kv.slice(i + 1); }
+      const r = K.instantiate(root, id, { id: arg, params });
+      if (r.missing) { out(`Mancano: ${r.missing.map((m) => `${m.id} (${m.label}${m.options ? `: ${m.options.join(" | ")}` : ""})`).join(", ")}`); process.exitCode = 1; break; }
+      K.savePlan(root, r.plan);
+      out(`✓ ${K.writeStatic(root, r.plan.id)}${r.warnings.length ? "\n~ " + r.warnings.join("\n~ ") : ""}`);
+      break;
+    }
+    case "scan": {
+      const { stack, candidates, scanned } = await K.scanWorkspace(root);
+      if (flags.save) K.saveStack(root, stack);
+      out({ scanned, repos: Object.fromEntries(scanned.map((n) => [n, { role: stack.repos[n].role, versions: stack.repos[n].versions, git: stack.repos[n].git, keyFiles: stack.repos[n].conventions?.keyFiles?.map((f) => f.path), conventions: { be: stack.repos[n].conventions?.be, fe: stack.repos[n].conventions?.fe } }])), candidates, saved: !!flags.save });
+      break;
+    }
+    case "example": out((await K.exampleText(path.resolve(root, K.loadStack(root).repos?.[id]?.path ?? id), arg)) ?? "commit non trovato"); break;
+    case "check": out(await K.checkEvidence(root, K.loadPlan(root, id), { force: !!flags.force })); break;
+    case "test": out(await K.runTest(root, K.loadPlan(root, id), arg)); break;
+    case "patch": {
+      const data = JSON.parse(fs.readFileSync(arg, "utf8"));
+      const ops = Array.isArray(data) ? data : data.ops;
+      const r = K.patchPlan(root, id, ops, { by: flags.by ?? "user", reason: flags.reason ?? data.reason ?? path.basename(arg) });
+      K.writeStatic(root, id);
+      out(`✓ v${r.plan.version}${r.effects.stale.length ? ` · da rifare: ${r.effects.stale.join(", ")}` : ""}${r.effects.reset.length ? ` · riprendono: ${r.effects.reset.join(", ")}` : ""}`);
+      break;
+    }
+    case "todo": K.todoAction(root, id, arg, pos[3], { hint: flags.hint }); out("✓"); break;
+    case "rules-export": {
+      const plan = K.loadPlan(root, id);
+      out(K.exportRules(plan, (r) => K.repoDir(root, plan, r)));
+      break;
+    }
+    case "drift": {
+      const repoOverride = {};
+      for (const r of [].concat(flags.repo ?? [])) { const [n, p] = String(r).split("="); repoOverride[n] = path.resolve(p); }
+      const hits = await K.driftReport(root, { base: flags.base ?? "origin/main", head: flags.head ?? "HEAD", repoOverride });
+      out(flags.format === "json" ? hits : K.driftMarkdown(hits));
+      if (flags["fail-on-touch"] && hits.length) process.exitCode = 2;
+      break;
+    }
+    case "history": {
+      const h = await K.buildHistory(root, { azure: !flags["no-azure"], onLog: (l) => console.error(l) });
+      out(K.historySummary(h));
+      break;
+    }
+    case "similar": {
+      const h = K.loadHistory(root);
+      if (!h) { out("nessuno storico: node plan.mjs history"); break; }
+      if (flags.text) out(K.formatCases(K.similar(h, { text: flags.text, kind: flags.kind, limit: Number(flags.limit ?? 3), glossary: K.loadTeam(root)?.glossary })));
+      else out(K.formatCases(K.similarForPlan(root, K.loadPlan(root, id), { limit: Number(flags.limit ?? 3) }).cases));
+      break;
+    }
+    case "stats": out(K.kindStats(K.loadHistory(root), id)); break;
+    case "team": {
+      const t = K.loadTeam(root);
+      out(!t ? "nessun .plans/team.json: lancia /plan-calibrate" : id ? K.teamSlice(t, id, flags.text ?? "") : t);
+      break;
+    }
+    case "registry": out(K.decisionRegistry(root, { repo: flags.repo })); break;
+    case "serve": {
+      const s = await K.startServer({ root, port: Number(flags.port ?? 7420) });
+      out(`plan-kit runner (senza agenti): ${s.url()}`);
+      break;
+    }
+    default: out(HELP);
+  }
+} catch (err) {
+  console.error(`✗ ${err.message}`);
+  process.exitCode = 1;
+}

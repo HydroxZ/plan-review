@@ -1,0 +1,192 @@
+# Configurare plan-kit con opencode
+
+## Requisiti
+
+| Cosa | Perché | Come verificare |
+|---|---|---|
+| **opencode 2** | plan-kit usa l'API dei plugin V2 (in beta). Con opencode 1.x il plugin non si carica | `opencode --version` |
+| Node 20 o più recente | il plugin e gli script sono JavaScript senza dipendenze | `node --version` |
+| git | branch, commit per voce, storico | `git --version` |
+| Server MCP Azure DevOps in opencode | work item, PR, commenti di review, ricerca. Consigliato | vedi sotto |
+| Azure CLI (`az`) con estensione `azure-devops` | riserva se l'MCP manca, e per la CLI di plan-kit fuori da opencode. Facoltativo | `az account show` |
+| `semgrep` | regole di dominio nel controllo delle voci. Facoltativo | `semgrep --version` |
+
+## 1. Dove va installato
+
+plan-kit lavora su **tutti i repo insieme** (BE e FE), quindi opencode va aperto dalla **cartella che li contiene**:
+
+```
+C:\lavoro\billing\              ← aprite opencode da qui
+  .opencode\                    ← creata da installa.mjs
+    agents\  commands\  plugins\plan-kit\
+  .plans\                       ← creata da plan-kit: piani, stack, convenzioni, storico
+  customer-service\             ← repo BE
+  web-portal\                   ← repo FE
+```
+
+## 2. Installazione e aggiornamento
+
+```
+git clone https://github.com/HydroxZ/plan-review.git
+cd plan-review
+node installa.mjs C:\lavoro\billing
+```
+
+Lo script copia `opencode\` in `C:\lavoro\billing\.opencode\`. Aggiunge o aggiorna solo i file di plan-kit,
+non cancella nulla e non tocca `opencode.json`. Poi controlla Node, git, versione di opencode, repo e MCP, e
+segnala cosa manca.
+
+Per aggiornare: `git pull` in `plan-review` e di nuovo `node installa.mjs C:\lavoro\billing`. I dati in
+`.plans\` restano.
+
+A mano: copia la cartella `opencode` dentro `C:\lavoro\billing` e rinominala `.opencode`.
+
+opencode carica da solo i plugin in `.opencode\plugins\`. plan-kit non ha dipendenze npm: non serve
+`npm install`.
+
+## 3. Server MCP Azure DevOps
+
+plan-kit usa il server MCP già configurato in opencode: **non serve configurare niente di nuovo**. Il nome
+che gli avete dato non conta. Contano due cose.
+
+**Deve essere visibile dalla cartella dei repo.** Se il server è configurato nell'`opencode.json` di un singolo
+repo, aprendo opencode da `C:\lavoro\billing` non c'è. Mettilo nella configurazione globale di opencode,
+oppure in `C:\lavoro\billing\opencode.json`. Esempio con il server ufficiale Microsoft, nel formato di opencode 2:
+
+```jsonc
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "servers": {
+      "azure-devops": {
+        "type": "local",
+        "command": ["npx", "-y", "@azure-devops/mcp", "NOME-ORGANIZZAZIONE", "-d", "core", "work-items", "repositories", "search"]
+      }
+    }
+  }
+}
+```
+
+Se avete già una configurazione funzionante (autenticazione compresa), copiate quella e non questa.
+
+**Deve avere i domini giusti.** Se il server parte con `-d`, servono almeno `core`, `work-items`,
+`repositories` e `search`. Senza `-d` li carica tutti.
+
+Cosa usa plan-kit (solo lettura):
+
+| Serve per | Strumento (nomi attuali) | Nomi delle versioni precedenti |
+|---|---|---|
+| PR completate di un repo | `repo_pull_request` (list) | `repo_list_pull_requests_by_repo_or_project` |
+| quale PR contiene un commit | `repo_pull_request` (list_by_commits) | `repo_list_pull_requests_by_commits` |
+| commenti di review | `repo_pull_request_thread` (list) | `repo_list_pull_request_threads` |
+| work item | `wit_work_item` (get, get_batch) | `wit_get_work_item`, `wit_get_work_items_batch_by_ids` |
+| ricerca testuale dei work item | `search_workitem` | |
+
+plan-kit chiama questi strumenti **dal proprio codice**, all'interno dei suoi strumenti `plan_history`,
+`plan_similar`, `plan_from_template` e `plan_workitem`. Le risposte di Azure arrivano al plugin e **non passano
+dal modello**: niente token. Per questo non compaiono le richieste di permesso che opencode mostra al modello.
+
+Organizzazione, progetto e repo Azure vengono letti dal remote git di ogni repo (anche Azure DevOps Server).
+Se il remote non basta, correggi in `.plans\stack.json`:
+
+```json
+{ "repos": { "legacy-app": { "overrides": { "azure": { "url": "https://tfs.azienda.it/tfs/Collection", "project": "Billing", "repo": "legacy-app" } } } } }
+```
+
+Senza MCP plan-kit prova `az`; senza nessuno dei due usa solo git.
+
+## 4. Modelli e opzioni: `.plans\config.json`
+
+Senza questo file tutti gli agenti usano il modello predefinito di opencode. Con questo file scegli un
+modello per ruolo. Scrivi i nomi come li vedi nel selettore dei modelli di opencode, nella forma
+`provider/modello`:
+
+```json
+{
+  "models": {
+    "worker":   "provider/modello-medio",
+    "escalate": "provider/modello-forte",
+    "checker":  "provider/modello-economico",
+    "fixer":    "provider/modello-medio",
+    "guide":    "provider/modello-economico"
+  },
+  "parallel": 3,
+  "maxAttempts": 3,
+  "rollAfter": 6,
+  "branch": "auto",
+  "branchPattern": "feature/{id}",
+  "checkpoint": "commit",
+  "port": 7420
+}
+```
+
+| Agente | Cosa fa | Modello consigliato |
+|---|---|---|
+| `plan-architect` | scrive e modifica i piani. Non tocca il codice | quello della sessione (lo scegli tu in opencode) |
+| `worker` (`plan-worker`) | scrive il codice di un repo, una voce alla volta | medio |
+| `escalate` | riprova una voce che ha fallito due volte | forte |
+| `checker` (`plan-checker`) | verifica un'affermazione, un test, una regola. Sola lettura | economico |
+| `fixer` (`plan-fixer`) | propone come correggere il piano quando una voce fallisce. Sola lettura | medio |
+| `guide` (`plan-guide`) | risponde alle domande sul piano nella pagina HTML. Sola lettura | economico |
+
+Altre opzioni:
+- `parallel`: quanti repo in parallelo.
+- `maxAttempts`: tentativi per voce prima di fermarsi.
+- `rollAfter`: dopo quante voci un agente passa la mano a una sessione nuova, per non accumulare contesto.
+- `branch`:
+  - `auto`: su main, master, develop o release* crea `feature/<id>`, altrimenti resta sul branch corrente;
+  - `current`: resta sul branch corrente;
+  - un nome fisso, per esempio `"feature/PLAN-{id}"`.
+- `checkpoint`: `commit` (un commit per voce) oppure `stage` (solo `git add`).
+- `port`: porta della pagina HTML live.
+
+Le stesse opzioni si possono passare come `options` del plugin in `opencode.json`. Se ci sono entrambe, vince
+`.plans\config.json`.
+
+## 5. Permessi degli agenti
+
+Sono già nei file in `.opencode\agents\`:
+- `plan-architect`, `plan-checker`, `plan-fixer` e `plan-guide` **non modificano file**. Possono solo leggere
+  e lanciare i comandi di lettura e di test elencati.
+- `plan-worker` può modificare **solo i file della voce** su cui lavora: il plugin lo limita a ogni sessione.
+  Non può fare commit, push, checkout, reset, rebase, merge o stash: i commit li fa plan-kit dopo il
+  controllo.
+- Un repo con modifiche non committate viene rifiutato: non si saprebbe di chi sono.
+
+## 6. Cosa committare
+
+`.plans\` contiene lo storico delle decisioni. Se la cartella dei repo non è un repo git, potete lasciarlo
+locale all'inizio, oppure versionarlo in un piccolo repo "planning". Da escludere comunque:
+
+```
+.plans/*/state.json
+.plans/*/runs/
+.plans/*/plan.html
+.plans/*/feedback.json
+.plans/*/similar.json
+.plans/history.json
+```
+
+`history.json` e `similar.json` contengono titoli di PR e commenti di review e si ricostruiscono: meglio non
+committarli.
+
+## 7. Verifica
+
+1. Test senza AI: `node .opencode\plugins\plan-kit\test\e2e.test.mjs` → `TUTTO OK`.
+2. In opencode devono comparire i comandi `/plan`, `/plan-calibrate`, `/plan-run`…
+3. Chiedi all'agente "che strumenti plan_ hai?": devono esserci `plan_get`, `plan_history`, `plan_similar`…
+4. `/plan-calibrate`. Nel riepilogo cerca **"Azure: ok (MCP …)"**.
+
+## 8. Problemi comuni
+
+| Sintomo | Causa probabile | Cosa fare |
+|---|---|---|
+| I comandi `/plan…` non ci sono | opencode aperto da un'altra cartella, oppure opencode 1.x | aprilo dalla cartella dei repo; controlla `opencode --version` |
+| I comandi ci sono, gli strumenti `plan_…` no | il plugin non è stato caricato | riavvia opencode; aggiungi in `opencode.json` della cartella dei repo `"plugins": ["./.opencode/plugins/plan-kit"]`; guarda il log di opencode |
+| "Azure: saltato" in `/plan-calibrate` | MCP non visibile da questa cartella, domini mancanti, login scaduto | vedi la sezione 3; il messaggio dice quale chiamata è fallita |
+| Mancano i commenti di review o le PR senza ticket | il server non ha il dominio `repositories` | aggiungi `repositories` dopo `-d` |
+| La pagina HTML non si apre | porta 7420 occupata | cambia `port` in `.plans\config.json` |
+| "modifiche non committate" | il repo ha file modificati | commit o stash prima di `/plan-run` |
+| Un controllo fallisce su Windows con `mvnw` | il comando nel profilo è sbagliato | `/plan-calibrate` usa `mvnw.cmd` su Windows; correggi in `overrides` di `.plans\stack.json` |
+
+Se trovi un errore che non è qui, la cosa più utile è il messaggio esatto di opencode o dello strumento.

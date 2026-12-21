@@ -1,0 +1,87 @@
+// The gate: deterministic checks after each todo. No AI, no trust.
+//   1. only allowed files changed   2. every "doneWhen" command passes   3. approved Semgrep rules pass
+//
+// doneWhen commands may use placeholders, filled with the files the todo changed, so the checks stay
+// small and fast. A command whose placeholder is empty is skipped (nothing of that kind changed).
+//   {files} {javaFiles} {tsFiles} {modules} {javaTests}
+import fs from "node:fs";
+import path from "node:path";
+import { changedFiles, modulesOf } from "./git.mjs";
+import { matchesAny, sh, tail } from "./util.mjs";
+import { approvedRules, runSemgrep } from "./rules.mjs";
+
+const q = (list) => list.map((f) => `"${f}"`).join(" ");
+
+export function placeholders(dir, files) {
+  const java = files.filter((f) => f.endsWith(".java") && fs.existsSync(path.join(dir, f)));
+  const ts = files.filter((f) => /\.(tsx?|jsx?|mjs)$/.test(f) && fs.existsSync(path.join(dir, f)));
+  const tests = new Set();
+  for (const f of java) {
+    const name = path.basename(f, ".java");
+    if (/(Test|IT|Tests)$/.test(name)) tests.add(name);
+    else tests.add(`${name}*Test`);
+  }
+  return {
+    files: q(files.filter((f) => fs.existsSync(path.join(dir, f)))),
+    javaFiles: q(java),
+    tsFiles: q(ts),
+    modules: modulesOf(java, (p) => fs.existsSync(path.join(dir, p))).filter((m) => m !== ".").join(","),
+    javaTests: [...tests].join(","),
+  };
+}
+
+export function fillCommand(run, values) {
+  let skipped = null;
+  const out = run.replace(/\{(files|javaFiles|tsFiles|modules|javaTests)\}/g, (_, k) => {
+    if (!values[k]) skipped = k;
+    return values[k] ?? "";
+  });
+  return { command: out, skipped };
+}
+
+export async function runGate({ plan, todo, dir, mode = "commit", onLog = () => {}, signal }) {
+  const files = await changedFiles(dir, { mode });
+  const outside = files.filter((f) => !matchesAny(f, todo.allowedFiles));
+  if (outside.length) {
+    onLog(`gate ✗ file fuori perimetro: ${outside.join(", ")}`);
+    return { ok: false, files, failure: { kind: "allowlist", files: outside, excerpt: `Consentiti per ${todo.id}: ${todo.allowedFiles.join(", ")}` } };
+  }
+  onLog(`gate · ${files.length} file modificati, tutti nel perimetro`);
+  const values = placeholders(dir, files);
+  const ran = [];
+  for (const step of todo.doneWhen ?? []) {
+    const { command, skipped } = fillCommand(step.run, values);
+    const label = step.label ?? step.run;
+    if (skipped) { onLog(`gate · ${label}: saltato, nessun file per {${skipped}}`); continue; }
+    onLog(`gate · ${label}`);
+    const r = await sh(command, { cwd: dir, timeoutMs: (step.timeoutSec ?? 900) * 1000, signal });
+    if (r.code !== 0) {
+      onLog(`gate ✗ ${label} (exit ${r.code})`);
+      return { ok: false, files, failure: { kind: "command", command, exit: r.code, excerpt: tail(r.out) } };
+    }
+    ran.push(label);
+  }
+  const rules = approvedRules(plan, "semgrep", todo.repo);
+  if (rules.length && files.length) {
+    const sg = await runSemgrep(rules, dir, files.filter((f) => fs.existsSync(path.join(dir, f))));
+    if (sg.skipped) onLog(`gate · regole Semgrep saltate: ${sg.skipped}`);
+    else if (!sg.ok) {
+      onLog(`gate ✗ ${sg.count} violazioni delle regole di dominio`);
+      return { ok: false, files, failure: { kind: "rules", command: "semgrep (regole approvate)", excerpt: sg.excerpt } };
+    }
+    else ran.push("regole di dominio");
+  }
+  onLog("gate ✓");
+  return { ok: true, files, ran, empty: files.length === 0 };
+}
+
+// Heavier checks once per repo at the end (full build, all tests): plan.finalChecks[repo].
+export async function runFinalChecks({ plan, repo, dir, onLog = () => {}, signal }) {
+  for (const step of plan.finalChecks?.[repo] ?? []) {
+    const label = step.label ?? step.run;
+    onLog(`controllo finale · ${label}`);
+    const r = await sh(step.run, { cwd: dir, timeoutMs: (step.timeoutSec ?? 1800) * 1000, signal });
+    if (r.code !== 0) return { ok: false, failure: { kind: "final", command: step.run, exit: r.code, excerpt: tail(r.out) } };
+  }
+  return { ok: true };
+}

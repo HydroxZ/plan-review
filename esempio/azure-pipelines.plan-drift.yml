@@ -1,0 +1,41 @@
+# Commenta ogni PR con le decisioni approvate che la modifica tocca. Nessuna AI, pochi secondi.
+# Mettilo nel repo che contiene .plans/ (o adatta --root e --repo per i repo fratelli).
+trigger: none
+pr:
+  branches:
+    include: [main]
+
+pool:
+  vmImage: ubuntu-latest
+
+steps:
+  - checkout: self
+    fetchDepth: 0
+
+  - task: NodeTool@0
+    inputs:
+      versionSpec: "20.x"
+
+  - script: |
+      node .opencode/plugins/plan-kit/bin/plan.mjs drift \
+        --base origin/$(System.PullRequest.TargetBranchName) \
+        --repo customer-service=. \
+        --format md > plan-drift.md
+      cat plan-drift.md
+    displayName: plan-kit · decisioni toccate
+
+  # Facoltativo: blocca la PR se tocca una decisione approvata (decommenta).
+  # - script: node .opencode/plugins/plan-kit/bin/plan.mjs drift --base origin/$(System.PullRequest.TargetBranchName) --repo customer-service=. --fail-on-touch
+  #   displayName: plan-kit · blocca se tocca decisioni
+
+  - script: |
+      if grep -q "decisioni toccate" plan-drift.md; then
+        BODY=$(python3 -c 'import json,sys;print(json.dumps({"comments":[{"parentCommentId":0,"content":open("plan-drift.md").read(),"commentType":1}],"status":1}))')
+        curl -s -X POST \
+          -H "Authorization: Bearer $(System.AccessToken)" -H "Content-Type: application/json" \
+          "$(System.CollectionUri)$(System.TeamProject)/_apis/git/repositories/$(Build.Repository.ID)/pullRequests/$(System.PullRequest.PullRequestId)/threads?api-version=7.1" \
+          -d "$BODY" > /dev/null
+      fi
+    displayName: plan-kit · commento sulla PR
+    env:
+      SYSTEM_ACCESSTOKEN: $(System.AccessToken)

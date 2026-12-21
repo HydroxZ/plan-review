@@ -1,0 +1,192 @@
+// Azure DevOps access for plan-kit, behind one small interface:
+//   prs(cfg) · prsByCommits(cfg, shas) · workItems(cfg, ids) · workItem(cfg, id) · threads(cfg, prId) · search(cfg, text)
+// Two backends:
+//   mcp — the Azure DevOps MCP server configured in opencode, called from inside a plan-kit tool. The data goes
+//         to plan-kit's code, not to the model: no tokens. Works with the current tool names of Microsoft's
+//         server (repo_pull_request, wit_work_item…) and the earlier ones (repo_list_pull_requests_by_repo_or_project…).
+//   az  — the Azure CLI, as a fallback and for the command line outside opencode.
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { sh, clip, tail } from "./util.mjs";
+
+const stripHtml = (h) => String(h ?? "").replace(/<br\s*\/?>/gi, " ").replace(/<\/(p|div|li)>/gi, " ").replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/\s+/g, " ").trim();
+const cleanComment = (s) => String(s ?? "").replace(/@<[^>]+>/g, "@…").replace(/!\[[^\]]*\]\([^)]*\)/g, "").replace(/```[\s\S]*?```/g, "[codice]").replace(/\s+/g, " ").trim();
+const SYSTEM_TEXT = /^(.{0,60}\b(voted|ha votato|updated the pull request|ha aggiornato la pull request|joined as a reviewer|set auto-complete|changed the target branch|marked the pull request|policy)\b)/i;
+const BOT = /Microsoft\.VisualStudio|Build Service|\[bot\]|sonar/i;
+const wiUrl = (cfg, id) => (cfg?.url && cfg?.project ? `${cfg.url}/${encodeURIComponent(cfg.project)}/_workitems/edit/${id}` : null);
+const prUrl = (cfg, id) => `${cfg.url}/${encodeURIComponent(cfg.project)}/_git/${encodeURIComponent(cfg.repo)}/pullrequest/${id}`;
+
+// ---------------- normalisation (both backends return Azure REST shapes, more or less trimmed)
+export function normPr(cfg, p) {
+  return {
+    id: p.pullRequestId, title: clip(p.title ?? "", 160), description: clip(stripHtml(p.description), 400),
+    closed: String(p.closedDate ?? "").slice(0, 10), mergeSha: p.lastMergeCommit?.commitId ?? null,
+    branch: String(p.sourceRefName ?? "").replace(/^refs\/heads\//, ""), url: prUrl(cfg, p.pullRequestId),
+  };
+}
+export function normWorkItem(cfg, w) {
+  const f = w.fields ?? {};
+  const get = (k) => f[k] ?? f[k.toLowerCase()];
+  return {
+    id: Number(w.id ?? get("System.Id")), type: get("System.WorkItemType") ?? null, title: clip(get("System.Title") ?? "", 160),
+    state: get("System.State") ?? null, tags: get("System.Tags") ?? "", description: clip(stripHtml(get("System.Description")), 300),
+    acceptance: stripHtml(get("Microsoft.VSTS.Common.AcceptanceCriteria")), descriptionFull: stripHtml(get("System.Description")),
+    children: (w.relations ?? []).filter((x) => x.rel === "System.LinkTypes.Hierarchy-Forward").map((x) => Number(String(x.url).split("/").pop())),
+    url: wiUrl(cfg, Number(w.id ?? get("System.Id"))),
+  };
+}
+const isText = (c) => c.commentType === undefined ? !SYSTEM_TEXT.test(c.content ?? "") : c.commentType === "text" || c.commentType === 1;
+export function normThreads(list) {
+  return (list ?? [])
+    .filter((t) => !t.isDeleted && t.comments?.length && !t.properties?.CodeReviewThreadType)
+    .map((t) => ({ t, c: t.comments.find((c) => !c.isDeleted) ?? t.comments[0] }))
+    .filter(({ c }) => c && isText(c) && !c.author?.isContainer && !BOT.test(`${c.author?.displayName ?? ""} ${c.author?.uniqueName ?? ""}`))
+    .map(({ t, c }) => ({ file: t.threadContext?.filePath ? path.basename(t.threadContext.filePath) : null, text: clip(cleanComment(c.content), 200) }))
+    .filter((x) => x.text.length >= 15 && !/^(lgtm|ok\b|fatto|done|thanks|grazie|approved|approvato)/i.test(x.text))
+    .slice(0, 5);
+}
+// Objects with a pullRequestId anywhere in a JSON answer, and commit → PR maps ({ "<sha>": [pr, …] }).
+function walkPrs(x, out = { prs: [], byCommit: new Map() }) {
+  if (Array.isArray(x)) { for (const v of x) walkPrs(v, out); return out; }
+  if (x && typeof x === "object") {
+    if (x.pullRequestId) out.prs.push(x);
+    for (const [k, v] of Object.entries(x)) {
+      if (/^[0-9a-f]{40}$/i.test(k) && Array.isArray(v)) for (const p of v) if (p?.pullRequestId) out.byCommit.set(k, p.pullRequestId);
+      if (v && typeof v === "object" && !x.pullRequestId) walkPrs(v, out);
+    }
+  }
+  return out;
+}
+const listOf = (x) => (Array.isArray(x) ? x : Array.isArray(x?.value) ? x.value : Array.isArray(x?.results) ? x.results : Array.isArray(x?.workItems) ? x.workItems : []);
+
+// ---------------- MCP backend
+export function parseToolResult(r) {
+  if (r == null) return null;
+  if (r.output !== undefined && typeof r.output === "object") return r.output;
+  const text = typeof r === "string" ? r : typeof r.content === "string" ? r.content
+    : Array.isArray(r.content) ? r.content.filter((c) => c.type === "text").map((c) => c.text).join("\n") : typeof r.output === "string" ? r.output : "";
+  const i = text.search(/[[{]/);
+  if (i < 0) throw new Error(clip(text || "risposta vuota", 200));
+  return JSON.parse(text.slice(i));
+}
+
+// tools: the list from ctx.tool.list() (each with id and a promise execute). context: the context of the
+// plan-kit tool call that is running, passed on so the MCP call belongs to the same session.
+export function mcpAzure(tools, context) {
+  const byName = (names) => {
+    for (const n of names) {
+      const t = tools.find((x) => x.id === n) ?? tools.find((x) => new RegExp(`(^|[_.:/-])${n}$`).test(x.id));
+      if (t) return { tool: t, name: n };
+    }
+    return null;
+  };
+  const T = {
+    prV2: byName(["repo_pull_request"]),
+    prV1: byName(["repo_list_pull_requests_by_repo_or_project", "repo_list_pull_requests_by_repo"]),
+    byCommitsV1: byName(["repo_list_pull_requests_by_commits"]),
+    threadV2: byName(["repo_pull_request_thread"]),
+    threadV1: byName(["repo_list_pull_request_threads"]),
+    wiV2: byName(["wit_work_item"]),
+    wiBatchV1: byName(["wit_get_work_items_batch_by_ids"]),
+    wiOneV1: byName(["wit_get_work_item"]),
+    search: byName(["search_workitem"]),
+  };
+  if (!T.prV2 && !T.prV1 && !T.wiV2 && !T.wiBatchV1) return null;
+  let n = 0;
+  const call = async (entry, input) => {
+    const ctx = { ...context, id: `${context?.id ?? "plan-kit"}-ado-${++n}`, progress: context?.progress ?? (async () => {}) };
+    return parseToolResult(await entry.tool.execute(input, ctx));
+  };
+  const safe = async (fn) => { try { return { ok: true, data: await fn() }; } catch (err) { return { ok: false, error: clip(String(err?.message ?? err), 300) }; } };
+  return {
+    kind: "mcp",
+    server: (T.prV2 ?? T.prV1 ?? T.wiV2 ?? T.wiBatchV1).tool.id.replace(/[_.:/-]?(repo|wit)_.*$/, "") || "azure-devops",
+    ready: async () => ({ ok: true }),
+    prs: (cfg) => safe(async () => {
+      const input = { repositoryId: cfg.repo, project: cfg.project, status: "Completed", top: 300 };
+      const data = T.prV2 ? await call(T.prV2, { action: "list", ...input }) : await call(T.prV1, input);
+      return walkPrs(data).prs.map((p) => normPr(cfg, p));
+    }),
+    prsByCommits: (T.prV2 || T.byCommitsV1) ? (cfg, shas) => safe(async () => {
+      const input = { project: cfg.project, repository: cfg.repo, commits: shas };
+      const data = T.prV2 ? await call(T.prV2, { action: "list_by_commits", ...input }) : await call(T.byCommitsV1, input);
+      const w = walkPrs(data);
+      return { byCommit: Object.fromEntries(w.byCommit), prs: w.prs.map((p) => normPr(cfg, p)) };
+    }) : null,
+    workItems: (cfg, ids, fields = ["System.Title", "System.WorkItemType", "System.State", "System.Tags", "System.Description"]) => safe(async () => {
+      const out = {};
+      for (let i = 0; i < ids.length; i += 200) {
+        const input = { project: cfg.project, ids: ids.slice(i, i + 200), fields };
+        const data = T.wiV2 ? await call(T.wiV2, { action: "get_batch", ...input }) : await call(T.wiBatchV1, input);
+        for (const w of listOf(data)) if (w?.id || w?.fields) { const x = normWorkItem(cfg, w); if (x.id) out[x.id] = x; }
+      }
+      return out;
+    }),
+    workItem: (cfg, id) => safe(async () => {
+      const input = { id: Number(id), expand: "Relations", ...(cfg?.project && { project: cfg.project }) };
+      const data = T.wiV2 ? await call(T.wiV2, { action: "get", ...input }) : T.wiOneV1 ? await call(T.wiOneV1, input) : await call(T.wiBatchV1, { project: cfg?.project, ids: [Number(id)] }).then((x) => listOf(x)[0]);
+      return normWorkItem(cfg, Array.isArray(data) ? data[0] : data);
+    }),
+    threads: (cfg, prId) => safe(async () => {
+      const input = { repositoryId: cfg.repo, pullRequestId: Number(prId), project: cfg.project, fullResponse: true };
+      const data = T.threadV2 ? await call(T.threadV2, { action: "list", ...input }) : await call(T.threadV1, input);
+      return normThreads(listOf(data));
+    }),
+    // Work items by text: older or ticketless cases that git alone cannot find.
+    search: T.search ? (cfg, text, top = 5) => safe(async () => {
+      let data;
+      try { data = await call(T.search, { searchText: text, project: [cfg.project], top }); }
+      catch { data = await call(T.search, { searchText: text, top }); }
+      return listOf(data).map((r) => {
+        const f = r.fields ?? {};
+        const id = Number(f["system.id"] ?? f["System.Id"] ?? r.id);
+        return id ? { id, title: clip(f["system.title"] ?? f["System.Title"] ?? "", 160), type: f["system.workitemtype"] ?? f["System.WorkItemType"] ?? null, state: f["system.state"] ?? f["System.State"] ?? null, url: wiUrl(cfg, id) } : null;
+      }).filter(Boolean);
+    }) : null,
+  };
+}
+
+// ---------------- Azure CLI backend
+const quote = (x) => (/^[\w./:=@#,-]+$/.test(String(x)) ? String(x) : `"${String(x)}"`);
+export async function az(args, { cwd, timeoutMs = 90_000 } = {}) {
+  const r = await sh(`az ${args.map(quote).join(" ")} -o json`, { cwd, timeoutMs });
+  if (r.code !== 0) return { ok: false, error: tail(r.out, 4, 400) };
+  const start = r.out.search(/^\s*[[{]/m);
+  try { return { ok: true, data: JSON.parse(r.out.slice(start < 0 ? 0 : start)) }; } catch { return { ok: false, error: "risposta di az non leggibile" }; }
+}
+
+export function cliAzure(cwd) {
+  const invoke = (cfg, area, resource, route, extra = []) => az(["devops", "invoke", "--org", cfg.url, "--area", area, "--resource", resource, "--route-parameters", ...route, "--api-version", "7.0", ...extra], { cwd });
+  const batch = async (cfg, ids, fields) => {
+    const out = {}, errors = [];
+    for (let i = 0; i < ids.length; i += 200) {
+      const file = path.join(os.tmpdir(), `plan-kit-wi-${process.pid}-${i}.json`);
+      fs.writeFileSync(file, JSON.stringify({ ids: ids.slice(i, i + 200), errorPolicy: "omit", fields }));
+      const r = await invoke(cfg, "wit", "workitemsbatch", [`project=${cfg.project}`], ["--http-method", "POST", "--in-file", file]);
+      fs.rmSync(file, { force: true });
+      if (!r.ok) { errors.push(r.error); continue; }
+      for (const w of listOf(r.data)) if (w?.id) out[w.id] = normWorkItem(cfg, w);
+    }
+    return errors.length && !Object.keys(out).length ? { ok: false, error: errors[0] } : { ok: true, data: out };
+  };
+  return {
+    kind: "az",
+    ready: async () => { const r = await az(["account", "show"], { cwd, timeoutMs: 30_000 }); return r.ok ? { ok: true } : { ok: false, error: r.error.split("\n")[0] }; },
+    prs: async (cfg) => {
+      const r = await az(["repos", "pr", "list", "--org", cfg.url, "--project", cfg.project, "--repository", cfg.repo, "--status", "completed", "--top", "300"], { cwd });
+      return r.ok ? { ok: true, data: listOf(r.data).map((p) => normPr(cfg, p)) } : r;
+    },
+    prsByCommits: null,
+    workItems: (cfg, ids, fields = ["System.Title", "System.WorkItemType", "System.State", "System.Tags", "System.Description"]) => batch(cfg, ids, fields),
+    workItem: async (cfg, id) => {
+      const r = await az(["boards", "work-item", "show", "--id", String(Number(id)), "--expand", "relations", ...(cfg?.url ? ["--org", cfg.url] : [])], { cwd, timeoutMs: 60_000 });
+      return r.ok ? { ok: true, data: normWorkItem(cfg, r.data) } : r;
+    },
+    threads: async (cfg, prId) => {
+      const r = await invoke(cfg, "git", "pullRequestThreads", [`project=${cfg.project}`, `repositoryId=${cfg.repo}`, `pullRequestId=${Number(prId)}`]);
+      return r.ok ? { ok: true, data: normThreads(listOf(r.data)) } : r;
+    },
+    search: null,
+  };
+}

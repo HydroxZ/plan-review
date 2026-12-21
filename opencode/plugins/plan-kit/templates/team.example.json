@@ -1,0 +1,33 @@
+{
+  "common": [
+    "Testi dell'interfaccia e messaggi di errore in italiano",
+    "Commit: \"AB#<work item> descrizione\"; branch feature/<work item>",
+    "Non modificare il modulo legacy-billing: solo adapter verso di lui"
+  ],
+  "be": [
+    "Package per layer sotto com.acme.<servizio>: controller, service, dto, mapper, entity, repository",
+    "Errori come ProblemDetail dal GlobalExceptionHandler; mai ResponseEntity con stringhe",
+    "Validazioni con jakarta.validation sui DTO di richiesta, messaggi in italiano",
+    "Changeset Liquibase: YYYYMMDD-descrizione.yaml, author = utente Azure, sempre con rollback",
+    "Permessi con @PreAuthorize(\"hasRole('...')\"), ruoli ADMIN, OPERATOR, VIEWER",
+    "Test: *Test con JUnit 5 e Mockito; *IT con Testcontainers"
+  ],
+  "fe": [
+    "Una cartella per feature in src/features/<feature>",
+    "Form con react-hook-form + zod; campi con TextField e Select di @acme/ui",
+    "Modali con ConfirmDialog di @acme/ui, alert con Alert, toast con useToast",
+    "Chiavi i18n annidate: <feature>.<schermata>.<campo> in src/locales/it.json",
+    "Chiamate API in src/features/<feature>/api con react-query; aggiorna i mock MSW",
+    "Permessi in UI con <RequirePermission role=\"...\">"
+  ],
+  "glossary": {
+    "cliente": "Customer",
+    "fattura": "Invoice",
+    "codice SAP": "sapCode",
+    "partita IVA": "vatNumber"
+  },
+  "decisions": [
+    { "id": "ADR-1", "title": "Errori REST come ProblemDetail (RFC 9457)", "source": "customer-service/docs/adr/0001-problem-detail.md", "repos": ["customer-service"] },
+    { "id": "ADR-2", "title": "Cancellazione logica con colonna deleted_at", "source": "customer-service/docs/adr/0002-soft-delete.md", "repos": ["customer-service"] }
+  ]
+}

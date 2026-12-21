@@ -1,0 +1,53 @@
+// HTML is never written by an agent: the template plus the plan data, joined here.
+import fs from "node:fs";
+import { loadTeam } from "./bootstrap.mjs";
+import { loadSimilar } from "./history.mjs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { loadPlan, loadState, listVersions, loadProposal, planDir, loadRun } from "./store.mjs";
+import { validatePlan } from "./validate.mjs";
+import { readiness } from "./run.mjs";
+import { buildPacket, packetHash } from "./packet.mjs";
+import { writeJson } from "./util.mjs";
+
+const TEMPLATE = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "template", "plan.html");
+
+export function planData(root, id) {
+  const plan = loadPlan(root, id);
+  const state = loadState(root, id);
+  const packets = {};
+  for (const t of plan.todos ?? []) {
+    try { const p = buildPacket(plan, t.id); packets[t.id] = { hash: packetHash(p), size: JSON.stringify(p).length }; } catch {}
+  }
+  const proposals = state.proposals.filter((p) => p.status === "open").map((p) => loadProposal(root, id, p.id)).filter(Boolean);
+  const exec = state.execution?.runId ? loadRun(root, id, state.execution.runId) : null;
+  return {
+    plan, state, packets, proposals,
+    versions: listVersions(root, id),
+    validation: validatePlan(plan),
+    readiness: readiness(plan),
+    executionLog: exec?.log?.slice(-30) ?? [],
+    similar: loadSimilar(root, id),
+    team: (() => { const t = loadTeam(root); return t ? { lines: (t.common?.length ?? 0) + (t.be?.length ?? 0) + (t.fe?.length ?? 0), decisions: t.decisions?.length ?? 0, updatedAt: t.updatedAt } : null; })(),
+    generatedAt: new Date().toISOString(),
+  };
+}
+
+export function renderHtml(data, { live = false, token = "", api = "" } = {}) {
+  const tpl = fs.readFileSync(TEMPLATE, "utf8");
+  const json = JSON.stringify({ ...data, live, token, api }).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
+  return tpl.replace("__PLAN_DATA__", () => json);
+}
+
+// Static copy next to the plan: opens without the runner (buttons then copy commands).
+export function writeStatic(root, id) {
+  const file = path.join(planDir(root, id), "plan.html");
+  fs.writeFileSync(file, renderHtml(planData(root, id), { live: false }));
+  return file;
+}
+
+export function writeFeedback(root, id, feedback) {
+  const file = path.join(planDir(root, id), "feedback.json");
+  writeJson(file, feedback);
+  return file;
+}

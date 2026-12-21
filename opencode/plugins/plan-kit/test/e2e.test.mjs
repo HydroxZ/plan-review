@@ -1,0 +1,588 @@
+// End-to-end test without AI: real git repos in a temp folder, a simulated agent, the real
+// orchestrator, gate, commits, patch, resume, templates, scan and the opencode plugin with a fake context.
+//   node .opencode/plugins/plan-kit/test/e2e.test.mjs
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import http from "node:http";
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import * as K from "../lib/index.mjs";
+import plugin from "../index.js";
+
+// Portable "file contains text" check (cmd.exe, PowerShell and sh).
+const has = (file, text) => `node -e "process.exit(require('fs').readFileSync('${file}','utf8').includes('${text}')?0:1)"`;
+const git = (dir, ...args) => execFileSync("git", args, { cwd: dir, encoding: "utf8" }).trim();
+const write = (dir, rel, text) => { fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true }); fs.writeFileSync(path.join(dir, rel), text); };
+const step = (name) => console.log(`· ${name}`);
+
+function repo(ws, name, files) {
+  const dir = path.join(ws, name);
+  fs.mkdirSync(dir, { recursive: true });
+  write(dir, "README.md", `# ${name}\n`);
+  for (const [f, t] of Object.entries(files)) write(dir, f, t);
+  for (const c of [["init", "-q", "-b", "main"], ["config", "user.email", "t@t"], ["config", "user.name", "t"], ["add", "-A"], ["commit", "-qm", "init"]]) git(dir, ...c);
+  return dir;
+}
+
+function workspace() {
+  const ws = fs.mkdtempSync(path.join(os.tmpdir(), "plan-kit-e2e-"));
+  repo(ws, "customer-service", {
+    "pom.xml": "<project><parent><artifactId>spring-boot-starter-parent</artifactId><version>3.2.4</version></parent><properties><java.version>17</java.version></properties><build><plugins><plugin><artifactId>maven-checkstyle-plugin</artifactId></plugin></plugins></build><dependencies><dependency><artifactId>liquibase-core</artifactId></dependency></dependencies></project>",
+    "src/main/java/app/Customer.java": "package app;\nimport jakarta.persistence.Entity;\n@Entity\nclass Customer {}\n",
+    "src/main/java/app/CustomerController.java": "package app;\n@RestController\nclass CustomerController {}\n",
+    "src/main/java/app/CustomerDto.java": "package app;\nclass CustomerDto {}\n",
+    "src/main/resources/db/changelog/db.changelog-master.yaml": "databaseChangeLog:\n  - includeAll:\n      path: db/changelog/changes/\n",
+  });
+  repo(ws, "web-portal", {
+    "package.json": JSON.stringify({ dependencies: { react: "^18.3.1", "react-hook-form": "^7.51.0", zod: "^3.23.0", "react-i18next": "^14.0.0" }, devDependencies: { typescript: "^5.4.0", vitest: "^1.6.0", eslint: "^9.0.0", "@playwright/test": "^1.44.0" } }),
+    "tsconfig.json": "{}",
+    "src/features/customer/CustomerDetail.tsx": "import { Modal } from '@acme/ui';\nimport { TextField } from '@acme/ui';\nexport const CustomerDetail = () => null; // Scheda cliente\n",
+    "src/features/customer/DeleteDialog.tsx": "import { Modal, Alert } from '@acme/ui';\n",
+    "src/locales/it.json": "{}",
+  });
+  return ws;
+}
+
+const PLAN = {
+  id: "4821", version: 1, status: "draft", title: "Codice cliente SAP", why: "Fatturazione",
+  repos: { "customer-service": "customer-service", "web-portal": "web-portal" },
+  acceptance: [{ id: "AC1", text: "admin modifica" }, { id: "AC2", text: "operator legge" }],
+  constraints: [{ id: "V1", text: "no breaking" }],
+  decisions: [{ id: "D1", title: "colonna nullable", covers: ["AC1"], status: "proposed" }, { id: "D2", title: "PATCH dedicato", status: "proposed" }],
+  contracts: [
+    { id: "C-DB", kind: "db", title: "colonna", body: "customer.sap_code VARCHAR(10) NULL", producer: "T1", consumers: ["T2"] },
+    { id: "C-API", kind: "api", title: "patch", body: "PATCH /customers/{id}/sap-code", producer: "T2", consumers: ["T4"] },
+  ],
+  todos: [
+    { id: "T1", repo: "customer-service", text: "changeset", refs: ["D1", "C-DB", "AC1"], allowedFiles: ["src/main/resources/db/changelog/**"], doneWhen: [{ run: has("src/main/resources/db/changelog/changes/4821.yaml", "sap_code") }] },
+    { id: "T2", repo: "customer-service", text: "controller", refs: ["D2", "C-API", "AC2"], dependsOn: ["T1"], allowedFiles: ["src/main/java/app/CustomerController.java"], doneWhen: [{ run: has("src/main/java/app/CustomerController.java", "patchSapCode"), label: "patch presente" }] },
+    { id: "T3", repo: "customer-service", text: "dto", refs: ["C-API"], allowedFiles: ["src/main/java/app/CustomerDto.java"], doneWhen: [{ run: has("src/main/java/app/CustomerDto.java", "sapCode"), label: "dto" }] },
+    { id: "T4", repo: "web-portal", text: "campo FE", refs: ["C-API"], allowedFiles: ["src/features/**"], doneWhen: [{ run: "node -e 0", label: "tipi" }, { run: "node -e \"process.exit(process.argv.length > 1 ? 0 : 1)\" {tsFiles}", label: "lint dei file toccati" }] },
+    { id: "T5", repo: "web-portal", text: "dopo T3", dependsOn: ["T3"], allowedFiles: ["src/pages/**"], doneWhen: [{ run: has("src/pages/x.tsx", "x") }] },
+  ],
+  tests: [{ id: "E1", repo: "web-portal", text: "e2e", covers: ["AC1"], run: "node -e 0" }, { id: "E2", repo: "web-portal", text: "e2e rosso", covers: ["AC2"], run: "node -e \"console.log('boom');process.exit(1)\"" }],
+  evidence: [
+    { id: "EV1", claim: "controller esiste", type: "file", repo: "customer-service", path: "src/**/CustomerController.java" },
+    { id: "EV2", claim: "dto ha sap", type: "grep", repo: "customer-service", path: "src/**/*.java", pattern: "sapCode" },
+    { id: "EV3", claim: "giudizio", type: "none" },
+  ],
+  anchors: [{ decision: "D2", repo: "customer-service", path: "src/**/CustomerController.java" }],
+  finalChecks: { "customer-service": [{ run: "node -e 0", label: "build completa" }] },
+};
+
+// A simulated agent: does each todo, calls unit.report, follows the answers.
+function fakeAgent(sessions) {
+  return {
+    async work({ unit }) {
+      sessions.push({ repo: unit.repo, model: unit.model, first: unit.currentId });
+      let reply = "";
+      for (let i = 0; i < 40; i++) {
+        const cur = unit.currentId;
+        if (!cur) return;
+        const d = unit.dir;
+        let input = { todo: cur, status: "done", summary: `fatto ${cur}` };
+        if (cur === "T1") write(d, "src/main/resources/db/changelog/changes/4821.yaml", "addColumn: sap_code\n");
+        if (cur === "T2") {
+          if (!reply.includes("outside")) { write(d, "README.md", "touched\n"); write(d, "src/main/java/app/CustomerController.java", "void patchSapCode(){}\n"); }
+          else write(d, "README.md", "# customer-service\n");
+        }
+        if (cur === "T3") write(d, "src/main/java/app/CustomerDto.java", unit.model === "strong/model" ? "String sapCode;\n" : "String code;\n");
+        if (cur === "T4") {
+          if (!K.loadPlan(unit.root, unit.id).contracts.find((c) => c.id === "C-API").body.includes("v2")) {
+            input = { todo: cur, status: "blocked", summary: "serve 409", contractChange: { contract: "C-API", body: "PATCH /customers/{id}/sap-code v2 (409)", reason: "serve 409" } };
+          } else write(d, "src/features/customer/SapCodeField.tsx", "export const SapCodeField = 1;\n");
+        }
+        if (cur === "T5") write(d, "src/pages/x.tsx", "x\n");
+        reply = await unit.report(input);
+        if (/Stop now/.test(reply)) return;
+      }
+    },
+  };
+}
+
+// ======================= 1. orchestrator, in place
+{
+  const root = workspace();
+  write(root, ".plans/4821/plan.json", JSON.stringify(PLAN, null, 2));
+  const st = (id) => K.loadState(root, "4821").todos[id]?.status;
+  const sessions = [];
+  const executor = fakeAgent(sessions);
+
+  step("decisioni aperte bloccano l'esecuzione");
+  await assert.rejects(K.runPlan({ root, id: "4821", executor }), /Decisioni ancora da approvare: D1, D2/);
+  K.patchPlan(root, "4821", [{ op: "set", path: "decisions/D1/status", value: "approved" }, { op: "set", path: "decisions/D2/status", value: "approved" }], { reason: "ok" });
+
+  step("repo con modifiche non committate: non parte su quel repo");
+  write(path.join(root, "web-portal"), "scratch.txt", "wip\n");
+  let r = await K.runPlan({ root, id: "4821", executor, only: ["T4"] });
+  assert.match(K.loadState(root, "4821").execution.error, /web-portal: modifiche non committate/);
+  assert.equal(st("T4"), "pending");
+  fs.rmSync(path.join(root, "web-portal", "scratch.txt"));
+
+  step("esecuzione: retry con solo l'errore, escalation, cambio sessione, blocco, seconda ondata");
+  r = await K.runPlan({ root, id: "4821", executor, parallel: 2, maxAttempts: 2, rollAfter: 2, model: "fast/model", escalateModel: "strong/model" });
+  const s = K.loadState(root, "4821");
+  console.log("  ", Object.fromEntries(Object.entries(s.todos).map(([k, v]) => [k, v.status])), "· sessioni:", sessions.map((x) => `${x.repo}/${x.first}/${x.model}`).join(" "));
+  assert.equal(st("T1"), "done"); assert.equal(st("T2"), "done"); assert.equal(st("T3"), "done", "T3 riuscita col modello forte");
+  assert.equal(st("T4"), "blocked"); assert.ok(s.todos.T4.blocked.proposal);
+  assert.equal(st("T5"), "done", "T5 nella seconda ondata dopo T3");
+  const be = sessions.filter((x) => x.repo === "customer-service");
+  assert.deepEqual(be.map((x) => x.model), ["fast/model", "fast/model", "strong/model"], "sessione nuova dopo 2 voci, poi escalation");
+  assert.equal(r.status, "needs-attention");
+
+  step("branch automatico, un commit per voce, README ripristinato, niente fuori piano");
+  const cs = path.join(root, "customer-service");
+  assert.equal(git(cs, "rev-parse", "--abbrev-ref", "HEAD"), "feature/4821");
+  const log = git(cs, "log", "--format=%s", "main..HEAD").split("\n");
+  assert.deepEqual(log.reverse(), ["[plan 4821] T1: changeset", "[plan 4821] T2: controller", "[plan 4821] T3: dto"]);
+  assert.equal(fs.readFileSync(path.join(cs, "README.md"), "utf8"), "# customer-service\n");
+  assert.deepEqual(r.reconcile["customer-service"].outOfPlan, []);
+  assert.ok(git(cs, "stash", "list").includes("prima dell'escalation"), "il tentativo fallito di T3 è in uno stash");
+  assert.deepEqual(K.loadState(root, "4821").execution.final, {}, "controllo finale ok");
+
+  step("proposta di contratto applicata: ripartono solo le voci toccate");
+  const pid = K.loadState(root, "4821").todos.T4.blocked.proposal;
+  const prop = K.loadProposal(root, "4821", pid);
+  const eff = K.patchPlan(root, "4821", prop.ops, { by: "worker", reason: prop.title }).effects;
+  K.closeProposal(root, "4821", pid, "applied");
+  assert.ok(eff.stale.includes("T2") && eff.stale.includes("T3") && eff.reset.includes("T4"), JSON.stringify(eff));
+  sessions.length = 0;
+  r = await K.runPlan({ root, id: "4821", executor, model: "fast/model", escalateModel: "strong/model" });
+  assert.equal(r.status, "done", JSON.stringify(K.loadState(root, "4821").todos));
+  assert.ok(!sessions.some((x) => x.first === "T1"), "T1 non riparte");
+
+  step("ripresa senza modifiche: non parte nessun agente");
+  sessions.length = 0;
+  await K.runPlan({ root, id: "4821", executor });
+  assert.equal(sessions.length, 0);
+
+  step("prove, test, salta/ripristina");
+  const ch = await K.checkEvidence(root, K.loadPlan(root, "4821"));
+  assert.equal(ch.EV1.status, "ok"); assert.equal(ch.EV2.status, "ok"); assert.equal(ch.EV3.status, "skipped");
+  assert.equal((await K.checkEvidence(root, K.loadPlan(root, "4821"))).EV1.at, ch.EV1.at, "in cache");
+  assert.equal((await K.runTest(root, K.loadPlan(root, "4821"), "E1")).status, "ok");
+  assert.equal((await K.runTest(root, K.loadPlan(root, "4821"), "E2")).status, "fail");
+  K.todoAction(root, "4821", "T5", "skip"); assert.equal(st("T5"), "skipped");
+  K.todoAction(root, "4821", "T5", "unskip");
+
+  step("drift sulle decisioni approvate");
+  git(cs, "switch", "-q", "-c", "pr-912");
+  fs.appendFileSync(path.join(cs, "src/main/java/app/CustomerController.java"), "void putWithSap(){}\n");
+  git(cs, "commit", "-qam", "pr 912");
+  const hits = await K.driftReport(root, { base: "feature/4821" });
+  assert.equal(hits[0]?.decision, "D2");
+  git(cs, "switch", "-q", "feature/4821");
+  console.log("✓ orchestratore");
+}
+
+// ======================= 2. checkpoint "stage": attribution without commits
+{
+  const root = workspace();
+  const plan = { ...structuredClone(PLAN), todos: PLAN.todos.slice(0, 2).map((t) => ({ ...t })), decisions: PLAN.decisions.map((d) => ({ ...d, status: "approved" })), finalChecks: {} };
+  plan.contracts = plan.contracts.map((c) => ({ ...c, consumers: c.consumers.filter((x) => ["T1", "T2"].includes(x)) }));
+  write(root, ".plans/4821/plan.json", JSON.stringify(plan, null, 2));
+  const r = await K.runPlan({ root, id: "4821", executor: fakeAgent([]), checkpointMode: "stage", branch: "current" });
+  assert.equal(r.status, "done");
+  const cs = path.join(root, "customer-service");
+  assert.equal(git(cs, "rev-parse", "--abbrev-ref", "HEAD"), "main");
+  assert.equal(git(cs, "log", "--oneline").split("\n").length, 1, "nessun commit");
+  assert.ok(git(cs, "diff", "--cached", "--name-only").includes("CustomerController.java"));
+  console.log("✓ modalità stage");
+}
+
+// ======================= 3. bootstrap: scan, conventions, git, paired examples, extras, templates, team
+function richWorkspace() {
+  const ws = fs.mkdtempSync(path.join(os.tmpdir(), "plan-kit-boot-"));
+  const P = "src/main/java/com/acme/customer";
+  const be = repo(ws, "customer-service", {
+    "pom.xml": "<project><parent><artifactId>spring-boot-starter-parent</artifactId><version>3.2.4</version></parent><properties><java.version>21</java.version></properties><build><plugins><plugin><artifactId>maven-checkstyle-plugin</artifactId></plugin></plugins></build><dependencies><dependency><artifactId>liquibase-core</artifactId></dependency><dependency><artifactId>springdoc-openapi-starter-webmvc-ui</artifactId></dependency><dependency><artifactId>mapstruct</artifactId></dependency><dependency><artifactId>spring-boot-starter-validation</artifactId></dependency><dependency><artifactId>junit-jupiter</artifactId></dependency><dependency><artifactId>testcontainers</artifactId></dependency><dependency><artifactId>spring-kafka</artifactId></dependency></dependencies></project>",
+    "AGENTS.md": "# Regole\n- Errori sempre come ProblemDetail\n",
+    "docs/adr/0001-problem-detail.md": "# ADR 1: errori come ProblemDetail\n",
+    "docs/adr/0002-soft-delete.md": "# ADR 2: cancellazione logica\n",
+    [`${P}/CustomerApplication.java`]: "package com.acme.customer;\n@SpringBootApplication\npublic class CustomerApplication {}\n",
+    [`${P}/controller/CustomerController.java`]: "package com.acme.customer.controller;\n@RestController\n@RequestMapping(\"/api/customers\")\nclass CustomerController {\n  @GetMapping(\"/{id}\") @PreAuthorize(\"hasRole('ADMIN')\") Object get() { return null; }\n  @PostMapping @PreAuthorize(\"hasAnyRole('ADMIN','OPERATOR')\") Object create() { return null; }\n}\n",
+    [`${P}/controller/InvoiceController.java`]: "package com.acme.customer.controller;\n@RestController\n@RequestMapping(\"/api/invoices\")\nclass InvoiceController { @GetMapping Object list() { return null; } }\n",
+    [`${P}/exception/GlobalExceptionHandler.java`]: "package com.acme.customer.exception;\n@RestControllerAdvice\nclass GlobalExceptionHandler { ProblemDetail handle() { return null; } }\n",
+    [`${P}/dto/CustomerDto.java`]: "package com.acme.customer.dto;\nclass CustomerDto { @NotBlank(message = \"Il nome è obbligatorio\") String name; }\n",
+    [`${P}/entity/Customer.java`]: "package com.acme.customer.entity;\n@Entity\nclass Customer {}\n",
+    [`${P}/service/CustomerService.java`]: "package com.acme.customer.service;\nclass CustomerService {}\n",
+    [`${P}/repository/CustomerRepository.java`]: "package com.acme.customer.repository;\ninterface CustomerRepository {}\n",
+    "src/test/java/com/acme/customer/CustomerControllerTest.java": "class CustomerControllerTest {}\n",
+    "src/main/resources/db/changelog/db.changelog-master.yaml": "databaseChangeLog:\n  - includeAll:\n      path: db/changelog/changes/\n",
+    "src/main/resources/db/changelog/changes/20260301-create-customer.yaml": "databaseChangeLog:\n  - changeSet:\n      id: create-customer\n      author: mrossi\n",
+  });
+  git(be, "remote", "add", "origin", "https://acme@dev.azure.com/acme/Billing/_git/customer-service");
+  write(be, "src/main/resources/db/changelog/changes/20260310-add-vat.yaml", "databaseChangeLog:\n  - changeSet:\n      id: add-vat\n      author: mrossi\n      changes:\n        - addColumn: vat\n");
+  write(be, `${P}/dto/CustomerDto.java`, "package com.acme.customer.dto;\nclass CustomerDto { @NotBlank(message = \"Il nome è obbligatorio\") String name; String vat; }\n");
+  write(be, `${P}/entity/Customer.java`, "package com.acme.customer.entity;\n@Entity\nclass Customer { String vat; }\n");
+  write(be, "src/main/resources/openapi/customer.yaml", "vat: string\n");
+  git(be, "add", "-A"); git(be, "commit", "-qm", "AB#1201 Aggiunto campo partita IVA");
+  git(be, "branch", "feature/1201"); git(be, "branch", "feature/1250");
+  write(be, `${P}/dto/CustomerDto.java`, "package com.acme.customer.dto;\nclass CustomerDto { @NotBlank(message = \"Il nome è obbligatorio\") String name; @NotBlank String vat; }\n");
+  git(be, "commit", "-qam", "AB#1250 Partita IVA obbligatoria");
+  for (const [n, field, day] of [[1300, "email", "20"], [1310, "phone", "25"]]) {
+    write(be, `src/main/resources/db/changelog/changes/202603${day}-add-${field}.yaml`, `databaseChangeLog:\n  - changeSet:\n      id: add-${field}\n      author: mrossi\n      changes:\n        - addColumn: ${field}\n`);
+    write(be, `${P}/dto/CustomerDto.java`, `package com.acme.customer.dto;\nclass CustomerDto { @NotBlank(message = \"Il nome è obbligatorio\") String name; @NotBlank String vat; String ${field}; }\n`);
+    write(be, `${P}/export/CustomerExcelExport.java`, `package com.acme.customer.export;\nclass CustomerExcelExport { /* ${field} */ }\n`);
+    git(be, "add", "-A"); git(be, "commit", "-qm", `AB#${n} Aggiunto campo ${field}`);
+  }
+
+  const fe = repo(ws, "web-portal", {
+    "package.json": JSON.stringify({ dependencies: { react: "^18.3.1", "react-hook-form": "^7.51.0", zod: "^3.23.0", "react-i18next": "^14.0.0", "@tanstack/react-query": "^5.0.0", axios: "^1.7.0" }, devDependencies: { typescript: "^5.4.0", vitest: "^1.6.0", "@testing-library/react": "^15.0.0", msw: "^2.3.0", "@playwright/test": "^1.44.0" } }),
+    "tsconfig.json": "{}",
+    "src/app/routes.tsx": "export const routes = [{ path: '/customers/:id' }, { path: '/invoices' }];\n",
+    "src/features/customer/CustomerForm.tsx": "import { useForm } from 'react-hook-form';\nimport { TextField, Modal } from '@acme/ui';\nimport { RequirePermission } from '../../auth';\nexport const CustomerForm = () => { useForm(); return null; };\n",
+    "src/features/invoice/InvoiceList.tsx": "import { Alert, TextField } from '@acme/ui';\n",
+    "src/features/customer/CustomerForm.test.tsx": "test('x', () => {});\n",
+    "src/api/customerApi.ts": "export const getCustomer = () => null;\n",
+    "src/mocks/handlers.ts": "export const handlers = [];\n",
+    "src/locales/it.json": JSON.stringify({ customer: { form: { name: "Nome" } } }),
+  });
+  git(fe, "remote", "add", "origin", "git@ssh.dev.azure.com:v3/acme/Billing/web-portal");
+  write(fe, "src/features/customer/CustomerForm.tsx", "import { useForm } from 'react-hook-form';\nimport { TextField, Modal } from '@acme/ui';\nexport const CustomerForm = () => { useForm(); return <TextField name=\"vat\" />; };\n");
+  write(fe, "src/locales/it.json", JSON.stringify({ customer: { form: { name: "Nome", vat: "Partita IVA" } } }));
+  write(fe, "src/mocks/handlers.ts", "export const handlers = [{ vat: '01234567890' }];\n");
+  git(fe, "add", "-A"); git(fe, "commit", "-qm", "AB#1201 Campo partita IVA nella scheda cliente");
+  return ws;
+}
+{
+  const root = richWorkspace();
+  const cs = path.join(root, "customer-service"), wp = path.join(root, "web-portal");
+  const { stack, candidates, scanned } = await K.scanWorkspace(root);
+  assert.deepEqual(scanned.sort(), ["customer-service", "web-portal"]);
+  const B = stack.repos["customer-service"], F = stack.repos["web-portal"];
+  assert.equal(B.role, "be"); assert.equal(B.versions["Spring Boot"], "3.2.4");
+  assert.equal(B.be.liquibase.master, "src/main/resources/db/changelog/db.changelog-master.yaml");
+  assert.equal(F.fe.forms, "react-hook-form"); assert.equal(F.fe.components.modal.from, "@acme/ui"); assert.equal(F.versions.react, "18.3.1");
+
+  step("convenzioni BE");
+  const cb = B.conventions.be;
+  assert.equal(cb.basePackage, "com.acme.customer");
+  assert.equal(cb.layout, "per layer");
+  assert.deepEqual(cb.entities, ["Customer"]);
+  assert.ok(cb.endpoints.includes("GET /api/customers/{id}") && cb.endpoints.includes("GET /api/invoices"), cb.endpoints.join());
+  assert.deepEqual(cb.roles.sort(), ["ADMIN", "OPERATOR"]);
+  assert.ok(cb.errorHandling.advice[0].endsWith("GlobalExceptionHandler.java") && cb.errorHandling.types.includes("ProblemDetail"));
+  assert.ok(cb.validationMessages.includes("Il nome è obbligatorio"));
+  assert.ok(cb.openapi && cb.messaging.includes("kafka") && cb.tests.libs.includes("testcontainers"));
+  assert.equal(cb.liquibase.namePattern, "YYYYMMDD-descrizione"); assert.deepEqual(cb.liquibase.authors, ["mrossi"]);
+  const keyB = B.conventions.keyFiles.map((f) => f.path);
+  assert.equal(keyB[0], "AGENTS.md", "prima i documenti scritti per gli agenti");
+  assert.ok(keyB.includes("docs/adr/0001-problem-detail.md") && keyB.some((f) => f.endsWith("GlobalExceptionHandler.java")));
+
+  step("convenzioni FE");
+  const cf = F.conventions.fe;
+  assert.deepEqual(cf.features.sort(), ["customer", "invoice"]);
+  assert.ok(cf.routes.includes("/customers/:id"));
+  assert.equal(cf.designSystem, "@acme/ui"); assert.ok(cf.dsComponents[0].startsWith("TextField"));
+  assert.equal(cf.i18n.style, "annidate"); assert.ok(cf.i18n.sample.includes("customer.form.name"));
+  assert.ok(cf.api.includes("axios") && cf.tests.libs.includes("msw"));
+
+  step("git e Azure");
+  assert.equal(B.git.ticket, "AB#"); assert.deepEqual(B.git.azure, { org: "acme", project: "Billing", repo: "customer-service", url: "https://dev.azure.com/acme" });
+  assert.deepEqual(F.git.azure, { org: "acme", project: "Billing", repo: "web-portal", url: "https://dev.azure.com/acme" });
+  assert.equal(B.git.branchPattern, "feature/{id}");
+
+  step("esempi accoppiati per ticket");
+  const pair = candidates.campo[0];
+  assert.equal(pair.ticket, "1201", JSON.stringify(candidates.campo));
+  assert.deepEqual(Object.keys(pair.commits).sort(), ["customer-service", "web-portal"]);
+  assert.ok(candidates.obbligatorieta.some((c) => c.ticket === "1250"), "la PR dell'obbligatorietà è trovata con il pickaxe");
+
+  step("extra: file toccati dall'esempio e non dal template");
+  const extraBe = await K.exampleExtras(cs, pair.commits["customer-service"], K.roleGlobs(K.profileOf(stack, "customer-service", "be"), "be"));
+  assert.deepEqual(extraBe, ["src/main/resources/openapi/customer.yaml"]);
+  const extraFe = await K.exampleExtras(wp, pair.commits["web-portal"], K.roleGlobs(K.profileOf(stack, "web-portal", "fe"), "fe"));
+  assert.deepEqual(extraFe, ["src/mocks/handlers.ts"]);
+  stack.examples = { campo: pair.commits };
+  stack.templateExtras = { campo: { "customer-service": { allowedFiles: extraBe }, "web-portal": { allowedFiles: extraFe, note: "Aggiorna anche i mock MSW." } } };
+  K.saveStack(root, stack);
+
+  step("template campo con esempi ed extra");
+  const r = K.instantiate(root, "campo", { id: "5000", params: { entity: "Customer", field: "sapCode", label: "Codice SAP", screen: "Scheda cliente" } });
+  assert.ok(!r.missing, JSON.stringify(r.missing));
+  assert.ok(K.validatePlan(r.plan).ok, K.formatErrors?.(K.validatePlan(r.plan)) ?? "");
+  const t2 = r.plan.todos.find((t) => t.id === "T2"), t4 = r.plan.todos.find((t) => t.id === "T4");
+  assert.ok(t2.allowedFiles.includes("src/main/resources/openapi/customer.yaml") && t2.read.includes("src/main/resources/openapi/customer.yaml"));
+  assert.ok(t4.allowedFiles.includes("src/mocks/handlers.ts") && t4.instructions.includes("mock MSW"));
+  assert.ok(t4.instructions.includes("TextField (@acme/ui)"));
+  assert.ok(!r.plan.todos.some((t) => "main" in t), "il marcatore main non finisce nel piano");
+  K.savePlan(root, r.plan);
+  const example = await K.exampleText(cs, pair.commits["customer-service"]);
+  assert.ok(example.includes("partita IVA") && example.includes("20260310-add-vat.yaml"));
+
+  step("conoscenza del team");
+  assert.throws(() => K.saveTeam(root, { common: Array(16).fill("x") }), /massimo 15/);
+  K.saveTeam(root, {
+    common: ["Testi UI in italiano", "Commit: AB#<id> descrizione"],
+    be: ["Errori come ProblemDetail dal GlobalExceptionHandler", "Changeset: YYYYMMDD-descrizione.yaml, author mrossi"],
+    fe: ["Campi con TextField di @acme/ui dentro react-hook-form", "Aggiorna i mock MSW in src/mocks/handlers.ts"],
+    glossary: { "codice SAP": "sapCode", fattura: "Invoice" },
+    decisions: [{ id: "ADR-1", title: "Errori come ProblemDetail", source: "docs/adr/0001-problem-detail.md", repos: ["customer-service"] }],
+  });
+  const beSlice = K.teamForUnit(K.loadTeam(root), "be", r.plan, ["T2"]);
+  assert.ok(beSlice.includes("ProblemDetail") && beSlice.includes("Testi UI") && !beSlice.includes("TextField"));
+  assert.ok(beSlice.includes("codice SAP = sapCode") && !beSlice.includes("Invoice"), "solo i termini del piano");
+  assert.ok(K.teamForUnit(K.loadTeam(root), "fullstack", r.plan, ["T2"]).includes("TextField"));
+  const prompt = K.unitPrompt(r.plan, "customer-service", ["T2"], { team: beSlice });
+  assert.ok(prompt.includes("## Team conventions") && prompt.indexOf("## Team conventions") < prompt.indexOf("## T2"));
+  assert.ok(K.decisionRegistry(root).some((d) => d.plan === "team" && d.id === "ADR-1"));
+  for (const id of ["campo", "obbligatorieta", "alert", "modale"]) assert.ok(K.listTemplates(root).some((t) => t.id === id));
+  console.log("✓ bootstrap, profilo dello stack e template");
+
+  // ---------- similar cases: git + a fake Azure CLI
+  step("storico: git, PR, work item e commenti di review (az finto)");
+  const sha = (dir, t) => git(dir, "log", "--format=%H", "-n1", "--grep", t);
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), "plan-kit-az-"));
+  const fake = path.join(path.dirname(fileURLToPath(import.meta.url)), "fake-az.mjs");
+  write(bin, "az", `#!/bin/sh\nexec node "${fake}" "$@"\n`); fs.chmodSync(path.join(bin, "az"), 0o755);
+  write(bin, "az.cmd", `@node "${fake}" %*\r\n`);
+  const dataFile = path.join(bin, "data.json");
+  const wi = (id, title, type = "User Story") => ({ id, fields: { "System.Title": title, "System.WorkItemType": type, "System.State": "Closed", "System.Tags": "anagrafica", "System.Description": `<p>${title}</p>` } });
+  write(bin, "data.json", JSON.stringify({
+    prs: {
+      "customer-service": [
+        { pullRequestId: 45, title: "AB#1201 Campo partita IVA", description: "Aggiunge la partita IVA", closedDate: "2026-03-11T10:00:00Z", lastMergeCommit: { commitId: sha(cs, "AB#1201") }, sourceRefName: "refs/heads/feature/1201" },
+        { pullRequestId: 52, title: "Partita IVA obbligatoria", description: "", closedDate: "2026-03-15T10:00:00Z", lastMergeCommit: { commitId: sha(cs, "AB#1250") }, sourceRefName: "refs/heads/feature/1250" },
+      ],
+      "web-portal": [{ pullRequestId: 17, title: "Scheda cliente: partita IVA", description: "Related AB#1201", closedDate: "2026-03-12T10:00:00Z", lastMergeCommit: { commitId: sha(wp, "AB#1201") }, sourceRefName: "refs/heads/feature/vat" }],
+    },
+    workItems: { 1201: wi(1201, "Aggiungere la partita IVA nella scheda cliente"), 1250: wi(1250, "Partita IVA obbligatoria per i nuovi clienti"), 1300: wi(1300, "Email del cliente"), 1310: wi(1310, "Telefono del cliente") },
+    threads: {
+      "customer-service:45": [
+        { comments: [{ commentType: "text", content: "Manca il rollback nel changeset", author: {} }], threadContext: { filePath: "/src/main/resources/db/changelog/changes/20260310-add-vat.yaml" } },
+        { comments: [{ commentType: "system", content: "Mario ha votato 10" }] },
+        { comments: [{ commentType: "text", content: "LGTM" }] },
+      ],
+      "web-portal:17": [{ comments: [{ commentType: "text", content: "Usa la chiave i18n customer.form.vat, non testo fisso @<1234-abcd>" }] }],
+    },
+  }));
+  process.env.PATH = bin + path.delimiter + process.env.PATH;
+  process.env.FAKE_AZ_DATA = dataFile;
+  const r2 = K.instantiate(root, "campo", { id: "5001", params: { entity: "Customer", field: "fiscalCode", label: "Codice fiscale", screen: "Scheda cliente", required: "sì", existingData: "obbligatorio solo da ora" } });
+  assert.ok(!r2.missing, JSON.stringify(r2.missing)); K.savePlan(root, r2.plan);
+  let h = await K.buildHistory(root);
+  assert.equal(h.status.azure, "ok", JSON.stringify(h.status));
+  assert.equal(h.status.via, "Azure CLI");
+  const vat = h.cases.find((c) => c.id === "t:1201");
+  assert.deepEqual(vat.repos.sort(), ["customer-service", "web-portal"]);
+  assert.equal(vat.title, "Aggiungere la partita IVA nella scheda cliente", "titolo dal work item");
+  assert.deepEqual(vat.prs.map((p) => p.id).sort(), [17, 45]);
+  assert.ok(vat.prs[0].url.startsWith("https://dev.azure.com/acme/Billing/_git/"));
+  assert.ok(vat.kinds.includes("campo"));
+  assert.deepEqual(vat.reviews.map((r) => r.text).sort(), ["Manca il rollback nel changeset", "Usa la chiave i18n customer.form.vat, non testo fisso @…"], "niente voti, niente LGTM, niente id");
+  const req = h.cases.find((c) => c.id === "t:1250");
+  assert.ok(req.prs.some((p) => p.id === 52), "PR collegata dal nome del branch");
+  assert.deepEqual(req.kinds, ["obbligatorieta"]);
+  assert.ok(h.cases.some((c) => c.id === "plan:5000" && c.template === "campo"), "anche i piani plan-kit sono casi");
+
+  step("seconda ricostruzione: Azure in cache");
+  const log = () => fs.readFileSync(dataFile + ".log", "utf8").split("\n").filter(Boolean);
+  const before = log();
+  h = await K.buildHistory(root);
+  const added = log().slice(before.length);
+  assert.ok(!added.some((l) => l.includes("workitemsbatch") || l.includes("pullRequestThreads")), added.join("\n"));
+  process.env.FAKE_AZ_FAIL = "1";
+  h = await K.buildHistory(root);
+  assert.match(h.status.azure, /^saltato: .*az login/);
+  assert.equal(h.cases.find((c) => c.id === "t:1201").reviews.length, 2, "senza login restano i dati in cache");
+  delete process.env.FAKE_AZ_FAIL;
+
+  step("ricerca dei casi simili");
+  let found = K.similar(h, { text: "Aggiungere il codice SAP alla scheda cliente", kind: "campo", exclude: ["plan:5000", "plan:5001"] });
+  assert.equal(found[0].case.id, "t:1201", found.map((x) => `${x.case.id} ${x.score}`).join(" · "));
+  found = K.similar(h, { text: "rendere obbligatoria la partita IVA", exclude: ["plan:5000", "plan:5001"] });
+  assert.equal(found[0].case.id, "t:1250");
+  const text = K.formatCases(K.similar(h, { text: "partita IVA cliente", kind: "campo", limit: 1 }));
+  assert.match(text, /\[1201\] Aggiungere la partita IVA[\s\S]*PR 45 \(customer-service\)[\s\S]*review: «Manca il rollback/);
+  assert.ok(text.length < 700, `forma breve: ${text.length} caratteri`);
+  const saved = K.similarForPlan(root, K.loadPlan(root, "5000"));
+  assert.equal(saved.cases.find((c) => c.source !== "plan").id, "t:1201", saved.cases.map((c) => `${c.id} ${c.score}`).join(" · "));
+  assert.ok(!saved.cases.some((c) => c.id === "plan:5000"), "mai il piano stesso");
+  assert.deepEqual(K.lessonsFor(root, "5000", "customer-service"), ["Manca il rollback nel changeset (20260310-add-vat.yaml)"]);
+  const p5000 = K.loadPlan(root, "5000");
+  const withLessons = K.unitPrompt(p5000, "customer-service", ["T2"], { lessons: K.lessonsFor(root, "5000", "customer-service") });
+  assert.match(withLessons, /## Reviewers asked for these on similar past changes[\s\S]*rollback/);
+  assert.ok(K.loadSimilar(root, "5000").cases.some((c) => c.ticket === "1201"));
+  assert.ok(K.planData(root, "5000").similar.cases.some((c) => c.id === "t:1201"), "la pagina riceve i casi simili");
+
+  step("statistiche per tipo di modifica dentro i template");
+  const st = K.kindStats(h, "campo");
+  assert.equal(st.cases, 3, JSON.stringify(h.cases.filter((c) => c.kinds.includes("campo")).map((c) => c.id)));
+  const exp = st.categories.find((c) => c.name === "export o report");
+  assert.equal(exp.count, 2);
+  const r3 = K.instantiate(root, "campo", { id: "5002", params: { entity: "Customer", field: "iban", label: "IBAN", screen: "Scheda cliente" } });
+  const checks = r3.plan.assumptions.filter((a) => a.source === "history");
+  assert.equal(checks.length, 1, JSON.stringify(checks));
+  assert.match(checks[0].text, /in 2 modifiche su 3 di questo tipo avete toccato anche export o report \(es\. customer-service\/src\/main\/java\/com\/acme\/customer\/export\/CustomerExcelExport\.java\)/);
+  assert.ok(K.validatePlan(r3.plan).ok);
+  const r4 = K.instantiate(root, "campo", { id: "5003", params: { entity: "Customer", field: "pec", label: "PEC", screen: "Scheda cliente", required: "sì" } });
+  assert.equal(r4.missing.find((m) => m.id === "existingData").history, "obbligatorio solo da ora 1/1", "suggerimento dai piani passati");
+  console.log("✓ casi simili e storico (Azure CLI)");
+
+  // ---------- the Azure DevOps MCP server of opencode (current tool names), called from plan-kit's code
+  step("storico tramite l'MCP Azure DevOps: PR, PR per commit, work item, commenti, ricerca");
+  const D = JSON.parse(fs.readFileSync(dataFile, "utf8"));
+  const mcpCalls = [];
+  const trimmed = (p) => ({ pullRequestId: p.pullRequestId, title: p.title, status: "completed", closedDate: p.closedDate, sourceRefName: p.sourceRefName, repository: { name: "x" }, createdBy: { displayName: "Mario Rossi" } });
+  const asText = (x) => ({ content: [{ type: "text", text: JSON.stringify(x, null, 2) }] });
+  const fakeTool = (id, fn) => ({ id, name: id, execute: async (input, ctx) => { mcpCalls.push({ id, input, session: ctx.sessionID }); return asText(fn(input)); } });
+  const mcpTools = [
+    { id: "read", execute: async () => ({}) },
+    fakeTool("azure-devops_repo_pull_request", (i) => {
+      if (i.action === "list") return (D.prs[i.repositoryId] ?? []).map(trimmed);
+      if (i.action === "list_by_commits") return { results: [Object.fromEntries(i.commits.flatMap((c) => (D.prs[i.repository] ?? []).filter((p) => p.lastMergeCommit.commitId === c).map((p) => [c, [trimmed(p)]])))] };
+      throw new Error("azione non prevista");
+    }),
+    fakeTool("azure-devops_repo_pull_request_thread", (i) => (D.threads[`${i.repositoryId}:${i.pullRequestId}`] ?? []).map((t) => ({ ...t, comments: t.comments.map((c) => ({ ...c, commentType: c.commentType === "text" ? 1 : 3 })) }))),
+    fakeTool("azure-devops_wit_work_item", (i) => i.action === "get_batch" ? i.ids.map((id) => D.workItems[id]).filter(Boolean) : { ...D.workItems[i.id], relations: [{ rel: "System.LinkTypes.Hierarchy-Forward", url: "https://x/_apis/wit/workItems/1202" }] }),
+    fakeTool("azure-devops_search_workitem", () => ({ count: 2, results: [{ fields: { "system.id": "999", "system.title": "Partita IVA per i clienti esteri", "system.workitemtype": "User Story", "system.state": "Closed" } }, { fields: { "system.id": "1201", "system.title": "Aggiungere la partita IVA" } }] })),
+  ];
+  const client = K.mcpAzure(mcpTools, { sessionID: "ses_x", agent: "plan-architect", messageID: "m1", id: "call1" });
+  assert.equal(client.kind, "mcp"); assert.equal(client.server, "azure-devops");
+  fs.rmSync(K.historyFile(root));
+  h = await K.buildHistory(root, { client });
+  assert.equal(h.status.azure, "ok", JSON.stringify(h.status)); assert.equal(h.status.via, "MCP azure-devops");
+  const vat2 = h.cases.find((c) => c.id === "t:1201");
+  assert.deepEqual(vat2.prs.map((p) => p.id).sort(), [17, 45], "PR 17 senza ticket trovata con le PR per commit");
+  assert.equal(vat2.title, "Aggiungere la partita IVA nella scheda cliente");
+  assert.deepEqual(vat2.reviews.map((r) => r.text).sort(), ["Manca il rollback nel changeset", "Usa la chiave i18n customer.form.vat, non testo fisso @…"]);
+  assert.ok(mcpCalls.every((c) => c.session === "ses_x"), "chiamate nella sessione dello strumento");
+  assert.ok(mcpCalls.some((c) => c.input.action === "list" && c.input.status === "Completed" && c.input.project === "Billing"));
+  assert.ok(mcpCalls.some((c) => c.input.action === "list" && c.input.fullResponse === true), "commenti con il tipo (testo o sistema)");
+  const n = mcpCalls.length;
+  await K.buildHistory(root, { client });
+  assert.ok(!mcpCalls.slice(n).some((c) => c.input.action === "get_batch" || c.input.action === "list_by_commits" || c.id.endsWith("thread")), "seconda volta: solo l'elenco delle PR");
+  const withAzure = await K.addAzureMatches(root, K.similarForPlan(root, K.loadPlan(root, "5000")), client, "Codice SAP nella scheda cliente");
+  const wi999 = withAzure.cases.find((c) => c.ticket === "999");
+  assert.ok(wi999 && wi999.foundBy === "ricerca Azure" && wi999.workItem.url.endsWith("/_workitems/edit/999"));
+  assert.equal(withAzure.cases.filter((c) => c.ticket === "1201").length, 1, "nessun doppione");
+  assert.ok(K.loadSimilar(root, "5000").cases.some((c) => c.ticket === "999"), "salvato accanto al piano");
+  const one = await client.workItem({ url: "https://dev.azure.com/acme", project: "Billing", repo: "x" }, 1201);
+  assert.equal(one.data.title, "Aggiungere la partita IVA nella scheda cliente"); assert.deepEqual(one.data.children, [1202]);
+  step("nomi vecchi degli strumenti MCP");
+  const old = K.mcpAzure([
+    fakeTool("ado_repo_list_pull_requests_by_repo_or_project", (i) => (D.prs[i.repositoryId] ?? []).map(trimmed)),
+    fakeTool("ado_repo_list_pull_request_threads", () => []),
+    fakeTool("ado_wit_get_work_items_batch_by_ids", (i) => i.ids.map((id) => D.workItems[id]).filter(Boolean)),
+  ], { sessionID: "s" });
+  const prsOld = await old.prs({ url: "https://dev.azure.com/acme", project: "Billing", repo: "customer-service" });
+  assert.deepEqual(prsOld.data.map((p) => p.id), [45, 52]);
+  assert.equal((await old.workItems({ url: "https://dev.azure.com/acme", project: "Billing", repo: "x" }, [1250])).data[1250].title, "Partita IVA obbligatoria per i nuovi clienti");
+  assert.equal(old.prsByCommits, null); assert.equal(old.search, null);
+  assert.equal(K.mcpAzure([{ id: "read" }], {}), null, "senza MCP Azure: si usa az");
+  console.log("✓ casi simili e storico (MCP Azure DevOps)");
+}
+
+// ======================= 4. the opencode plugin with a fake context
+{
+  const root = workspace();
+  const plan = structuredClone(PLAN);
+  plan.contracts.find((c) => c.id === "C-API").body += " v2";
+  plan.todos.find((t) => t.id === "T3").doneWhen = [{ run: has("src/main/java/app/CustomerDto.java", "code") }];
+  write(root, ".plans/4821/plan.json", JSON.stringify(plan));
+  const tools = {}, hooks = {};
+  const sessions = new Map();
+  let n = 0;
+  const ctx = {
+    location: { directory: root },
+    options: { port: 7600 + Math.floor(Math.random() * 300), parallel: 2 },
+    tool: {
+      hook: async (name, cb) => { hooks[name] = cb; return { dispose: async () => {} }; },
+      transform: async (cb) => { cb({ add: (t) => { tools[t.name] = t; } }); return { dispose: async () => {} }; },
+      list: async () => [...Object.values(tools).map((t) => ({ ...t, id: t.name })), { id: "azdo_wit_work_item", execute: async (input, c) => ({ content: [{ type: "text", text: JSON.stringify({ id: input.id, fields: { "System.Title": "Codice SAP", "System.State": "Active", "System.WorkItemType": "User Story", "System.Description": "<p>Serve per <b>SAP</b></p>", "Microsoft.VSTS.Common.AcceptanceCriteria": "<ul><li>admin modifica</li></ul>" }, seen: c.sessionID }) }] }) }],
+    },
+    session: {
+      create: async (input) => { const id = `ses_${++n}`; sessions.set(id, { ...input, done: Promise.resolve() }); return { id }; },
+      prompt: async ({ sessionID, text }) => {
+        const s = sessions.get(sessionID);
+        (s.prompts ??= []).push(text);
+        s.done = (async () => {
+          await new Promise((r) => setTimeout(r, 10));
+          const call = async (name, input) => (await tools[name].execute(input, { sessionID, agent: s.agent })).content;
+          hooks["execute.after"]({ sessionID, tool: "read", input: { filePath: "README.md" }, status: "completed" });
+          if (s.agent === "plan-worker") {
+            let msg = text, cur = null;
+            for (let i = 0; i < 20; i++) {
+              cur = msg.match(/## (T\d+) ·/)?.[1] ?? cur;
+              if (!cur) break;
+              const files = { T1: ["src/main/resources/db/changelog/changes/4821.yaml", "sap_code"], T2: ["src/main/java/app/CustomerController.java", "patchSapCode"], T3: ["src/main/java/app/CustomerDto.java", "code"], T4: ["src/features/customer/SapCodeField.tsx", "x"], T5: ["src/pages/x.tsx", "x"] }[cur];
+              write(s.location.directory, files[0], files[1] + "\n");
+              msg = await call("plan_report", { todo: cur, status: "done", summary: `fatto ${cur}` });
+              if (/Stop now/.test(msg)) break;
+            }
+          } else if (s.agent === "plan-checker") {
+            await call("plan_report", { status: "ok", summary: "verificato", findings: [{ text: "esiste", file: "CustomerController.java:1" }] });
+          } else if (s.agent === "plan-fixer") {
+            assert.match(await call("plan_propose", { plan: "4821", title: "Rinomina", rationale: "test", ops: [{ op: "set", path: "decisions/D1/title", value: "colonna nullable senza backfill" }], target: "D1" }), /proposta/);
+            await call("plan_report", { status: "ok", summary: "proposta pronta" });
+          } else if (s.agent === "plan-guide") {
+            await call("plan_report", { status: "answer", summary: "Per V1 (D2): il PUT resta identico." });
+          }
+        })();
+        return {};
+      },
+      wait: async ({ sessionID }) => { await sessions.get(sessionID).done; },
+      interrupt: async () => {},
+    },
+  };
+
+  const cleanup = await plugin.setup(ctx);
+  for (const t of ["plan_report", "plan_run", "plan_get", "plan_write", "plan_patch", "plan_templates", "plan_from_template", "plan_calibrate", "plan_example"]) assert.ok(tools[t], t);
+  const T = async (name, input) => (await tools[name].execute(input, { sessionID: "user", agent: "build" })).content;
+
+  assert.match(await T("plan_templates", {}), /campo — Nuovo campo/);
+  assert.match(await T("plan_from_template", { template: "alert", id: "7000", params: { screen: "Scheda cliente" } }), /Mancano dei parametri[\s\S]*message/);
+  assert.match(await T("plan_calibrate", { save: true }), /customer-service \(be\)[\s\S]*web-portal \(fe\)/);
+  assert.match(await T("plan_calibrate", {}), /DA LEGGERE: .*README\.md/);
+  assert.match(await T("plan_team", {}), /plan-calibrate/);
+  assert.match(await T("plan_team_write", { team: { be: ["x".repeat(300)] } }), /Non salvato[\s\S]*massimo 220/);
+  assert.match(await T("plan_team_write", { team: { common: ["Testi in italiano"], be: ["Errori come ProblemDetail"], fe: ["Campi con TextField"], glossary: { cliente: "Customer" } } }), /✓ .plans\/team.json · 1 comuni, 1 BE, 1 FE, 1 termini/);
+  assert.match(await T("plan_team", { role: "be" }), /ProblemDetail[\s\S]*cliente = Customer/);
+  const made = await T("plan_from_template", { template: "alert", id: "7000", params: { screen: "Scheda cliente", message: "Fatture scadute", condition: "ci sono fatture scadute" } });
+  assert.match(made, /✓ piano 7000 v1 dal template alert/);
+
+  const url = (await T("plan_open", { plan: "4821" })).replace("Apri: ", "");
+  const u = new URL(url), token = u.searchParams.get("t");
+  const req = (method, p, body) => new Promise((resolve, reject) => {
+    const r = http.request({ host: "127.0.0.1", port: u.port, path: p, method, headers: { "x-plan-token": token, "content-type": "application/json", host: `127.0.0.1:${u.port}` } }, (res) => {
+      let b = ""; res.on("data", (d) => (b += d)); res.on("end", () => resolve({ code: res.statusCode, body: b.startsWith("{") || b.startsWith("[") ? JSON.parse(b) : b }));
+    });
+    r.on("error", reject); if (body) r.write(JSON.stringify(body)); r.end();
+  });
+  assert.equal(await new Promise((res) => http.get({ host: "127.0.0.1", port: u.port, path: "/api/plans/4821/data" }, (r) => res(r.statusCode))), 401);
+  assert.equal((await req("GET", "/plans/4821?t=" + token)).code, 200);
+  let r = await req("POST", "/api/plans/4821/patch", { ops: [{ op: "set", path: "decisions/D1/status", value: "approved" }, { op: "set", path: "decisions/D2/status", value: "approved" }], reason: "test" });
+  assert.equal(r.body.version, 2);
+  assert.equal((await req("POST", "/api/plans/4821/patch", { ops: [{ op: "set", path: "todos/T1/repo", value: "nope" }] })).code, 422);
+  const checkRun = (await req("POST", "/api/plans/4821/agent", { kind: "check", target: "EV1" })).body.runId;
+  await req("POST", "/api/plans/4821/agent", { kind: "ask", text: "Perché D2?" });
+  await req("POST", "/api/plans/4821/agent", { kind: "alt", target: "D1" });
+  await new Promise((res) => setTimeout(res, 300));
+  const run = (await req("GET", `/api/plans/4821/runs/${checkRun}`)).body;
+  assert.equal(run.status, "ok"); assert.ok(run.log.some((l) => l.line.includes("read README.md")));
+  let data = (await req("GET", "/api/plans/4821/data")).body;
+  assert.ok(data.state.runs.some((x) => x.kind === "ask" && x.status === "answer"));
+  r = await req("POST", `/api/plans/4821/proposals/${data.proposals[0].id}/apply`); assert.equal(r.body.version, 3);
+  r = await req("GET", "/api/plans/4821/packets/T2"); assert.ok(r.body.step.includes("## T2") && r.body.shared.includes("# Plan 4821"));
+  r = await req("POST", "/api/plans/4821/run", {}); assert.equal(r.code, 202);
+  for (let i = 0; i < 150; i++) { await new Promise((res) => setTimeout(res, 100)); data = (await req("GET", "/api/plans/4821/data")).body; if (["done", "needs-attention"].includes(data.state.execution.status)) break; }
+  assert.equal(data.state.execution.status, "done", JSON.stringify(data.state.todos));
+  const workers = [...sessions.values()].filter((s) => s.agent === "plan-worker");
+  assert.equal(workers.length, 3, "una sessione per repo + la seconda ondata per T5");
+  assert.equal(workers[0].permissions[0].effect, "deny");
+  const bePrompt = workers.find((w) => w.location.directory.endsWith("customer-service")).prompts[0];
+  assert.ok(bePrompt.includes("## Team conventions") && bePrompt.includes("ProblemDetail") && !bePrompt.includes("Campi con TextField"), "al BE solo la parte comune e BE");
+  assert.match(await T("plan_status", { plan: "4821" }), /T5 done/);
+  assert.match(await T("plan_similar", { text: "codice SAP" }), /plan_history/);
+  const wiOut = await T("plan_workitem", { id: 4821 });
+  assert.match(wiOut, /"title": ?"Codice SAP"[\s\S]*"description": ?"Serve per SAP"[\s\S]*"acceptance": ?"admin modifica"/);
+  assert.match(await T("plan_history", { azure: false }), /✓ \.plans\/history\.json · \d+ casi .*Azure: non usato/);
+  assert.match(await T("plan_similar", { text: "codice SAP cliente" }), /Codice cliente SAP|SAP/);
+  r = await req("POST", "/api/plans/7000/similar", {}); assert.equal(r.code, 200); assert.ok(Array.isArray(r.body.cases));
+  await cleanup();
+  console.log("✓ plugin");
+}
+console.log("TUTTO OK");

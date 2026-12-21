@@ -1,0 +1,470 @@
+{
+  "id": "4821",
+  "version": 1,
+  "status": "draft",
+  "title": "Aggiungere «Codice SAP» a Customer (Scheda cliente)",
+  "why": "La fatturazione deve collegare ogni cliente al suo codice SAP.",
+  "risk": "low",
+  "links": [],
+  "template": {
+    "id": "campo",
+    "params": {
+      "beRepo": "customer-service",
+      "feRepo": "web-portal",
+      "entity": "Customer",
+      "field": "sapCode",
+      "label": "Codice SAP",
+      "screen": "Scheda cliente",
+      "required": "sì",
+      "existingData": "obbligatorio solo da ora",
+      "unique": "sì",
+      "visibleBy": "admin e operator",
+      "why": "La fatturazione deve collegare ogni cliente al suo codice SAP.",
+      "type": "testo",
+      "maxLength": "255",
+      "editableBy": "chi oggi modifica Customer",
+      "inList": "no",
+      "layers": "fe+be",
+      "e2e": "sì",
+      "table": "customer",
+      "column": "sap_code"
+    },
+    "calibrated": true
+  },
+  "repos": {
+    "customer-service": "customer-service",
+    "web-portal": "web-portal"
+  },
+  "acceptance": [
+    {
+      "id": "AC1",
+      "text": "In «Scheda cliente» c'è «Codice SAP»: chi può modificarlo lo inserisce, salva e lo ritrova dopo il ricaricamento"
+    },
+    {
+      "id": "AC2",
+      "text": "Senza «Codice SAP» non si salva: errore chiaro sul campo"
+    },
+    {
+      "id": "AC3",
+      "text": "Chi non è tra «admin e operator» non vede il campo"
+    },
+    {
+      "id": "AC4",
+      "text": "Due Customer non possono avere lo stesso «Codice SAP»"
+    }
+  ],
+  "constraints": [
+    {
+      "id": "V1",
+      "text": "Le API restano compatibili con i client esistenti",
+      "source": "team",
+      "verifiedBy": "contratto C-API + test del DTO"
+    },
+    {
+      "id": "V2",
+      "text": "Deploy senza downtime: il nuovo schema DB funziona anche con il backend attuale",
+      "source": "team",
+      "verifiedBy": "contratto C-DB"
+    },
+    {
+      "id": "V3",
+      "text": "Nessun testo fisso nel codice: etichette ed errori in i18n",
+      "source": "team",
+      "verifiedBy": "lint + revisione"
+    }
+  ],
+  "decisions": [
+    {
+      "id": "D1",
+      "layer": "DB",
+      "title": "Colonna nullable; obbligatorio solo in API e FE per creazioni e modifiche",
+      "why": "I record storici restano validi; l'obbligo vale da adesso.",
+      "rejected": "NOT NULL a DB (romperebbe i record esistenti).",
+      "covers": [
+        "AC2",
+        "V2"
+      ],
+      "status": "proposed"
+    },
+    {
+      "id": "D2",
+      "layer": "API",
+      "title": "Richiesta senza sapCode → 400: va bene solo se nessun altro client chiama l'API",
+      "why": "Rendere obbligatorio un campo nuovo nella richiesta è una breaking change per i client che non lo mandano (V1).",
+      "rejected": "Default lato server quando manca.",
+      "covers": [
+        "AC2",
+        "V1"
+      ],
+      "status": "proposed"
+    },
+    {
+      "id": "D3",
+      "layer": "FE",
+      "title": "Campo con TextField del design system, validazione zod",
+      "why": "Stessi componenti e stessa validazione del resto del form.",
+      "covers": [
+        "AC1"
+      ],
+      "status": "approved",
+      "approvedBy": "template"
+    },
+    {
+      "id": "D4",
+      "layer": "DB/API",
+      "title": "Indice unico a DB e 409 dall'API con errore sul campo",
+      "why": "L'unicità la garantisce il DB; l'API la traduce in un errore leggibile.",
+      "rejected": "Controllo solo applicativo (race condition).",
+      "covers": [
+        "AC4"
+      ],
+      "status": "approved",
+      "approvedBy": "template"
+    }
+  ],
+  "contracts": [
+    {
+      "id": "C-DB",
+      "kind": "db",
+      "title": "Colonna sap_code",
+      "body": "tabella customer: + sap_code VARCHAR(255) NULL\n+ indice unico ux_customer_sap_code su (sap_code)\nrollback: drop della colonna e dell'indice",
+      "producer": "T1",
+      "consumers": [
+        "T2"
+      ]
+    },
+    {
+      "id": "C-API",
+      "kind": "api",
+      "title": "sapCode nelle API di Customer",
+      "body": "CustomerDto (lettura e salvataggio): + \"sapCode\": string   // Java: String\nsalvataggio: sapCode obbligatorio, massimo 255 caratteri\nvalore già usato da un altro Customer → 409 con errore sul campo sapCode",
+      "producer": "T2",
+      "consumers": [
+        "T4"
+      ]
+    },
+    {
+      "id": "C-UI",
+      "kind": "other",
+      "title": "Campo in «Scheda cliente»",
+      "body": "«Scheda cliente» · «Codice SAP» (TextField)\nvisibile a: admin e operator · modificabile da: chi oggi modifica Customer\nvalidazione: obbligatorio, massimo 255 caratteri\ntesti i18n: etichetta + messaggi di errore",
+      "producer": "T4",
+      "consumers": [
+        "T5"
+      ]
+    }
+  ],
+  "impact": [
+    {
+      "repo": "customer-service",
+      "layer": "DB",
+      "note": "1 changeset"
+    },
+    {
+      "repo": "customer-service",
+      "layer": "API",
+      "note": "entità, DTO, mapper, validazione"
+    },
+    {
+      "repo": "web-portal",
+      "layer": "UI",
+      "note": "campo in Scheda cliente"
+    },
+    {
+      "repo": "web-portal",
+      "layer": "Test",
+      "note": "story, unit, e2e"
+    }
+  ],
+  "todos": [
+    {
+      "id": "T1",
+      "repo": "customer-service",
+      "group": "Backend",
+      "text": "Changeset Liquibase: sap_code su customer",
+      "instructions": "Nuovo file nella cartella dei changelog, stesso formato e stessa convenzione di nome degli ultimi file. Includilo nel master se il master non usa includeAll. Rollback obbligatorio. Esattamente come C-DB.",
+      "refs": [
+        "D1",
+        "D4",
+        "C-DB",
+        "V2"
+      ],
+      "allowedFiles": [
+        "src/main/resources/db/changelog/**"
+      ],
+      "read": [
+        "src/main/resources/db/changelog/db.changelog-master.yaml"
+      ],
+      "doneWhen": [
+        {
+          "run": "./mvnw -q -DskipTests compile",
+          "label": "compila"
+        }
+      ],
+      "dependsOn": []
+    },
+    {
+      "id": "T2",
+      "repo": "customer-service",
+      "group": "Backend",
+      "text": "Customer: sapCode in entità, DTO, mapper e validazione",
+      "instructions": "Segui C-API. Campo String nell'entità (colonna sap_code), nei DTO di lettura e salvataggio e nel mapper. Validazione: obbligatorio, massimo 255 caratteri. Aggiungi o estendi i test del mapping e della validazione.",
+      "refs": [
+        "D2",
+        "D4",
+        "C-DB",
+        "C-API",
+        "V1",
+        "AC1",
+        "AC2",
+        "AC4"
+      ],
+      "dependsOn": [
+        "T1"
+      ],
+      "allowedFiles": [
+        "src/main/java/**/Customer.java",
+        "src/main/java/**/Customer*Dto.java",
+        "src/main/java/**/Customer*Mapper*.java",
+        "src/test/java/**/Customer*",
+        "src/main/java/**/Customer*Service*.java"
+      ],
+      "doneWhen": [
+        {
+          "run": "./mvnw -q -DskipTests compile",
+          "label": "compila"
+        },
+        {
+          "run": "./mvnw -q test -Dtest={javaTests} -Dsurefire.failIfNoSpecifiedTests=false",
+          "label": "test delle classi toccate"
+        },
+        {
+          "run": "./mvnw -q checkstyle:check",
+          "label": "checkstyle"
+        }
+      ],
+      "read": []
+    },
+    {
+      "id": "T4",
+      "repo": "web-portal",
+      "group": "Frontend",
+      "text": "«Codice SAP» in «Scheda cliente»: tipo API, campo, validazione, testi",
+      "instructions": "Trova la schermata «Scheda cliente» (titolo, rotta o testo i18n). Aggiorna tipo/client API secondo C-API, aggiungi il campo con TextField (@acme/ui), validazione zod: obbligatorio, massimo 255 caratteri. Etichetta ed errori in i18n. Visibile a: admin e operator; modificabile da: chi oggi modifica Customer.",
+      "refs": [
+        "D3",
+        "C-API",
+        "C-UI",
+        "V3",
+        "AC1",
+        "AC2",
+        "AC3"
+      ],
+      "allowedFiles": [
+        "src/features/**",
+        "src/**/api/**",
+        "src/locales/en.json",
+        "src/locales/it.json"
+      ],
+      "doneWhen": [
+        {
+          "run": "npx tsc --noEmit -p .",
+          "label": "tipi"
+        },
+        {
+          "run": "npx eslint {tsFiles}",
+          "label": "lint dei file toccati"
+        },
+        {
+          "run": "npx vitest related {tsFiles} --run",
+          "label": "test collegati"
+        }
+      ],
+      "read": [],
+      "dependsOn": []
+    },
+    {
+      "id": "T5",
+      "repo": "web-portal",
+      "group": "Frontend",
+      "text": "Story e test unitari di «Codice SAP»",
+      "instructions": "Story con il campo vuoto, compilato e in errore (se esiste la story della schermata o del form, estendila). Test unitario della validazione.",
+      "refs": [
+        "C-UI",
+        "AC1",
+        "AC2"
+      ],
+      "dependsOn": [
+        "T4"
+      ],
+      "allowedFiles": [
+        "src/features/**/*.stories.*",
+        "src/features/**/*.test.*",
+        "src/**/*.stories.tsx",
+        "src/**/*.test.tsx"
+      ],
+      "doneWhen": [
+        {
+          "run": "npx eslint {tsFiles}",
+          "label": "lint"
+        },
+        {
+          "run": "npx vitest related {tsFiles} --run",
+          "label": "test"
+        }
+      ],
+      "read": []
+    },
+    {
+      "id": "T6",
+      "repo": "web-portal",
+      "group": "Test end-to-end",
+      "text": "Test e2e di «Codice SAP»",
+      "instructions": "Un file di spec per i test E1–E4 del piano, con le fixture e gli helper già presenti. Non serve eseguirli qui: girano a fine piano o dal bottone del test.",
+      "refs": [
+        "AC1",
+        "AC2",
+        "AC3",
+        "AC4"
+      ],
+      "dependsOn": [
+        "T4"
+      ],
+      "allowedFiles": [
+        "e2e/**"
+      ],
+      "doneWhen": [
+        {
+          "run": "npx eslint {tsFiles}",
+          "label": "lint della spec"
+        }
+      ],
+      "read": []
+    }
+  ],
+  "tests": [
+    {
+      "id": "E1",
+      "repo": "web-portal",
+      "type": "new",
+      "text": "Chi può modificarlo inserisce «Codice SAP», salva, ricarica: il valore resta",
+      "covers": [
+        "AC1"
+      ],
+      "run": "npx playwright test -g \"Codice SAP\""
+    },
+    {
+      "id": "E2",
+      "repo": "web-portal",
+      "type": "new",
+      "text": "Senza «Codice SAP» il salvataggio è bloccato con errore sul campo",
+      "covers": [
+        "AC2"
+      ]
+    },
+    {
+      "id": "E3",
+      "repo": "web-portal",
+      "type": "new",
+      "text": "Chi non è tra «admin e operator» non vede «Codice SAP»",
+      "covers": [
+        "AC3"
+      ]
+    },
+    {
+      "id": "E4",
+      "repo": "web-portal",
+      "type": "new",
+      "text": "Un valore già usato da un altro Customer dà errore sul campo",
+      "covers": [
+        "AC4"
+      ]
+    }
+  ],
+  "rules": [],
+  "assumptions": [
+    {
+      "id": "A1",
+      "text": "Colonna sap_code sulla tabella customer: confermare la convenzione dei nomi DB"
+    },
+    {
+      "id": "C1",
+      "kind": "check",
+      "text": "Il campo serve anche in export, report o stampe?"
+    },
+    {
+      "id": "C2",
+      "kind": "check",
+      "text": "Va nei filtri o nella ricerca della lista?"
+    },
+    {
+      "id": "C3",
+      "kind": "check",
+      "text": "Il sistema legacy legge o scrive customer? Una colonna in più gli crea problemi?"
+    },
+    {
+      "id": "C4",
+      "kind": "check",
+      "text": "Serve nello storico/audit delle modifiche?"
+    },
+    {
+      "id": "C5",
+      "kind": "check",
+      "text": "Altri client oltre al nostro FE usano le API di Customer?"
+    }
+  ],
+  "evidence": [
+    {
+      "id": "EV1",
+      "claim": "Esiste l'entità Customer",
+      "type": "grep",
+      "repo": "customer-service",
+      "path": "src/main/java/**/Customer.java",
+      "pattern": "class Customer\\b"
+    },
+    {
+      "id": "EV2",
+      "claim": "Il master dei changelog è dove dice il profilo",
+      "type": "file",
+      "repo": "customer-service",
+      "path": "src/main/resources/db/changelog/db.changelog-master.yaml"
+    },
+    {
+      "id": "EV3",
+      "claim": "Customer non ha già un campo sapCode",
+      "type": "none"
+    },
+    {
+      "id": "EV4",
+      "claim": "La schermata «Scheda cliente» esiste nel FE",
+      "type": "grep",
+      "repo": "web-portal",
+      "path": "src/**/*.{ts,tsx,json}",
+      "pattern": "Scheda cliente"
+    }
+  ],
+  "anchors": [],
+  "finalChecks": {
+    "customer-service": [
+      {
+        "run": "./mvnw -q verify",
+        "label": "build completa"
+      }
+    ],
+    "web-portal": [
+      {
+        "run": "npx tsc --noEmit -p .",
+        "label": "tipi"
+      }
+    ]
+  },
+  "history": [
+    {
+      "version": 1,
+      "at": "2026-12-20T18:39:53.354Z",
+      "by": "template campo",
+      "reason": "piano generato dal template",
+      "ops": []
+    }
+  ]
+}

@@ -1,0 +1,105 @@
+// What agents receive. One session per repo: the shared context once, then one todo at a time.
+import { hash, byId, clip } from "./util.mjs";
+
+// Everything a todo depends on. Its hash decides what must run again after a plan change.
+export function buildPacket(plan, todoId) {
+  const t = byId(plan.todos, todoId);
+  if (!t) throw new Error(`Voce ${todoId} non trovata`);
+  const refs = new Set(t.refs ?? []);
+  const contracts = (plan.contracts ?? []).filter((c) => refs.has(c.id) || c.producer === t.id || c.consumers?.includes(t.id));
+  return {
+    plan: plan.id,
+    todo: t.id,
+    repo: t.repo,
+    text: t.text,
+    instructions: t.instructions ?? "",
+    hint: t.hint ?? "",
+    constraints: (plan.constraints ?? []).map((v) => ({ id: v.id, text: v.text })),
+    decisions: (plan.decisions ?? []).filter((d) => refs.has(d.id) && d.status !== "rejected")
+      .map((d) => ({ id: d.id, title: d.title, why: clip(d.why, 400) })),
+    acceptance: (plan.acceptance ?? []).filter((a) => refs.has(a.id)).map((a) => ({ id: a.id, text: a.text })),
+    contracts: contracts.map((c) => ({ id: c.id, kind: c.kind, title: c.title, body: c.body, role: c.producer === t.id ? "produce" : "consume" })),
+    allowedFiles: t.allowedFiles ?? [],
+    read: t.read ?? [],
+    doneWhen: t.doneWhen ?? [],
+    model: t.model,
+  };
+}
+
+export const packetHash = (packet) => hash({ ...packet, hint: undefined, model: undefined });
+
+// One todo, as sent when it is its turn.
+export function stepText(packet) {
+  const L = [`## ${packet.todo} · ${packet.text}`];
+  if (packet.instructions) L.push(packet.instructions);
+  if (packet.hint) L.push(`Note from the reviewer: ${packet.hint}`);
+  const refs = [...packet.decisions.map((d) => d.id), ...packet.contracts.map((c) => c.id), ...packet.acceptance.map((a) => a.id)];
+  if (refs.length) L.push(`Follows: ${refs.join(", ")}`);
+  L.push(`Edit only: ${packet.allowedFiles.join(", ")}`);
+  if (packet.read.length) L.push(`Start from: ${packet.read.join(", ")}`);
+  if (packet.doneWhen.length) L.push(`Checked by: ${packet.doneWhen.map((d) => d.label ?? d.run).join(" · ")}`);
+  return L.join("\n");
+}
+
+// First message of a repo session: shared context once, the list, and the first todo.
+export function unitPrompt(plan, repo, todoIds, { cwd, example, versions, team, lessons } = {}) {
+  const packets = todoIds.map((id) => buildPacket(plan, id));
+  const decisions = new Map(), contracts = new Map(), acceptance = new Map();
+  for (const p of packets) {
+    for (const d of p.decisions) decisions.set(d.id, d);
+    for (const c of p.contracts) contracts.set(c.id, c);
+    for (const a of p.acceptance) acceptance.set(a.id, a);
+  }
+  const L = [`# Plan ${plan.id} · repo ${repo}${cwd ? ` (${cwd})` : ""}`, plan.title];
+  if (plan.why) L.push(`Why: ${plan.why}`);
+  L.push(`\n## Constraints (all mandatory)\n${(plan.constraints ?? []).map((v) => `- ${v.id}: ${v.text}`).join("\n") || "- none"}`);
+  if (decisions.size) L.push(`\n## Decisions\n${[...decisions.values()].map((d) => `- ${d.id}: ${d.title}${d.why ? ` — ${d.why}` : ""}`).join("\n")}`);
+  if (acceptance.size) L.push(`\n## Acceptance criteria\n${[...acceptance.values()].map((a) => `- ${a.id}: ${a.text}`).join("\n")}`);
+  if (contracts.size) {
+    L.push(`\n## Contracts (fixed — if one cannot work, report status "blocked" with contractChange; never work around it)`);
+    for (const c of contracts.values()) L.push(`### ${c.id} · ${c.title ?? c.kind}\n\`\`\`\n${c.body}\n\`\`\``);
+  }
+  if (team) L.push(`\n## Team conventions (follow them)\n${team}`);
+  if (lessons?.length) L.push(`\n## Reviewers asked for these on similar past changes (get them right first time)\n${lessons.map((x) => `- ${x}`).join("\n")}`);
+  if (versions && Object.keys(versions).length) L.push(`\n## Versions in this repo (write code for these, not for what you remember)\n${Object.entries(versions).map(([k, v]) => `${k} ${v}`).join(" · ")}`);
+  if (example) L.push(`\n## Reference: how this team did the same kind of change\n${example}`);
+  L.push(`\n## Your todos, in this order\n${packets.map((p) => `- ${p.todo}: ${p.text}`).join("\n")}`);
+  L.push(`\n## How to work
+- One todo at a time. Edit only the paths listed for the current todo.
+- When it is done, call plan_report { todo, status: "done", summary (max 3 lines) }.
+  The tool checks your work and answers with the next todo, or with the error to fix. Wait for it.
+- Do not commit, push or switch branches. No refactors outside the todo.
+- When the tool says everything is done, stop.`);
+  L.push(`\n${stepText(packets[0])}`);
+  return L.join("\n");
+}
+
+// A retry sends only what failed.
+export function retryPrompt(failure, hint) {
+  const L = [`Check failed (${failure.kind}). Fix only this, then call plan_report again for the same todo.`];
+  if (failure.command) L.push(`Command: \`${failure.command}\``);
+  if (failure.files?.length) L.push(`Files outside the allowed paths: ${failure.files.join(", ")} — revert them or leave them for another todo.`);
+  if (failure.excerpt) L.push("```\n" + failure.excerpt + "\n```");
+  if (hint) L.push(`Note from the reviewer: ${hint}`);
+  return L.join("\n");
+}
+
+// Read-only slices of the plan for agents.
+export function slicePlan(plan, { section, ids } = {}) {
+  if (!section || section === "summary") {
+    return {
+      id: plan.id, version: plan.version, status: plan.status, title: plan.title, why: plan.why,
+      template: plan.template, repos: plan.repos,
+      acceptance: (plan.acceptance ?? []).map((a) => `${a.id}: ${a.text}`),
+      constraints: (plan.constraints ?? []).map((v) => `${v.id}: ${v.text}`),
+      decisions: (plan.decisions ?? []).map((d) => `${d.id} [${d.status ?? "proposed"}]: ${d.title}`),
+      contracts: (plan.contracts ?? []).map((c) => `${c.id} (${c.kind}): ${c.title ?? ""}`),
+      todos: (plan.todos ?? []).map((t) => `${t.id} [${t.repo}]: ${t.text}${t.dependsOn?.length ? ` ← ${t.dependsOn.join(",")}` : ""}`),
+      tests: (plan.tests ?? []).map((t) => `${t.id}: ${t.text}`),
+      rules: (plan.rules ?? []).map((r) => `${r.id} (${r.engine}) [${r.status ?? "proposed"}]`),
+    };
+  }
+  const list = plan[section];
+  if (!Array.isArray(list)) return plan[section];
+  return ids?.length ? list.filter((x) => ids.includes(x.id)) : list;
+}

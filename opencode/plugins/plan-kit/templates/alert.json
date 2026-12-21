@@ -1,0 +1,560 @@
+{
+  "id": "alert",
+  "title": "Nuovo alert o messaggio in pagina",
+  "description": "Un messaggio (info, avviso, errore, successo) che compare in una schermata quando vale una condizione.",
+  "match": [
+    "alert",
+    "avviso",
+    "messaggio",
+    "banner",
+    "warning",
+    "notifica",
+    "toast"
+  ],
+  "params": [
+    {
+      "id": "screen",
+      "label": "Schermata",
+      "required": true,
+      "example": "Scheda cliente"
+    },
+    {
+      "id": "message",
+      "label": "Testo del messaggio (it)",
+      "required": true,
+      "example": "Il cliente ha fatture scadute"
+    },
+    {
+      "id": "condition",
+      "label": "Quando compare",
+      "required": true,
+      "example": "il cliente ha almeno una fattura scaduta"
+    },
+    {
+      "id": "kind",
+      "label": "Tipo",
+      "options": [
+        "info",
+        "avviso",
+        "errore",
+        "successo"
+      ],
+      "default": "avviso"
+    },
+    {
+      "id": "placement",
+      "label": "Dove",
+      "options": [
+        "in cima alla pagina",
+        "vicino al campo o alla sezione",
+        "toast temporaneo"
+      ],
+      "default": "in cima alla pagina"
+    },
+    {
+      "id": "source",
+      "label": "Da dove viene il dato della condizione",
+      "options": [
+        "dati già in pagina",
+        "serve un dato nuovo dal BE"
+      ],
+      "default": "dati già in pagina"
+    },
+    {
+      "id": "entity",
+      "label": "Entità che porta il dato",
+      "required": true,
+      "example": "Customer",
+      "if": {
+        "param": "source",
+        "eq": "serve un dato nuovo dal BE"
+      }
+    },
+    {
+      "id": "flag",
+      "label": "Nome del dato nel DTO (camelCase)",
+      "required": true,
+      "example": "hasOverdueInvoices",
+      "if": {
+        "param": "source",
+        "eq": "serve un dato nuovo dal BE"
+      }
+    },
+    {
+      "id": "dismissible",
+      "label": "Si può chiudere",
+      "options": [
+        "no",
+        "sì, per la sessione"
+      ],
+      "default": "no"
+    },
+    {
+      "id": "roles",
+      "label": "Chi lo vede",
+      "default": "tutti"
+    },
+    {
+      "id": "action",
+      "label": "Azione nel messaggio (link o bottone)",
+      "default": "nessuna"
+    },
+    {
+      "id": "e2e",
+      "label": "Test end-to-end",
+      "options": [
+        "sì",
+        "no"
+      ],
+      "default": "no"
+    },
+    {
+      "id": "why",
+      "label": "Perché (dal work item)",
+      "default": ""
+    },
+    {
+      "id": "beRepo",
+      "label": "Repo backend",
+      "required": true,
+      "if": {
+        "param": "source",
+        "eq": "serve un dato nuovo dal BE"
+      }
+    },
+    {
+      "id": "feRepo",
+      "label": "Repo frontend",
+      "required": true
+    }
+  ],
+  "derive": {
+    "component": [
+      {
+        "if": {
+          "param": "placement",
+          "eq": "toast temporaneo"
+        },
+        "value": "{{fe.components.toast.name}} ({{fe.components.toast.from}})"
+      },
+      {
+        "value": "{{fe.components.alert.name}} ({{fe.components.alert.from}})"
+      }
+    ],
+    "role": [
+      {
+        "if": {
+          "param": "kind",
+          "eq": "errore"
+        },
+        "value": "role=\"alert\""
+      },
+      {
+        "value": "role=\"status\""
+      }
+    ],
+    "actionText": [
+      {
+        "if": {
+          "param": "action",
+          "eq": "nessuna"
+        },
+        "value": ""
+      },
+      {
+        "value": " · azione: {{action}}"
+      }
+    ]
+  },
+  "plan": {
+    "title": "Alert «{{message}}» in «{{screen}}»",
+    "why": "{{why}}",
+    "risk": "low",
+    "acceptance": [
+      {
+        "id": "AC1",
+        "text": "Quando {{condition}}, in «{{screen}}» compare «{{message}}» ({{kind}}, {{placement}}){{actionText}}"
+      },
+      {
+        "id": "AC2",
+        "text": "Quando la condizione non vale, il messaggio non compare"
+      },
+      {
+        "id": "AC3",
+        "text": "Chiuso, non ricompare fino alla prossima sessione",
+        "if": {
+          "param": "dismissible",
+          "eq": "sì, per la sessione"
+        }
+      },
+      {
+        "id": "AC4",
+        "text": "Lo vede solo: {{roles}}",
+        "if": {
+          "param": "roles",
+          "ne": "tutti"
+        }
+      }
+    ],
+    "constraints": [
+      {
+        "id": "V1",
+        "text": "Testo in i18n, nessuna stringa fissa nel codice",
+        "source": "team",
+        "verifiedBy": "lint + revisione",
+        "if": {
+          "stack": "fe.i18n"
+        }
+      },
+      {
+        "id": "V2",
+        "text": "Componente del design system, accessibile ({{role}})",
+        "source": "team",
+        "verifiedBy": "story + test"
+      },
+      {
+        "id": "V3",
+        "text": "Le API restano compatibili: il dato nuovo è un campo in più",
+        "source": "team",
+        "verifiedBy": "contratto C-API",
+        "if": {
+          "param": "source",
+          "eq": "serve un dato nuovo dal BE"
+        }
+      }
+    ],
+    "decisions": [
+      {
+        "id": "D1",
+        "layer": "FE",
+        "auto": true,
+        "title": "{{component}}, variante {{kind}}",
+        "why": "Stesso componente degli altri messaggi dell'app.",
+        "covers": [
+          "AC1",
+          "V2"
+        ]
+      },
+      {
+        "id": "D2",
+        "layer": "FE",
+        "auto": true,
+        "title": "La condizione si calcola nel FE con i dati già caricati",
+        "why": "Nessuna chiamata in più e nessuna modifica al BE.",
+        "rejected": "Nuovo campo dal BE.",
+        "covers": [
+          "AC1",
+          "AC2"
+        ],
+        "if": {
+          "param": "source",
+          "eq": "dati già in pagina"
+        }
+      },
+      {
+        "id": "D2",
+        "layer": "API",
+        "auto": true,
+        "title": "Il BE calcola {{flag}} e lo manda nel DTO di {{entity}}",
+        "why": "La regola di business resta in un posto solo; il FE mostra soltanto.",
+        "rejected": "Calcolarla nel FE con più chiamate.",
+        "covers": [
+          "AC1",
+          "AC2",
+          "V3"
+        ],
+        "if": {
+          "param": "source",
+          "eq": "serve un dato nuovo dal BE"
+        }
+      },
+      {
+        "id": "D3",
+        "layer": "FE",
+        "auto": true,
+        "title": "La chiusura vale per la sessione (stato locale)",
+        "why": "Niente da salvare a DB.",
+        "rejected": "Chiusura permanente salvata nel BE.",
+        "covers": [
+          "AC3"
+        ],
+        "if": {
+          "param": "dismissible",
+          "eq": "sì, per la sessione"
+        }
+      }
+    ],
+    "contracts": [
+      {
+        "id": "C-API",
+        "kind": "api",
+        "title": "{{flag}} in {{entity}}",
+        "body": "{{entity|pascal}}{{be.dtoSuffix}}: + \"{{flag}}\": boolean   // true quando {{condition}}",
+        "producer": "T1",
+        "consumers": [
+          "T2"
+        ],
+        "if": {
+          "param": "source",
+          "eq": "serve un dato nuovo dal BE"
+        }
+      },
+      {
+        "id": "C-UI",
+        "kind": "other",
+        "title": "Alert in «{{screen}}»",
+        "body": "«{{screen}}» · {{placement}} · {{kind}} · {{component}} · {{role}}\ntesto i18n: «{{message}}»{{actionText}}\nvisibile quando: {{condition}} · ruoli: {{roles}}",
+        "producer": "T2",
+        "consumers": [
+          "T3"
+        ]
+      }
+    ],
+    "impact": [
+      {
+        "repo": "be",
+        "layer": "API",
+        "note": "campo {{flag}}",
+        "if": {
+          "param": "source",
+          "eq": "serve un dato nuovo dal BE"
+        }
+      },
+      {
+        "repo": "fe",
+        "layer": "UI",
+        "note": "alert in {{screen}}"
+      }
+    ],
+    "todos": [
+      {
+        "id": "T1",
+        "repo": "be",
+        "group": "Backend",
+        "if": {
+          "param": "source",
+          "eq": "serve un dato nuovo dal BE"
+        },
+        "text": "{{entity}}: calcolo di {{flag}} e campo nel DTO",
+        "instructions": "Calcola {{flag}} = {{condition}} nel service (o nel mapper se è una pura derivazione dei campi) e aggiungilo al DTO di lettura secondo C-API. Test del calcolo con condizione vera e falsa.",
+        "refs": [
+          "D2",
+          "C-API",
+          "V3",
+          "AC1",
+          "AC2"
+        ],
+        "allowedFiles": [
+          "{{be.globs.dto}}",
+          "{{be.globs.mapper}}",
+          "{{be.globs.service}}",
+          "{{be.globs.tests}}"
+        ],
+        "doneWhen": [
+          {
+            "run": "{{be.compile}}",
+            "label": "compila"
+          },
+          {
+            "run": "{{be.unitTest}}",
+            "label": "test delle classi toccate"
+          }
+        ],
+        "main": true
+      },
+      {
+        "id": "T2",
+        "repo": "fe",
+        "group": "Frontend",
+        "text": "Alert «{{message}}» in «{{screen}}»",
+        "instructions": "Trova la schermata «{{screen}}». Metti la condizione in una funzione o hook piccolo e testabile. Usa {{component}}, variante {{kind}}, {{role}}, testo in i18n{{actionText}}. Visibile a: {{roles}}.",
+        "refs": [
+          "D1",
+          "D2",
+          "D3",
+          "C-API",
+          "C-UI",
+          "V1",
+          "V2",
+          "AC1",
+          "AC2",
+          "AC3",
+          "AC4"
+        ],
+        "allowedFiles": [
+          "{{fe.featureRoot}}/**",
+          "{{fe.globs.api}}",
+          "{{fe.i18n.files}}"
+        ],
+        "doneWhen": [
+          {
+            "run": "{{fe.typecheck}}",
+            "label": "tipi",
+            "if": {
+              "stack": "fe.typecheck"
+            }
+          },
+          {
+            "run": "{{fe.lint}}",
+            "label": "lint",
+            "if": {
+              "stack": "fe.lint"
+            }
+          },
+          {
+            "run": "{{fe.unitTest}}",
+            "label": "test collegati",
+            "if": {
+              "stack": "fe.unitTest"
+            }
+          }
+        ],
+        "main": true
+      },
+      {
+        "id": "T3",
+        "repo": "fe",
+        "group": "Frontend",
+        "text": "Story e test dell'alert",
+        "instructions": "Story con alert visibile e nascosto. Test unitario della condizione (vera, falsa) e, se si chiude, della chiusura.",
+        "refs": [
+          "C-UI",
+          "AC1",
+          "AC2",
+          "AC3"
+        ],
+        "dependsOn": [
+          "T2"
+        ],
+        "allowedFiles": [
+          "{{fe.featureRoot}}/**/*.stories.*",
+          "{{fe.featureRoot}}/**/*.test.*",
+          "{{fe.globs.stories}}",
+          "{{fe.globs.tests}}"
+        ],
+        "doneWhen": [
+          {
+            "run": "{{fe.lint}}",
+            "label": "lint",
+            "if": {
+              "stack": "fe.lint"
+            }
+          },
+          {
+            "run": "{{fe.unitTest}}",
+            "label": "test",
+            "if": {
+              "stack": "fe.unitTest"
+            }
+          }
+        ]
+      },
+      {
+        "id": "T4",
+        "repo": "fe",
+        "group": "Test end-to-end",
+        "if": {
+          "all": [
+            {
+              "param": "e2e",
+              "eq": "sì"
+            },
+            {
+              "stack": "fe.e2e"
+            }
+          ]
+        },
+        "text": "Test e2e dell'alert",
+        "refs": [
+          "AC1",
+          "AC2"
+        ],
+        "dependsOn": [
+          "T2"
+        ],
+        "allowedFiles": [
+          "{{fe.e2eDir}}/**"
+        ],
+        "doneWhen": [
+          {
+            "run": "{{fe.lint}}",
+            "label": "lint della spec",
+            "if": {
+              "stack": "fe.lint"
+            }
+          }
+        ]
+      }
+    ],
+    "tests": [
+      {
+        "id": "E1",
+        "repo": "fe",
+        "type": "new",
+        "text": "Con {{condition}} compare «{{message}}»",
+        "covers": [
+          "AC1"
+        ],
+        "run": "{{fe.e2e}} -g \"{{message}}\"",
+        "if": {
+          "all": [
+            {
+              "param": "e2e",
+              "eq": "sì"
+            },
+            {
+              "stack": "fe.e2e"
+            }
+          ]
+        }
+      },
+      {
+        "id": "E2",
+        "repo": "fe",
+        "type": "new",
+        "text": "Senza la condizione il messaggio non c'è",
+        "covers": [
+          "AC2"
+        ]
+      }
+    ],
+    "evidence": [
+      {
+        "id": "EV1",
+        "claim": "La schermata «{{screen}}» esiste nel FE",
+        "type": "grep",
+        "repo": "fe",
+        "path": "src/**/*.{ts,tsx,json}",
+        "pattern": "{{screen}}"
+      },
+      {
+        "id": "EV2",
+        "claim": "Il componente {{fe.components.alert.name}} è già usato nell'app",
+        "type": "grep",
+        "repo": "fe",
+        "path": "src/**/*.tsx",
+        "pattern": "<{{fe.components.alert.name}}\\b"
+      }
+    ],
+    "finalChecks": {
+      "be": [
+        {
+          "run": "{{be.fullCheck}}",
+          "label": "build completa"
+        }
+      ],
+      "fe": [
+        {
+          "run": "{{fe.typecheck}}",
+          "label": "tipi"
+        }
+      ]
+    }
+  },
+  "checklist": [
+    "Il testo è approvato e tradotto in tutte le lingue?",
+    "La condizione può cambiare mentre l'utente è in pagina? Va aggiornato l'alert?",
+    "Ci sono altri alert nella stessa schermata? Ordine e priorità?",
+    "Compare anche su mobile e in stampa?"
+  ]
+}

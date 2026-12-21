@@ -1,0 +1,713 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Piano</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#F4F4F1;--card:#fff;--line:#E2E2DC;--line2:#EDEDE8;--ink:#1A1A18;--ink2:#3D3D38;--mute:#5C5C55;--faint:#8A8A82;--blue:#1F4FC4;--blue-bg:#E8EEFB;--blue-ink:#163A92;--green:#1E7F4F;--green-bg:#DDF1E6;--green-ink:#145C38;--orange:#A15C07;--orange-bg:#FDECC8;--orange-ink:#7A4A06;--red:#B42318;--red-bg:#FBDDDA;--red-ink:#8E1B12;--purple-bg:#EDE7FB;--purple-ink:#4A2C8F}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 Inter,system-ui,sans-serif}
+a{color:var(--blue)}a:hover{color:var(--blue-ink)}
+.mono,code,pre{font-family:'JetBrains Mono',ui-monospace,monospace}
+h1{margin:0;font-size:30px;line-height:1.2;letter-spacing:-.01em}
+h2{margin:0;font-size:19px}
+h3{margin:0;font-size:15px;line-height:1.35}
+header.top{background:var(--ink);color:#F4F4F1;padding:12px 28px;display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:5}
+header.top .meta{display:flex;flex-wrap:wrap;gap:10px;align-items:center;font-size:13px}
+header.top .mono{color:#B8B8B0}
+main{max-width:1240px;margin:0 auto;padding:28px;display:flex;flex-direction:column;gap:32px}
+section{display:flex;flex-direction:column;gap:12px}
+.row{display:flex;flex-wrap:wrap;gap:16px}
+.grow{flex:999 1 520px;min-width:0}.side{flex:1 1 340px;min-width:0}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr));gap:14px}
+.grid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px;display:flex;flex-direction:column;gap:10px;min-width:0}
+.label{font-size:11px;font-weight:700;letter-spacing:.08em;color:var(--mute);text-transform:uppercase}
+.muted{color:var(--mute)}.faint{color:var(--faint)}.small{font-size:12px}
+.chip{display:inline-block;font-size:11px;font-weight:600;border-radius:999px;padding:2px 9px;white-space:nowrap;background:#EDEDE8;color:var(--ink2)}
+.chip.ok{background:var(--green-bg);color:var(--green-ink)}.chip.warn{background:var(--orange-bg);color:var(--orange-ink)}.chip.bad{background:var(--red-bg);color:var(--red-ink)}.chip.info{background:var(--blue-bg);color:var(--blue-ink)}.chip.purple{background:var(--purple-bg);color:var(--purple-ink)}.chip.dark{background:#F5C451;color:var(--ink)}
+.ok{color:var(--green)}.warn{color:var(--orange)}.bad{color:var(--red)}.info{color:var(--blue)}
+.ref{font:600 11px 'JetBrains Mono',monospace;background:var(--blue-bg);color:var(--blue-ink);border-radius:4px;padding:1px 5px;text-decoration:none;margin-right:3px;white-space:nowrap}
+button,.btn{font:500 13px Inter,system-ui,sans-serif;border-radius:8px;padding:0 13px;min-height:34px;cursor:pointer;border:1px solid #D4D4CC;background:#fff;color:var(--ink);white-space:nowrap}
+button:disabled{opacity:.5;cursor:not-allowed}
+button.sm{min-height:28px;font-size:12px;padding:0 10px}
+button.primary{background:var(--blue);border-color:var(--blue);color:#fff}
+button.go{background:var(--green);border-color:var(--green);color:#fff}
+button.danger{background:var(--red);border-color:var(--red);color:#fff}
+button.ghost{background:transparent;color:#F4F4F1;border-color:#55554F}
+.actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+table.t{width:100%;border-collapse:separate;border-spacing:0;overflow:clip;border:1px solid var(--line);border-radius:10px;background:#fff;font-size:13px}
+.t th,.t td{padding:9px 11px;text-align:left;border-bottom:1px solid var(--line2);vertical-align:top}
+.t thead th{background:#FAFAF7;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--mute);font-weight:600}
+.t tbody tr:last-child td,.t tbody tr:last-child th{border-bottom:none}
+.scroll{overflow-x:auto}
+pre.code{margin:0;background:var(--ink);color:#E9E9E2;border-radius:8px;padding:12px;font-size:12px;line-height:1.55;overflow-x:auto;white-space:pre}
+pre.out{margin:0;background:#FAFAF7;border:1px solid var(--line2);border-radius:8px;padding:10px;font-size:11.5px;line-height:1.5;overflow-x:auto;white-space:pre-wrap;max-height:260px}
+textarea,input[type=text]{width:100%;font:13px Inter,system-ui,sans-serif;border:1px solid var(--blue);border-radius:6px;padding:7px 9px;background:#fff;color:var(--ink)}
+textarea.mono{font:12px 'JetBrains Mono',monospace}
+label.f{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--mute)}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.stat{background:#fff;border:1px solid var(--line);border-radius:10px;padding:12px 16px}.stat b{display:block;font-size:26px;line-height:1.2}
+.bar{position:sticky;top:58px;z-index:4;background:var(--blue-bg);border:1px solid #C9D6F5;border-radius:12px;padding:12px 16px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;color:var(--blue-ink)}
+.alert{border-radius:12px;padding:12px 16px;font-size:13px;white-space:pre-wrap}.alert.bad{background:var(--red-bg);color:var(--red-ink)}.alert.warn{background:var(--orange-bg);color:var(--orange-ink)}
+.todo{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start;padding:12px 16px;border-bottom:1px solid var(--line2)}
+.todo:last-child{border-bottom:none}.todo .ico{width:18px;flex:none;font-size:15px;line-height:1.35}
+.group{background:#FAFAF7;padding:9px 16px;border-bottom:1px solid var(--line2)}
+.fail{border:1px solid #F3C3BD;background:#FEF6F5;border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:8px;flex:1 1 100%}
+.block{border:1px solid #F1D29B;background:#FFFAF0;border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:8px;flex:1 1 100%}
+.runs .run{display:flex;flex-wrap:wrap;gap:10px;align-items:center;border:1px solid var(--line2);border-radius:10px;padding:8px 12px;cursor:pointer;background:#fff;text-align:left;width:100%;min-height:auto}
+.runs .run:hover{border-color:var(--blue)}
+#drawer{position:fixed;top:0;right:0;bottom:0;width:min(560px,100%);background:#fff;border-left:1px solid var(--line);box-shadow:-12px 0 32px rgba(0,0,0,.08);z-index:10;display:flex;flex-direction:column}
+#drawer .head{padding:14px 18px;border-bottom:1px solid var(--line2);display:flex;justify-content:space-between;align-items:center;gap:8px}
+#drawer .body{flex:1;overflow:auto;padding:16px 18px;display:flex;flex-direction:column;gap:10px}
+.wrap{overflow-wrap:anywhere}
+.step{border:1px solid var(--line2);border-radius:8px;padding:7px 10px;font:12px 'JetBrains Mono',monospace;color:var(--ink2);word-break:break-word}
+.msg-q{align-self:flex-end;max-width:85%;background:#F4F4F1;border-radius:12px;padding:9px 13px}
+.msg-a{white-space:pre-wrap}
+.toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 16px;border-radius:10px;font-size:13px;z-index:20;max-width:90vw}
+.hl{outline:2px solid var(--blue);outline-offset:3px;border-radius:8px}
+@media (max-width:700px){main{padding:16px}header.top{position:static}.bar{top:0}}
+@media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script id="plan-data" type="application/json">{"plan":{"id":"4821","version":2,"status":"draft","title":"Aggiungere «Codice SAP» a Customer (Scheda cliente)","why":"La fatturazione deve collegare ogni cliente al suo codice SAP.","risk":"low","links":[],"template":{"id":"campo","params":{"beRepo":"customer-service","feRepo":"web-portal","entity":"Customer","field":"sapCode","label":"Codice SAP","screen":"Scheda cliente","required":"sì","existingData":"obbligatorio solo da ora","unique":"sì","visibleBy":"admin e operator","why":"La fatturazione deve collegare ogni cliente al suo codice SAP.","type":"testo","maxLength":"255","editableBy":"chi oggi modifica Customer","inList":"no","layers":"fe+be","e2e":"sì","table":"customer","column":"sap_code"},"calibrated":true},"repos":{"customer-service":"customer-service","web-portal":"web-portal"},"acceptance":[{"id":"AC1","text":"In «Scheda cliente» c'è «Codice SAP»: chi può modificarlo lo inserisce, salva e lo ritrova dopo il ricaricamento"},{"id":"AC2","text":"Senza «Codice SAP» non si salva: errore chiaro sul campo"},{"id":"AC3","text":"Chi non è tra «admin e operator» non vede il campo"},{"id":"AC4","text":"Due Customer non possono avere lo stesso «Codice SAP»"}],"constraints":[{"id":"V1","text":"Le API restano compatibili con i client esistenti","source":"team","verifiedBy":"contratto C-API + test del DTO"},{"id":"V2","text":"Deploy senza downtime: il nuovo schema DB funziona anche con il backend attuale","source":"team","verifiedBy":"contratto C-DB"},{"id":"V3","text":"Nessun testo fisso nel codice: etichette ed errori in i18n","source":"team","verifiedBy":"lint + revisione"}],"decisions":[{"id":"D1","layer":"DB","title":"Colonna nullable; obbligatorio solo in API e FE per creazioni e modifiche","why":"I record storici restano validi; l'obbligo vale da adesso.","rejected":"NOT NULL a DB (romperebbe i record esistenti).","covers":["AC2","V2"],"status":"approved"},{"id":"D2","layer":"API","title":"Richiesta senza sapCode → 400: va bene solo se nessun altro client chiama l'API","why":"Rendere obbligatorio un campo nuovo nella richiesta è una breaking change per i client che non lo mandano (V1).","rejected":"Default lato server quando manca.","covers":["AC2","V1"],"status":"proposed"},{"id":"D3","layer":"FE","title":"Campo con TextField del design system, validazione zod","why":"Stessi componenti e stessa validazione del resto del form.","covers":["AC1"],"status":"approved","approvedBy":"template"},{"id":"D4","layer":"DB/API","title":"Indice unico a DB e 409 dall'API con errore sul campo","why":"L'unicità la garantisce il DB; l'API la traduce in un errore leggibile.","rejected":"Controllo solo applicativo (race condition).","covers":["AC4"],"status":"approved","approvedBy":"template"}],"contracts":[{"id":"C-DB","kind":"db","title":"Colonna sap_code","body":"tabella customer: + sap_code VARCHAR(255) NULL\n+ indice unico ux_customer_sap_code su (sap_code)\nrollback: drop della colonna e dell'indice","producer":"T1","consumers":["T2"]},{"id":"C-API","kind":"api","title":"sapCode nelle API di Customer","body":"CustomerDto (lettura e salvataggio): + \"sapCode\": string   // Java: String\nsalvataggio: sapCode obbligatorio, massimo 255 caratteri\nvalore già usato da un altro Customer → 409 con errore sul campo sapCode","producer":"T2","consumers":["T4"]},{"id":"C-UI","kind":"other","title":"Campo in «Scheda cliente»","body":"«Scheda cliente» · «Codice SAP» (TextField)\nvisibile a: admin e operator · modificabile da: chi oggi modifica Customer\nvalidazione: obbligatorio, massimo 255 caratteri\ntesti i18n: etichetta + messaggi di errore","producer":"T4","consumers":["T5"]}],"impact":[{"repo":"customer-service","layer":"DB","note":"1 changeset"},{"repo":"customer-service","layer":"API","note":"entità, DTO, mapper, validazione"},{"repo":"web-portal","layer":"UI","note":"campo in Scheda cliente"},{"repo":"web-portal","layer":"Test","note":"story, unit, e2e"}],"todos":[{"id":"T1","repo":"customer-service","group":"Backend","text":"Changeset Liquibase: sap_code su customer","instructions":"Nuovo file nella cartella dei changelog, stesso formato e stessa convenzione di nome degli ultimi file. Includilo nel master se il master non usa includeAll. Rollback obbligatorio. Esattamente come C-DB.","refs":["D1","D4","C-DB","V2"],"allowedFiles":["src/main/resources/db/changelog/**"],"read":["src/main/resources/db/changelog/db.changelog-master.yaml"],"doneWhen":[{"run":"./mvnw -q -DskipTests compile","label":"compila"}],"dependsOn":[]},{"id":"T2","repo":"customer-service","group":"Backend","text":"Customer: sapCode in entità, DTO, mapper e validazione","instructions":"Segui C-API. Campo String nell'entità (colonna sap_code), nei DTO di lettura e salvataggio e nel mapper. Validazione: obbligatorio, massimo 255 caratteri. Aggiungi o estendi i test del mapping e della validazione.","refs":["D2","D4","C-DB","C-API","V1","AC1","AC2","AC4"],"dependsOn":["T1"],"allowedFiles":["src/main/java/**/Customer.java","src/main/java/**/Customer*Dto.java","src/main/java/**/Customer*Mapper*.java","src/test/java/**/Customer*","src/main/java/**/Customer*Service*.java"],"doneWhen":[{"run":"./mvnw -q -DskipTests compile","label":"compila"},{"run":"./mvnw -q test -Dtest={javaTests} -Dsurefire.failIfNoSpecifiedTests=false","label":"test delle classi toccate"},{"run":"./mvnw -q checkstyle:check","label":"checkstyle"}],"read":[]},{"id":"T4","repo":"web-portal","group":"Frontend","text":"«Codice SAP» in «Scheda cliente»: tipo API, campo, validazione, testi","instructions":"Trova la schermata «Scheda cliente» (titolo, rotta o testo i18n). Aggiorna tipo/client API secondo C-API, aggiungi il campo con TextField (@acme/ui), validazione zod: obbligatorio, massimo 255 caratteri. Etichetta ed errori in i18n. Visibile a: admin e operator; modificabile da: chi oggi modifica Customer.","refs":["D3","C-API","C-UI","V3","AC1","AC2","AC3"],"allowedFiles":["src/features/**","src/**/api/**","src/locales/en.json","src/locales/it.json"],"doneWhen":[{"run":"npx tsc --noEmit -p .","label":"tipi"},{"run":"npx eslint {tsFiles}","label":"lint dei file toccati"},{"run":"npx vitest related {tsFiles} --run","label":"test collegati"}],"read":[],"dependsOn":[]},{"id":"T5","repo":"web-portal","group":"Frontend","text":"Story e test unitari di «Codice SAP»","instructions":"Story con il campo vuoto, compilato e in errore (se esiste la story della schermata o del form, estendila). Test unitario della validazione.","refs":["C-UI","AC1","AC2"],"dependsOn":["T4"],"allowedFiles":["src/features/**/*.stories.*","src/features/**/*.test.*","src/**/*.stories.tsx","src/**/*.test.tsx"],"doneWhen":[{"run":"npx eslint {tsFiles}","label":"lint"},{"run":"npx vitest related {tsFiles} --run","label":"test"}],"read":[]},{"id":"T6","repo":"web-portal","group":"Test end-to-end","text":"Test e2e di «Codice SAP»","instructions":"Un file di spec per i test E1–E4 del piano, con le fixture e gli helper già presenti. Non serve eseguirli qui: girano a fine piano o dal bottone del test.","refs":["AC1","AC2","AC3","AC4"],"dependsOn":["T4"],"allowedFiles":["e2e/**"],"doneWhen":[{"run":"npx eslint {tsFiles}","label":"lint della spec"}],"read":[]}],"tests":[{"id":"E1","repo":"web-portal","type":"new","text":"Chi può modificarlo inserisce «Codice SAP», salva, ricarica: il valore resta","covers":["AC1"],"run":"npx playwright test -g \"Codice SAP\""},{"id":"E2","repo":"web-portal","type":"new","text":"Senza «Codice SAP» il salvataggio è bloccato con errore sul campo","covers":["AC2"]},{"id":"E3","repo":"web-portal","type":"new","text":"Chi non è tra «admin e operator» non vede «Codice SAP»","covers":["AC3"]},{"id":"E4","repo":"web-portal","type":"new","text":"Un valore già usato da un altro Customer dà errore sul campo","covers":["AC4"]}],"rules":[],"assumptions":[{"id":"A1","text":"Colonna sap_code sulla tabella customer: confermare la convenzione dei nomi DB"},{"id":"C1","kind":"check","text":"Il campo serve anche in export, report o stampe?","checked":true},{"id":"C2","kind":"check","text":"Va nei filtri o nella ricerca della lista?"},{"id":"C3","kind":"check","text":"Il sistema legacy legge o scrive customer? Una colonna in più gli crea problemi?"},{"id":"C4","kind":"check","text":"Serve nello storico/audit delle modifiche?"},{"id":"C5","kind":"check","text":"Altri client oltre al nostro FE usano le API di Customer?"}],"evidence":[{"id":"EV1","claim":"Esiste l'entità Customer","type":"grep","repo":"customer-service","path":"src/main/java/**/Customer.java","pattern":"class Customer\\b"},{"id":"EV2","claim":"Il master dei changelog è dove dice il profilo","type":"file","repo":"customer-service","path":"src/main/resources/db/changelog/db.changelog-master.yaml"},{"id":"EV3","claim":"Customer non ha già un campo sapCode","type":"none"},{"id":"EV4","claim":"La schermata «Scheda cliente» esiste nel FE","type":"grep","repo":"web-portal","path":"src/**/*.{ts,tsx,json}","pattern":"Scheda cliente"}],"anchors":[],"finalChecks":{"customer-service":[{"run":"./mvnw -q verify","label":"build completa"}],"web-portal":[{"run":"npx tsc --noEmit -p .","label":"tipi"}]},"history":[{"version":1,"at":"2026-12-20T18:39:53.354Z","by":"template campo","reason":"piano generato dal template","ops":[]},{"version":2,"at":"2026-12-20T18:40:07.334Z","by":"user","reason":"revisione dall'HTML","ops":["= decisions/D1/status: \"approved\"","= assumptions/C1/checked: true"]}]},"state":{"todos":{"T1":{"status":"done","attempts":1,"packetHash":"59f443015f540d23","proof":["✓ compila"],"commit":"3f2a1c9","report":{"status":"done","summary":"Changeset 2026-12-20-sap-code con indice unico e rollback."}},"T2":{"status":"running","attempts":1,"packetHash":"e478c1430d199116"},"T4":{"status":"failed","attempts":3,"packetHash":"c11cb9ea0364b108","failure":{"kind":"command","command":"npx tsc --noEmit -p .","excerpt":"src/features/customer/CustomerDetail.tsx(42,7): error TS2322: Type 'string | undefined' is not assignable to type 'string'.","stash":"stash@{0}"}}},"checks":{},"tests":{},"rules":{},"runs":[{"id":"run-mxw6xyuh-0e38db","kind":"worker","target":"customer-service","label":"customer-service · T1, T2","status":"running","startedAt":"2026-12-20T18:40:07.337Z"}],"proposals":[],"execution":{"status":"running","version":2,"repos":{"customer-service":{"branch":"feature/4821","base":"abc","from":"main"},"web-portal":{"branch":"feature/4821","base":"def","from":"main"}},"final":{}},"sessions":{}},"packets":{"T1":{"hash":"59f443015f540d23","size":1380},"T2":{"hash":"e478c1430d199116","size":2319},"T4":{"hash":"c11cb9ea0364b108","size":2109},"T5":{"hash":"874d7e42a1570557","size":1338},"T6":{"hash":"68d3d7c0c9d8f22a","size":1045}},"proposals":[],"versions":[1,2],"validation":{"ok":true,"errors":[],"warnings":[]},"readiness":["Decisioni ancora da approvare: D2"],"executionLog":[],"generatedAt":"2026-12-20T18:40:07.339Z","live":false,"token":"","api":""}</script>
+<script>
+(() => {
+"use strict";
+let D = JSON.parse(document.getElementById("plan-data").textContent);
+const LIVE = !!D.live, TOKEN = D.token || "";
+const ID = D.plan.id;
+const CLI = "node .opencode/plugins/plan-kit/bin/plan.mjs";
+const ui = { edit: {}, open: {}, drawer: null, runCache: {}, packetCache: {}, toast: null };
+const KEY = "plan-kit:pending:" + ID;
+let pending = [];
+try { const p = JSON.parse(localStorage.getItem(KEY) || "null"); if (p && p.base === D.plan.version) pending = p.ops; } catch {}
+const savePending = () => { try { localStorage.setItem(KEY, JSON.stringify({ base: D.plan.version, ops: pending })); } catch {} };
+
+// ---------- tiny DOM helper: text always goes through text nodes
+function h(tag, attrs, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v == null || v === false) continue;
+    if (k.startsWith("on")) el.addEventListener(k.slice(2).toLowerCase(), v);
+    else if (k === "class") el.className = v;
+    else if (k === "style") el.setAttribute("style", v);
+    else if (k === "value") el.value = v;
+    else el.setAttribute(k, v === true ? "" : v);
+  }
+  for (const c of kids.flat(Infinity)) if (c != null && c !== false) el.append(c.nodeType ? c : document.createTextNode(String(c)));
+  return el;
+}
+const byId = (list, id) => (list || []).find((x) => x.id === id);
+const P = () => D.plan, S = () => D.state;
+const chip = (text, cls = "") => h("span", { class: "chip " + cls }, text);
+const refs = (ids) => (ids || []).map((r) => h("a", { class: "ref", href: "#item-" + r, onclick: (e) => { e.preventDefault(); focusItem(r); } }, r));
+function focusItem(id) {
+  const el = document.getElementById("item-" + id);
+  if (!el) return;
+  el.scrollIntoView({ block: "center" });
+  el.classList.add("hl"); setTimeout(() => el.classList.remove("hl"), 1600);
+}
+function toast(text) { ui.toast = text; render(); setTimeout(() => { if (ui.toast === text) { ui.toast = null; render(); } }, 4500); }
+
+// ---------- server calls (live) or copyable commands (offline)
+async function api(path, body, method = "POST") {
+  const r = await fetch("/api/plans/" + encodeURIComponent(ID) + path, {
+    method, headers: { "content-type": "application/json", "x-plan-token": TOKEN }, body: method === "GET" ? undefined : JSON.stringify(body || {}),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+async function act(fn, offlineCmd) {
+  if (!LIVE) { showCommand(offlineCmd); return; }
+  try { await fn(); } catch (e) { toast("✗ " + e.message); }
+}
+function showCommand(cmd) {
+  ui.drawer = { type: "command", cmd };
+  try { navigator.clipboard.writeText(cmd); } catch {}
+  render();
+}
+let refreshTimer = null;
+function refresh() {
+  if (!LIVE) return;
+  clearTimeout(refreshTimer);
+  refreshTimer = setTimeout(async () => {
+    try { D = { ...D, ...(await api("/data", null, "GET")), live: true, token: TOKEN }; render(); } catch {}
+  }, 250);
+}
+if (LIVE) {
+  const es = new EventSource("/api/events?t=" + TOKEN);
+  es.addEventListener("change", (e) => { const d = JSON.parse(e.data); if (String(d.id) === String(ID)) refresh(); });
+  es.addEventListener("log", (e) => {
+    const d = JSON.parse(e.data);
+    if (String(d.id) !== String(ID)) return;
+    const c = ui.runCache[d.runId];
+    if (c) { c.log.push({ line: d.line }); if (ui.drawer && ui.drawer.runId === d.runId) render(); }
+  });
+  es.addEventListener("toast", (e) => toast(JSON.parse(e.data).text));
+}
+
+// ---------- pending edits: batched into one new version
+function queue(op, label) {
+  const key = op.path || (op.collection + "/" + (op.id || (op.item && op.item.id)));
+  pending = pending.filter((p) => (p.op.path || (p.op.collection + "/" + (p.op.id || (p.op.item && p.op.item.id)))) !== key);
+  pending.push({ op, label });
+  savePending(); render();
+}
+function pendingValue(path, fallback) {
+  const p = pending.find((x) => x.op.path === path);
+  return p ? (p.op.op === "merge" ? { ...fallback, ...p.op.value } : p.op.value) : fallback;
+}
+async function applyPending() {
+  const ops = pending.map((p) => p.op);
+  if (!LIVE) {
+    const blob = new Blob([JSON.stringify({ reason: "revisione dall'HTML", ops }, null, 2)], { type: "application/json" });
+    const a = h("a", { href: URL.createObjectURL(blob), download: "feedback.json" });
+    document.body.append(a); a.click(); a.remove();
+    showCommand(`${CLI} patch ${ID} feedback.json`);
+    return;
+  }
+  try {
+    const r = await api("/patch", { ops, reason: "revisione dall'HTML" });
+    pending = []; savePending();
+    toast(`✓ creata la v${r.version}` + (r.effects.stale.length ? ` · da rifare: ${r.effects.stale.join(", ")}` : "") + (r.effects.reset.length ? ` · riprendono: ${r.effects.reset.join(", ")}` : ""));
+    refresh();
+  } catch (e) { toast("✗ " + e.message); }
+}
+
+// ---------- derived data
+const todoSt = (id) => (S().todos || {})[id] || { status: "pending", attempts: 0 };
+const decisionStatus = (d) => pendingValue("decisions/" + d.id + "/status", d.status || "proposed");
+const TODO = {
+  pending: ["○", "Da fare", "faint"], running: ["◐", "In corso", "info"], done: ["●", "Fatto", "ok"], failed: ["✗", "Fallito", "bad"],
+  blocked: ["■", "Bloccato", "warn"], stale: ["↻", "Da rifare", "warn"], skipped: ["–", "Saltato", "faint"], removed: ["–", "Rimossa", "faint"],
+};
+const RUN = { running: ["In corso", "info"], ok: ["Ok", "ok"], done: ["Fatto", "ok"], answer: ["Risposta", "ok"], fail: ["Problemi", "bad"], failed: ["Fallito", "bad"], blocked: ["Bloccato", "warn"], stopped: ["Interrotto", ""], "needs-attention": ["Da guardare", "warn"] };
+function coverage(id) {
+  const by = [];
+  for (const t of P().todos || []) if ((t.refs || []).includes(id)) by.push(t.id);
+  for (const t of P().tests || []) if ((t.covers || []).includes(id)) by.push(t.id);
+  for (const d of P().decisions || []) if ((d.covers || []).includes(id)) by.push(d.id);
+  return by;
+}
+function evidenceStats() {
+  const ev = P().evidence || [], ch = S().checks || {};
+  let ok = 0, bad = 0, inferred = 0;
+  for (const e of ev) { const c = ch[e.id]; if (c && c.status === "ok") ok++; else if (c && c.status === "fail") bad++; else inferred++; }
+  return { ok, bad, inferred, total: ev.length };
+}
+
+// ---------- editable field helper
+function editable(key, view, form) { return ui.edit[key] ? form(() => { delete ui.edit[key]; render(); }) : view(() => { ui.edit[key] = true; render(); }); }
+function field(label, value, onSave, { area = false, mono = false, rows = 3 } = {}) {
+  const el = area ? h("textarea", { rows, class: mono ? "mono" : "", value }) : h("input", { type: "text", value });
+  el.dataset.keep = "1";
+  return { el: h("label", { class: "f" }, label, el), read: () => el.value, onSave };
+}
+
+// ================= sections
+function topbar() {
+  const ex = S().execution || {};
+  const running = ex.status === "running";
+  const ready = !D.readiness.length && !pending.length;
+  return h("header", { class: "top" },
+    h("div", { class: "meta" },
+      h("strong", { style: "font-size:14px" }, "plan-kit"),
+      h("span", { class: "mono" }, `.plans/${ID} · v${P().version}`),
+      chip(P().status === "approved" || !D.readiness.length ? "Pronto" : "Da approvare", D.readiness.length ? "dark" : "ok"),
+      ex.status && ex.status !== "idle" ? chip("Esecuzione: " + (RUN[ex.status] || [ex.status])[0], (RUN[ex.status] || ["", ""])[1]) : null,
+      h("span", { class: "mono", style: "color:" + (LIVE ? "#8FD8B0" : "#B8B8B0") + ";font-size:12px" }, LIVE ? "● runner collegato" : "○ offline: i bottoni copiano i comandi")),
+    h("div", { class: "actions" },
+      h("button", { class: "ghost", onclick: () => act(() => api("/check", { force: true }).then(() => toast("Controlli avviati")), `${CLI} check ${ID} --force`) }, "Controlla le prove"),
+      running
+        ? h("button", { class: "danger", onclick: () => act(() => api("/stop"), "") }, "Ferma")
+        : h("button", { class: "go", disabled: !ready, title: ready ? "" : "Applica le modifiche e approva le decisioni", onclick: () => act(() => api("/run", {}).then(() => toast("Esecuzione avviata")), `opencode: /plan-run ${ID}`) },
+          ex.status && ex.status !== "idle" ? "▶ Riprendi esecuzione" : "▶ Esegui piano")));
+}
+
+function pendingBar() {
+  if (!pending.length) return null;
+  return h("div", { class: "bar" },
+    h("div", null, h("strong", null, pending.length === 1 ? "1 modifica da applicare" : `${pending.length} modifiche da applicare`), " · ", pending.map((p) => p.label).join(" · ")),
+    h("div", { class: "actions" },
+      h("button", { class: "primary", onclick: applyPending }, LIVE ? `Applica (crea v${P().version + 1})` : "Scarica feedback.json"),
+      h("button", { onclick: () => { pending = []; savePending(); render(); } }, "Annulla")));
+}
+
+function alerts() {
+  const out = [];
+  if (!D.validation.ok) out.push(h("div", { class: "alert bad" }, "Il piano non è valido:\n" + D.validation.errors.slice(0, 8).map((e) => `✗ ${e.path}: ${e.msg}`).join("\n")));
+  const open = (P().decisions || []).filter((d) => decisionStatus(d) === "proposed").map((d) => d.id);
+  if (open.length) out.push(h("div", { class: "alert warn" }, `Prima di eseguire approva o scarta le decisioni: ${open.join(", ")}`));
+  for (const r of D.readiness.filter((x) => x.startsWith("Da completare"))) out.push(h("div", { class: "alert warn" }, r + " (testi tra ⟨ ⟩: modificali qui o con /plan-revise)"));
+  if (P().template && P().template.calibrated === false) out.push(h("div", { class: "alert warn" }, "Profilo dello stack non calibrato: comandi e percorsi sono i default Spring Boot + React. Lancia /plan-calibrate una volta sui vostri repo."));
+  if (D.proposals.length) out.push(h("div", { class: "alert warn" }, D.proposals.length === 1 ? "1 proposta di modifica in attesa · " : `${D.proposals.length} proposte di modifica in attesa · `, h("a", { href: "#proposte" }, "vedi")));
+  return out;
+}
+
+function brief() {
+  const p = P();
+  const constraints = p.constraints || [];
+  return h("section", null,
+    h("div", { class: "card", style: "padding:22px 26px" },
+      h("div", { class: "row" },
+        h("div", { class: "grow", style: "display:flex;flex-direction:column;gap:10px" },
+          h("div", { class: "label" }, "Obiettivo", p.template ? h("span", { style: "margin-left:8px" }, chip("template " + p.template.id, "purple")) : null),
+          h("h1", null, p.title),
+          p.why ? h("p", { style: "margin:0;font-size:15px;color:var(--ink2)" }, h("strong", { style: "color:var(--ink)" }, "Perché: "), p.why) : null,
+          h("div", { class: "actions small" }, (p.links || []).map((l) => h("a", { href: l.url, target: "_blank", rel: "noopener" }, l.label))),
+          p.template ? h("details", null, h("summary", { class: "small muted" }, "Parametri del template"),
+            h("div", { class: "actions small", style: "margin-top:6px" }, Object.entries(p.template.params || {}).filter(([k]) => !/Repo$/.test(k)).map(([k, v]) => h("span", { class: "chip" }, `${k}: ${v}`)))) : null),
+        h("div", { class: "side", style: "display:flex;flex-direction:column;gap:8px" },
+          h("div", { class: "label" }, "Fatto quando"),
+          (p.acceptance || []).map((a) => {
+            const by = coverage(a.id);
+            const testsOk = (p.tests || []).filter((t) => (t.covers || []).includes(a.id)).every((t) => (S().tests[t.id] || {}).status === "ok");
+            const [ico, cls] = !by.length ? ["✗", "bad"] : testsOk && by.some((x) => (p.tests || []).some((t) => t.id === x)) ? ["✓", "ok"] : ["○", "faint"];
+            return h("div", { id: "item-" + a.id, style: "display:flex;gap:9px" }, h("span", { class: cls, style: "font-weight:700;width:14px;flex:none" }, ico),
+              h("span", null, h("strong", null, a.id + " "), a.text, by.length ? null : h("span", { class: "small bad" }, " · nessuna voce lo copre")));
+          })))),
+    h("div", { class: "row" },
+      h("div", { class: "grow", style: "display:flex;flex-direction:column;gap:8px" },
+        h("div", { class: "label" }, "Vincoli"),
+        h("div", { class: "scroll" }, h("table", { class: "t" },
+          h("thead", null, h("tr", null, ["ID", "Vincolo", "Da chi", "Come lo verifichiamo", ""].map((x, i) => h("th", { scope: "col", style: "width:" + ["7%", "38%", "16%", "29%", "10%"][i] }, x)))),
+          h("tbody", null, constraints.map((v) => {
+            const key = "v-" + v.id, text = pendingValue("constraints/" + v.id + "/text", v.text);
+            return h("tr", { id: "item-" + v.id },
+              h("td", { class: "mono" }, v.id),
+              h("td", { style: "font-weight:600" }, editable(key,
+                (open) => h("span", null, text, " ", h("button", { class: "sm", onclick: open, "aria-label": "Modifica " + v.id }, "✎")),
+                (close) => { const f = field("Testo", text, null, { area: true, rows: 2 }); return h("div", null, f.el, h("div", { class: "actions", style: "margin-top:6px" }, h("button", { class: "sm primary", onclick: () => { queue({ op: "set", path: "constraints/" + v.id + "/text", value: f.read() }, v.id + " testo"); close(); } }, "Ok"), h("button", { class: "sm", onclick: close }, "Annulla"))); })),
+              h("td", null, v.source || "—"),
+              h("td", null, v.verifiedBy || refs(coverage(v.id))),
+              h("td", null, coverage(v.id).length ? chip("coperto", "ok") : chip("in ogni pacchetto", "")));
+          }))))),
+      h("div", { class: "side", style: "display:flex;flex-direction:column;gap:8px" },
+        h("div", { class: "label" }, "Decisioni"),
+        h("div", { class: "card", style: "padding:0;gap:0" }, (p.decisions || []).map((d) => {
+          const st = decisionStatus(d);
+          return h("div", { style: "display:flex;gap:10px;align-items:center;padding:11px 14px;border-bottom:1px solid var(--line2)" },
+            h("a", { class: "ref", href: "#item-" + d.id, onclick: (e) => { e.preventDefault(); focusItem(d.id); } }, d.id),
+            h("span", { style: "flex:1;font-weight:600" }, d.title),
+            chip(st === "approved" && d.approvedBy === "template" ? "Standard" : ({ proposed: "Da decidere", approved: "Approvata", rejected: "Scartata", superseded: "Sostituita" }[st] || st), { approved: "ok", rejected: "bad", superseded: "" }[st] || ""));
+        })))));
+}
+
+function counters() {
+  const ev = evidenceStats(), todos = P().todos || [], tests = P().tests || [];
+  const done = todos.filter((t) => todoSt(t.id).status === "done").length;
+  const tOk = tests.filter((t) => (S().tests[t.id] || {}).status === "ok").length;
+  const stat = (label, val, cls, note) => h("div", { class: "stat" }, h("span", { class: "small muted" }, label), h("b", { class: cls }, val), note ? h("span", { class: "small muted" }, note) : null);
+  return h("section", null, h("div", { class: "stats" },
+    stat("Prove verificate", ev.ok, "ok", `${ev.total} in totale`),
+    stat("Da verificare", ev.inferred, "warn", "affermazioni senza controllo"),
+    stat("Smentite", ev.bad, ev.bad ? "bad" : "", null),
+    stat("Voci fatte", `${done}/${todos.length}`, done === todos.length && todos.length ? "ok" : "", null),
+    stat("Test verdi", `${tOk}/${tests.length}`, "", null),
+    stat("Rischio", { low: "Basso", medium: "Medio", high: "Alto" }[P().risk] || "—", P().risk === "high" ? "bad" : "", null)));
+}
+
+function agents() {
+  const runs = (S().runs || []).filter((r) => r.kind !== "ask").slice(0, 8);
+  return h("section", null,
+    h("div", { class: "actions", style: "justify-content:space-between" }, h("h2", null, "Agenti e controlli"),
+      h("span", { class: "small muted" }, "I controlli girano in sola lettura · i worker modificano il repo sul posto, una voce alla volta")),
+    runs.length ? h("div", { class: "runs", style: "display:flex;flex-direction:column;gap:6px" }, runs.map((r) => {
+      const [label, cls] = RUN[r.status] || [r.status, ""];
+      return h("button", { class: "run", onclick: () => openRun(r.id) },
+        chip(label, cls), h("strong", { style: "flex:1 1 240px" }, r.label || r.kind),
+        h("span", { class: "small muted", style: "flex:2 1 300px" }, r.summary || ""),
+        h("span", { class: "small faint mono" }, (r.startedAt || "").slice(11, 16)));
+    })) : h("p", { class: "muted", style: "margin:0" }, "Nessun agente avviato. Ogni ▶ della pagina parte da qui."));
+}
+
+function impact() {
+  const items = P().impact || [];
+  if (!items.length) return null;
+  const repos = [...new Set(items.map((i) => i.repo))], layers = [...new Set(items.map((i) => i.layer))];
+  return h("section", null, h("h2", null, "Mappa d'impatto"), h("div", { class: "scroll" }, h("table", { class: "t", style: "min-width:640px" },
+    h("thead", null, h("tr", null, h("th", { scope: "col" }, "Layer"), repos.map((r) => h("th", { scope: "col" }, r)))),
+    h("tbody", null, layers.map((l) => h("tr", null, h("th", { scope: "row" }, l), repos.map((r) => {
+      const it = items.filter((i) => i.repo === r && i.layer === l);
+      return h("td", null, it.length ? it.map((i) => chip(i.note || "sì", "warn")) : h("span", { class: "faint" }, "—"));
+    })))))));
+}
+
+function decisions() {
+  const list = P().decisions || [];
+  if (!list.length) return null;
+  return h("section", { id: "decisioni" }, h("h2", null, "Decisioni"), h("div", { class: "grid3" }, list.map((d0) => {
+    const d = pendingValue("decisions/" + d0.id, d0);
+    const st = decisionStatus(d0), key = "d-" + d0.id;
+    return h("article", { class: "card", id: "item-" + d0.id },
+      h("div", { class: "actions", style: "justify-content:space-between" }, h("span", { class: "mono small muted" }, `${d0.id} · ${d.layer || ""}`),
+        chip({ proposed: "Da decidere", approved: "Approvata", rejected: "Scartata", superseded: "Sostituita" }[st] || st, { approved: "ok", rejected: "bad" }[st] || "")),
+      editable(key,
+        (open) => h("div", { style: "display:flex;flex-direction:column;gap:8px" },
+          h("h3", null, d.title),
+          d.why ? h("p", { style: "margin:0;color:var(--ink2)" }, d.why) : null,
+          d.rejected ? h("div", { class: "small muted" }, h("strong", { style: "color:var(--ink)" }, "Scartata: "), d.rejected) : null,
+          h("div", null, refs(d.covers)),
+          h("div", { class: "actions" },
+            h("button", { class: "sm go", onclick: () => queue({ op: "set", path: "decisions/" + d0.id + "/status", value: "approved" }, d0.id + " approvata") }, "Approva"),
+            h("button", { class: "sm", onclick: () => queue({ op: "set", path: "decisions/" + d0.id + "/status", value: "rejected" }, d0.id + " scartata") }, "Scarta"),
+            h("button", { class: "sm", onclick: open }, "Modifica"),
+            h("button", { class: "sm primary", onclick: () => act(() => api("/agent", { kind: "alt", target: d0.id }).then((r) => openRun(r.runId)), `opencode: /plan-fix ${ID} ${d0.id} "proponi un'alternativa"`) }, "▶ Alternativa"))),
+        (close) => {
+          const t = field("Titolo", d.title), w = field("Perché", d.why || "", null, { area: true }), r = field("Alternativa scartata", d.rejected || "", null, { area: true, rows: 2 });
+          return h("div", { style: "display:flex;flex-direction:column;gap:8px" }, t.el, w.el, r.el, h("div", { class: "actions" },
+            h("button", { class: "sm primary", onclick: () => { queue({ op: "merge", path: "decisions/" + d0.id, value: { title: t.read(), why: w.read(), rejected: r.read() } }, d0.id + " testo"); close(); } }, "Ok"),
+            h("button", { class: "sm", onclick: close }, "Annulla")));
+        }));
+  })));
+}
+
+function contracts() {
+  const list = P().contracts || [];
+  if (!list.length) return null;
+  return h("section", null, h("div", { class: "actions", style: "justify-content:space-between" }, h("h2", null, "Contratti"),
+    h("span", { class: "small muted" }, "Testo esatto: i worker lavorano su questi in parallelo senza vedersi")),
+    h("div", { class: "grid2" }, list.map((c) => {
+      const body = pendingValue("contracts/" + c.id + "/body", c.body), key = "c-" + c.id;
+      return h("article", { class: "card", id: "item-" + c.id },
+        h("div", { class: "actions", style: "justify-content:space-between" },
+          h("div", { class: "actions" }, chip(c.kind || "contratto", "purple"), h("strong", null, `${c.id} · ${c.title || ""}`)),
+          c.breaking ? chip("breaking", "bad") : chip("non breaking", "ok")),
+        editable(key,
+          (open) => h("div", { style: "display:flex;flex-direction:column;gap:8px" }, h("pre", { class: "code" }, body),
+            h("div", { class: "small muted" }, c.producer ? ["Prodotto da ", refs([c.producer])] : null, c.consumers?.length ? [" · usato da ", refs(c.consumers)] : null),
+            h("div", { class: "actions" },
+              h("button", { class: "sm", onclick: open }, "Modifica"),
+              h("button", { class: "sm primary", onclick: () => act(() => api("/agent", { kind: "check", target: c.id }).then((r) => openRun(r.runId)), `opencode: verifica il contratto ${c.id} del piano ${ID}`) }, "▶ Verifica con l'agente"))),
+          (close) => {
+            const f = field("Contratto", body, null, { area: true, mono: true, rows: Math.min(18, body.split("\n").length + 2) });
+            return h("div", { style: "display:flex;flex-direction:column;gap:8px" }, f.el,
+              h("div", { class: "small warn" }, "Cambiare un contratto rimette in coda le voci che lo producono o lo usano."),
+              h("div", { class: "actions" }, h("button", { class: "sm primary", onclick: () => { queue({ op: "set", path: "contracts/" + c.id + "/body", value: f.read() }, c.id); close(); } }, "Ok"), h("button", { class: "sm", onclick: close }, "Annulla")));
+          }));
+    })));
+}
+
+function tests() {
+  const list = P().tests || [];
+  if (!list.length) return null;
+  return h("section", null, h("h2", null, "Test"), h("div", { class: "scroll" }, h("table", { class: "t", style: "min-width:820px" },
+    h("thead", null, h("tr", null, ["#", "Scenario", "Tipo", "Copre", "Ultimo esito", ""].map((x, i) => h("th", { scope: "col", style: "width:" + ["6%", "38%", "9%", "12%", "20%", "15%"][i] }, x)))),
+    h("tbody", null, list.map((t) => {
+      const r = S().tests[t.id] || {};
+      const [txt, cls] = r.status === "ok" ? ["✓ verde", "ok"] : r.status === "fail" ? ["✗ rosso", "bad"] : r.status === "running" ? ["in corso…", "info"] : ["mai eseguito", "faint"];
+      return h("tr", { id: "item-" + t.id },
+        h("td", { class: "mono" }, t.id), h("td", null, t.text, t.run ? h("div", { class: "small faint mono" }, t.run) : null),
+        h("td", null, chip(t.type === "update" ? "Aggiorna" : "Nuovo", t.type === "update" ? "warn" : "info")),
+        h("td", null, refs(t.covers)),
+        h("td", { class: cls }, txt, r.ms ? h("span", { class: "faint small" }, ` · ${(r.ms / 1000).toFixed(1)} s`) : null,
+          r.status === "fail" && r.excerpt ? h("details", null, h("summary", { class: "small" }, "output"), h("pre", { class: "out" }, r.excerpt)) : null),
+        h("td", null, h("div", { class: "actions" },
+          t.run ? h("button", { class: "sm primary", disabled: r.status === "running", onclick: () => act(() => api("/test/" + t.id), `${CLI} test ${ID} ${t.id}`) }, "▶ Esegui") : null,
+          r.status === "fail" ? h("button", { class: "sm", onclick: () => act(() => api("/agent", { kind: "check", target: t.id, text: "il test fallisce: trova la causa" }).then((x) => openRun(x.runId)), "") }, "Analizza") : null)));
+    })))));
+}
+
+function rules() {
+  const list = P().rules || [];
+  if (!list.length) return null;
+  return h("section", null,
+    h("div", { class: "actions", style: "justify-content:space-between" }, h("h2", null, "Regole di dominio"),
+      h("div", { class: "actions" }, h("span", { class: "small muted" }, "Le approvate entrano nel gate e in semgrep/domain.yml, eslint.domain-rules.json"),
+        h("button", { class: "sm", onclick: () => act(() => api("/rules-export").then((r) => toast(r.written.length ? "✓ " + r.written.map((w) => w.file).join(", ") : "Niente di nuovo da esportare")), `${CLI} rules-export ${ID}`) }, "Esporta approvate"))),
+    h("div", { class: "grid2" }, list.map((r0) => {
+      const r = pendingValue("rules/" + r0.id, r0), st = pendingValue("rules/" + r0.id + "/status", r0.status || "proposed");
+      const trial = S().rules[r0.id] || {}, key = "r-" + r0.id;
+      const sem = r0.engine === "semgrep";
+      return h("article", { class: "card", id: "item-" + r0.id },
+        h("div", { class: "actions", style: "justify-content:space-between" },
+          h("div", { class: "actions" }, chip(sem ? "Semgrep" : "ESLint", sem ? "purple" : "info"), h("span", { class: "mono small" }, r0.id), r0.repo ? h("span", { class: "small faint" }, r0.repo) : null),
+          chip({ proposed: "Proposta", approved: "Approvata", rejected: "Scartata" }[st] || st, { approved: "ok", rejected: "bad" }[st] || "")),
+        h("div", { class: "small muted" }, "Protegge: ", refs(r0.protects)),
+        editable(key,
+          (open) => h("div", { style: "display:flex;flex-direction:column;gap:8px" },
+            h("p", { style: "margin:0;font-weight:500" }, "«", r.message || "", "»"),
+            h("pre", { class: "code" }, typeof r.config === "string" ? r.config : JSON.stringify(r.config, null, 2)),
+            trial.status ? h("div", { class: "small " + ({ ok: "ok", warn: "warn", skipped: "faint" }[trial.status] || "") }, trial.detail || trial.status,
+              trial.excerpt ? h("details", null, h("summary", null, "dove"), h("pre", { class: "out" }, trial.excerpt)) : null) : h("div", { class: "small faint" }, "Non ancora provata sul codice"),
+            h("div", { class: "actions" },
+              h("button", { class: "sm primary", onclick: () => act(() => (sem ? api("/rule/" + r0.id) : api("/agent", { kind: "check", target: r0.id, text: "prova questa regola ESLint sul repo e conta le violazioni" }).then((x) => openRun(x.runId))), sem ? `semgrep --config <regola> ${r0.repo || "."}` : "") }, "▶ Prova sul codice"),
+              h("button", { class: "sm", onclick: open }, "Modifica"),
+              h("button", { class: "sm go", onclick: () => queue({ op: "set", path: "rules/" + r0.id + "/status", value: "approved" }, r0.id + " approvata") }, "Approva"),
+              h("button", { class: "sm", onclick: () => queue({ op: "set", path: "rules/" + r0.id + "/status", value: "rejected" }, r0.id + " scartata") }, "Scarta"))),
+          (close) => {
+            const m = field("Messaggio per lo sviluppatore", r.message || "", null, { area: true, rows: 2 });
+            const c = field("Configurazione", typeof r.config === "string" ? r.config : JSON.stringify(r.config, null, 2), null, { area: true, mono: true, rows: 9 });
+            return h("div", { style: "display:flex;flex-direction:column;gap:8px" }, m.el, c.el, h("div", { class: "actions" },
+              h("button", { class: "sm primary", onclick: () => { queue({ op: "merge", path: "rules/" + r0.id, value: { message: m.read(), config: c.read() } }, r0.id + " testo"); close(); } }, "Ok"),
+              h("button", { class: "sm", onclick: close }, "Annulla")));
+          }));
+    })));
+}
+
+function trace() {
+  const items = [...(P().acceptance || []).map((a) => ({ ...a, k: "Criterio" })), ...(P().constraints || []).map((v) => ({ ...v, k: "Vincolo" }))];
+  if (!items.length) return null;
+  return h("section", { class: "grow" }, h("h2", null, "Tracciabilità"), h("table", { class: "t" },
+    h("thead", null, h("tr", null, h("th", { scope: "col", style: "width:45%" }, "Criterio / vincolo"), h("th", { scope: "col", style: "width:55%" }, "Coperto da"))),
+    h("tbody", null, items.map((x) => {
+      const by = coverage(x.id);
+      const none = x.k === "Vincolo" ? h("span", { class: "muted" }, "In ogni pacchetto · nessuna voce dedicata") : h("span", { class: "bad", style: "font-weight:600" }, "Non coperto");
+      return h("tr", null, h("td", null, h("strong", null, x.id + " "), x.text), h("td", null, by.length ? refs(by) : none));
+    }))));
+}
+
+function evidence() {
+  const ev = P().evidence || [], as = P().assumptions || [];
+  if (!ev.length && !as.length) return null;
+  const ch = S().checks || {};
+  return h("section", { class: "side" }, h("h2", null, "Prove e assunzioni"),
+    h("div", { class: "card", style: "gap:8px" },
+      ev.map((e) => {
+        const c = ch[e.id];
+        const [ico, cls] = c?.status === "ok" ? ["✓", "ok"] : c?.status === "fail" ? ["✗", "bad"] : ["~", "warn"];
+        return h("div", { id: "item-" + e.id, style: "display:flex;gap:8px" }, h("span", { class: cls, style: "width:14px;flex:none;font-weight:700" }, ico),
+          h("div", null, h("span", { class: "mono small muted" }, e.id + " "), e.claim, c?.detail ? h("div", { class: "small faint mono wrap" }, c.detail) : h("div", { class: "small faint" }, e.type === "none" || !e.type ? "affermazione dell'agente" : "non ancora controllata")));
+      }),
+      as.filter((a) => a.kind !== "check").map((a) => h("div", { id: "item-" + a.id }, h("strong", null, a.id + " "), a.text)),
+      as.some((a) => a.kind === "check") ? h("div", { class: "label", style: "margin-top:8px" }, "Da non dimenticare") : null,
+      as.filter((a) => a.kind === "check").map((a) => {
+        const done = pendingValue("assumptions/" + a.id + "/checked", !!a.checked);
+        const box = h("input", { type: "checkbox", id: "chk-" + a.id, onchange: (e) => queue({ op: "set", path: "assumptions/" + a.id + "/checked", value: e.target.checked }, a.id + (e.target.checked ? " verificato" : " da verificare")) });
+        box.checked = done;
+        return h("label", { for: "chk-" + a.id, id: "item-" + a.id, style: "display:flex;gap:8px;align-items:flex-start;cursor:pointer" }, box, h("span", { class: done ? "faint" : "" }, a.text));
+      })));
+}
+
+function execution() {
+  const todos = P().todos || [];
+  if (!todos.length) return null;
+  const ex = S().execution || {};
+  const groups = [];
+  for (const t of todos) { const g = t.group || "Voci"; let G = groups.find((x) => x.name === g); if (!G) groups.push(G = { name: g, items: [] }); G.items.push(t); }
+  const done = todos.filter((t) => ["done", "skipped"].includes(todoSt(t.id).status)).length;
+  return h("section", { id: "esecuzione" },
+    h("div", { class: "actions", style: "justify-content:space-between" }, h("h2", null, "Esecuzione · pacchetti di lavoro"),
+      h("span", { class: "small muted" }, "Un agente per repo, sul posto, una voce alla volta · il controllo parte appena l'agente dice «fatto» · un commit per voce · ", h("strong", { style: "color:var(--ink)" }, `${done}/${todos.length}`))),
+    ex.error ? h("div", { class: "alert bad" }, "Non sono partito: " + ex.error) : null,
+    Object.entries(ex.final || {}).map(([repo, f]) => h("div", { class: "fail" }, h("strong", null, `Controllo finale fallito su ${repo}`), h("div", { class: "mono small" }, f.command), f.excerpt ? h("pre", { class: "out" }, f.excerpt) : null)),
+    Object.keys(ex.repos || {}).length ? h("div", { class: "card", style: "padding:10px 14px;gap:4px" }, Object.entries(ex.repos).map(([repo, info]) => {
+      const r = (ex.reconcile || {})[repo];
+      return h("div", { class: "small" }, h("strong", null, repo), ` · branch ${info.branch}${info.from && info.from !== info.branch ? ` (da ${info.from})` : ""}`,
+        r ? [` · ${r.files} file cambiati · `, r.outOfPlan.length ? h("span", { class: "bad" }, `fuori piano: ${r.outOfPlan.join(", ")}`) : h("span", { class: "ok" }, "nessun file fuori piano")] : null);
+    })) : null,
+    h("div", { class: "card", style: "padding:0;gap:0;overflow:clip" }, groups.map((g) => [
+      h("div", { class: "group label" }, g.name),
+      g.items.map((t) => todoRow(t)),
+    ])),
+    D.executionLog?.length ? h("details", null, h("summary", { class: "small muted" }, "Log dell'orchestratore"), h("pre", { class: "out" }, D.executionLog.map((l) => (l.at || "").slice(11, 19) + "  " + l.line).join("\n"))) : null);
+}
+
+function todoRow(t0) {
+  const t = pendingValue("todos/" + t0.id, t0);
+  const ts = todoSt(t0.id);
+  const [ico, label, cls] = TODO[ts.status] || ["?", ts.status, ""];
+  const key = "t-" + t0.id;
+  const size = D.packets[t0.id]?.size;
+  const row = h("div", { class: "todo", id: "item-" + t0.id, style: ts.status === "running" ? "background:#F3F6FD" : "" },
+    h("span", { class: "ico " + cls, "aria-hidden": "true" }, ico),
+    h("span", { class: "mono small muted", style: "width:28px;flex:none;padding-top:1px" }, t0.id),
+    h("div", { style: "flex:1 1 360px;min-width:0;display:flex;flex-direction:column;gap:3px" },
+      h("span", { style: "font-weight:600" }, t.text),
+      h("span", { class: "small muted" }, "Fatto quando: ", (t.doneWhen || []).map((d) => d.label || d.run).join(" · ") || h("span", { class: "warn" }, "nessun comando")),
+      h("span", { class: "small faint mono" }, `${t.repo} · ${(t.allowedFiles || []).join(", ")}`)),
+    h("div", { style: "flex:0 1 170px" }, refs(t.refs), t.dependsOn?.length ? h("div", { class: "small faint" }, "dopo ", t.dependsOn.join(", ")) : null),
+    h("div", { style: "flex:0 1 210px;display:flex;flex-direction:column;gap:4px;align-items:flex-start" },
+      h("span", { class: "small " + cls, style: "font-weight:600" }, label, ts.attempts ? h("span", { class: "faint", style: "font-weight:400" }, ` · ${ts.attempts} tent.`) : null),
+      ts.status === "done" && ts.proof?.length ? h("span", { class: "small ok" }, ts.proof.join(" · ")) : null,
+      ts.report?.summary && ts.status !== "failed" ? h("span", { class: "small muted" }, ts.report.summary) : null,
+      h("div", { class: "actions" },
+        h("button", { class: "sm", onclick: () => openPacket(t0.id), title: "Cosa riceve l'agente" }, `Pacchetto${size ? ` · ~${Math.round(size / 4)} tok` : ""}`),
+        ts.runId ? h("button", { class: "sm", onclick: () => openRun(ts.runId) }, "Log") : null,
+        ["pending", "stale", "failed", "blocked"].includes(ts.status) ? h("button", { class: "sm", onclick: open(key) }, "Modifica") : null,
+        ts.status === "skipped" ? h("button", { class: "sm", onclick: () => act(() => api("/todo/" + t0.id, { action: "unskip" }), `${CLI} todo ${ID} ${t0.id} unskip`) }, "Ripristina") : null)));
+
+  const parts = [row];
+  if (ui.edit[key]) parts.push(todoEditor(t0, t, () => { delete ui.edit[key]; render(); }));
+  if (ts.status === "failed" && ts.failure) parts.push(h("div", { class: "todo", style: "padding-top:0" }, failurePanel(t0, ts)));
+  if (ts.status === "blocked" && ts.blocked) parts.push(h("div", { class: "todo", style: "padding-top:0" }, blockedPanel(t0, ts)));
+  return parts;
+}
+const open = (key) => () => { ui.edit[key] = true; render(); };
+
+const KIND = { allowlist: "File fuori dal perimetro", command: "Comando di verifica fallito", rules: "Regole di dominio violate", conflict: "Conflitto di merge", error: "Errore" };
+function failurePanel(t0, ts) {
+  const f = ts.failure;
+  const hint = h("input", { type: "text", placeholder: "Nota per l'agente (facoltativa), es. «usa SapCodeService esistente»" });
+  hint.dataset.keep = "1";
+  return h("div", { class: "fail" },
+    h("div", { class: "actions", style: "justify-content:space-between" }, h("strong", null, KIND[f.kind] || f.kind), chip(`dopo ${ts.attempts || 0} tentativi`, "bad")),
+    f.command ? h("div", { class: "mono small" }, f.command) : null,
+    f.files?.length ? h("div", { class: "small" }, "File: ", f.files.join(", ")) : null,
+    f.excerpt ? h("pre", { class: "out" }, f.excerpt) : null,
+    f.stash ? h("div", { class: "small" }, "Le modifiche tentate sono messe da parte: ", h("span", { class: "mono" }, `git stash show -p ${f.stash}`)) : null,
+    h("div", { class: "small muted" }, "Cosa fare: correggi la voce (perimetro, comandi, dipendenze) e riprendi, oppure fai proporre la correzione all'agente. Le voci già fatte non ripartono."),
+    hint,
+    h("div", { class: "actions" },
+      h("button", { class: "sm", onclick: open("t-" + t0.id) }, "Modifica la voce"),
+      h("button", { class: "sm primary", onclick: () => act(() => api("/agent", { kind: "fix", target: t0.id, text: hint.value }).then((r) => openRun(r.runId)), `opencode: /plan-fix ${ID} ${t0.id}`) }, "▶ Chiedi la correzione"),
+      h("button", { class: "sm", onclick: () => act(() => api("/todo/" + t0.id, { action: "retry", hint: hint.value }).then(() => toast("In coda: premi «Riprendi esecuzione»")), `${CLI} todo ${ID} ${t0.id} retry --hint "…"`) }, "Riprova"),
+      h("button", { class: "sm", onclick: () => act(() => api("/todo/" + t0.id, { action: "skip" }), `${CLI} todo ${ID} ${t0.id} skip`) }, "Salta")));
+}
+function blockedPanel(t0, ts) {
+  const prop = D.proposals.find((p) => p.id === ts.blocked.proposal);
+  return h("div", { class: "block" },
+    h("strong", null, "L'agente si è fermato: serve una tua decisione"),
+    h("div", null, ts.blocked.reason),
+    prop ? proposalCard(prop, true) : null,
+    h("div", { class: "actions" },
+      h("button", { class: "sm", onclick: open("t-" + t0.id) }, "Modifica la voce"),
+      h("button", { class: "sm primary", onclick: () => act(() => api("/agent", { kind: "fix", target: t0.id }).then((r) => openRun(r.runId)), `opencode: /plan-fix ${ID} ${t0.id}`) }, "▶ Chiedi la correzione"),
+      h("button", { class: "sm", onclick: () => act(() => api("/todo/" + t0.id, { action: "retry" }), `${CLI} todo ${ID} ${t0.id} retry`) }, "Riprova così"),
+      h("button", { class: "sm", onclick: () => act(() => api("/todo/" + t0.id, { action: "skip" }), `${CLI} todo ${ID} ${t0.id} skip`) }, "Salta")));
+}
+function todoEditor(t0, t, close) {
+  const text = field("Risultato atteso", t.text || "");
+  const ins = field("Istruzioni per l'agente", t.instructions || "", null, { area: true, rows: 3 });
+  const files = field("File che può modificare (un glob per riga)", (t.allowedFiles || []).join("\n"), null, { area: true, mono: true, rows: 3 });
+  const done = field("Fatto quando (un comando per riga, «etichetta | comando» facoltativo)", (t.doneWhen || []).map((d) => d.label && d.label !== d.run ? `${d.label} | ${d.run}` : d.run).join("\n"), null, { area: true, mono: true, rows: 3 });
+  const deps = field("Dipende da (id separati da virgola)", (t.dependsOn || []).join(", "));
+  const save = () => {
+    const value = {
+      text: text.read().trim(), instructions: ins.read().trim(),
+      allowedFiles: files.read().split("\n").map((x) => x.trim()).filter(Boolean),
+      doneWhen: done.read().split("\n").map((x) => x.trim()).filter(Boolean).map((l) => { const i = l.indexOf(" | "); return i > -1 ? { label: l.slice(0, i).trim(), run: l.slice(i + 3).trim() } : { run: l }; }),
+      dependsOn: deps.read().split(",").map((x) => x.trim()).filter(Boolean),
+    };
+    queue({ op: "merge", path: "todos/" + t0.id, value }, t0.id + " modificata");
+    close();
+  };
+  return h("div", { class: "todo", style: "background:#FAFAF7" }, h("div", { style: "flex:1 1 100%;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:10px" },
+    text.el, deps.el, ins.el, files.el, done.el,
+    h("div", { class: "actions", style: "align-self:end" }, h("button", { class: "primary", onclick: save }, "Aggiungi alle modifiche"), h("button", { onclick: close }, "Annulla"),
+      h("span", { class: "small muted" }, "Dopo «Applica», solo questa voce e quelle che ne dipendono ripartono."))));
+}
+
+function proposalCard(p, compact = false) {
+  return h("div", { class: "card", style: compact ? "background:#fff" : "", id: "item-" + p.id },
+    h("div", { class: "actions", style: "justify-content:space-between" }, h("strong", null, p.title), h("span", { class: "small faint" }, (p.source || "") + (p.target ? " · " + p.target : ""))),
+    p.rationale ? h("div", { class: "muted" }, p.rationale) : null,
+    h("pre", { class: "out" }, (p.ops || []).map(describeOp).join("\n")),
+    h("div", { class: "actions" },
+      h("button", { class: "sm go", onclick: () => act(() => api("/proposals/" + p.id + "/apply").then((r) => toast(`✓ applicata: v${r.version}`)), `${CLI} patch ${ID} .plans/${ID}/proposals/${p.id}.json`) }, "Applica"),
+      h("button", { class: "sm", onclick: () => act(() => api("/proposals/" + p.id + "/reject"), "") }, "Scarta")));
+}
+function describeOp(op) {
+  if (op.op === "add") return `+ ${op.collection}/${op.item && op.item.id}: ${JSON.stringify(op.item).slice(0, 160)}`;
+  if (op.op === "remove") return `− ${op.collection}/${op.id}`;
+  const v = typeof op.value === "string" ? op.value : JSON.stringify(op.value);
+  return `${op.op === "merge" ? "≈" : "="} ${op.path}: ${v.length > 300 ? v.slice(0, 299) + "…" : v}`;
+}
+function proposals() {
+  if (!D.proposals.length) return null;
+  return h("section", { id: "proposte" }, h("h2", null, "Proposte di modifica"), D.proposals.map((p) => proposalCard(p)));
+}
+
+function history() {
+  const hist = P().history || [];
+  return h("section", { class: "side" }, h("h2", null, "Storico versioni"), h("div", { class: "card", style: "gap:12px" },
+    hist.slice().reverse().map((x) => h("div", null,
+      h("div", null, h("strong", null, "v" + x.version), h("span", { class: "small faint" }, ` · ${(x.at || "").slice(0, 16).replace("T", " ")} · ${x.by || ""}`)),
+      x.reason ? h("div", { class: "small muted" }, x.reason) : null,
+      x.ops?.length ? h("details", null, h("summary", { class: "small" }, `${x.ops.length} modifiche`), h("pre", { class: "out" }, x.ops.join("\n"))) : null)),
+    hist.length ? null : h("span", { class: "muted" }, "Nessuna versione")));
+}
+
+function chat() {
+  const asks = (S().runs || []).filter((r) => r.kind === "ask").slice(0, 10).reverse();
+  for (const r of asks) if (r.status !== "running" && !ui.runCache[r.id] && LIVE) loadRun(r.id, false);
+  const input = h("textarea", { rows: 2, placeholder: LIVE ? "Fai una domanda sul piano… (es. perché D2 invece del PUT?)" : "Disponibile con il runner collegato" });
+  input.dataset.keep = "1";
+  const send = () => { const q = input.value.trim(); if (!q) return; act(() => api("/agent", { kind: "ask", text: q }).then(() => { input.value = ""; refresh(); }), `opencode: chiedi a plan-guide sul piano ${ID}: ${q}`); };
+  input.addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) send(); });
+  return h("section", { class: "grow" }, h("h2", null, "Chiedi al piano"), h("div", { class: "card" },
+    asks.map((r) => {
+      const full = ui.runCache[r.id];
+      return h("div", { style: "display:flex;flex-direction:column;gap:6px" }, h("div", { class: "msg-q" }, r.label),
+        h("div", { class: "msg-a" + (r.status === "running" ? " faint" : "") }, r.status === "running" ? "sto leggendo il piano…" : (full?.summary || r.summary || "")));
+    }),
+    h("div", { style: "display:flex;gap:8px;align-items:flex-end" }, h("label", { class: "f", style: "flex:1" }, "Domanda", input), h("button", { class: "primary", disabled: !LIVE, onclick: send }, "Invia")),
+    h("div", { class: "small faint" }, "L'agente legge solo le parti del piano che servono. Se la risposta implica una modifica, la propone: non la applica.")));
+}
+
+// ---------- drawer: run log, packet, offline command
+async function loadRun(runId, show = true) {
+  try { ui.runCache[runId] = await api("/runs/" + runId, null, "GET"); } catch {}
+  if (show) ui.drawer = { type: "run", runId };
+  render();
+}
+function openRun(runId) { if (!LIVE) return; ui.drawer = { type: "run", runId }; loadRun(runId); }
+async function openPacket(todoId) {
+  if (!LIVE) return showCommand(`${CLI} packet ${ID} ${todoId}`);
+  ui.drawer = { type: "packet", todoId }; render();
+  try { ui.packetCache[todoId] = await api("/packets/" + todoId, null, "GET"); } catch (e) { ui.packetCache[todoId] = { error: e.message }; }
+  render();
+}
+function drawer() {
+  const d = ui.drawer;
+  if (!d) return null;
+  const close = () => { ui.drawer = null; render(); };
+  let title = "", body = [];
+  if (d.type === "command") {
+    title = "Comando";
+    body = [h("p", { style: "margin:0" }, "Il runner non è collegato. Esegui questo comando (già copiato negli appunti):"), h("pre", { class: "code" }, d.cmd || "—"),
+      h("p", { class: "small muted", style: "margin:0" }, "Per i bottoni dal vivo apri il piano da opencode con /plan-open " + ID + ".")];
+  } else if (d.type === "packet") {
+    const p = ui.packetCache[d.todoId];
+    title = "Pacchetto " + d.todoId;
+    body = !p ? [h("span", { class: "muted" }, "carico…")] : p.error ? [h("span", { class: "bad" }, p.error)] : [
+      h("p", { class: "small muted", style: "margin:0" }, `Quando tocca a ${d.todoId}, l'agente riceve solo questo passo (~${Math.round(p.chars / 4)} token). Il contesto comune del repo arriva una volta sola all'inizio della sessione (~${Math.round(p.sharedChars / 4)} token).`),
+      h("pre", { class: "out", style: "max-height:none" }, p.step),
+      h("details", null, h("summary", { class: "small" }, "Contesto comune del repo"), h("pre", { class: "out", style: "max-height:none" }, p.shared))];
+  } else if (d.type === "run") {
+    const r = ui.runCache[d.runId];
+    title = r ? r.label : "Esecuzione";
+    body = !r ? [h("span", { class: "muted" }, "carico…")] : [
+      h("div", { class: "actions" }, chip((RUN[r.status] || [r.status])[0], (RUN[r.status] || ["", ""])[1]), r.sessionID ? h("span", { class: "small faint mono" }, "sessione " + r.sessionID) : null),
+      (r.log || []).map((l) => h("div", { class: "step" }, l.line)),
+      r.status === "running" ? h("div", { class: "small info" }, "in corso…") : null,
+      r.summary ? h("div", { class: "card", style: "background:" + (["fail", "failed"].includes(r.status) ? "#FEF6F5" : "#F6FBF8") }, h("strong", null, "Risultato"), h("div", { style: "white-space:pre-wrap" }, r.summary),
+        (r.findings || []).map((f) => h("div", { class: "small" }, f.severity ? chip(f.severity, f.severity === "high" ? "bad" : "warn") : null, " ", f.text, f.file ? h("span", { class: "mono faint" }, " · " + f.file) : null))) : null,
+      D.proposals.filter((p) => r.sessionID && p.target === r.target).map((p) => proposalCard(p, true))];
+  }
+  return h("aside", { id: "drawer", "aria-label": title },
+    h("div", { class: "head" }, h("strong", null, title), h("button", { class: "sm", onclick: close, "aria-label": "Chiudi" }, "✕")),
+    h("div", { class: "body" }, body));
+}
+
+// ---------- render
+let deferred = false;
+function render() {
+  const a = document.activeElement;
+  if (a && a.dataset && a.dataset.keep && a.value) { if (!deferred) { deferred = true; a.addEventListener("blur", () => { deferred = false; render(); }, { once: true }); } return; }
+  document.title = `${ID} · ${P().title}`;
+  const y = window.scrollY;
+  const app = document.getElementById("app");
+  app.replaceChildren(...[
+    topbar(),
+    h("main", null,
+      pendingBar(), alerts(), brief(), counters(), proposals(), agents(), impact(), decisions(), contracts(), tests(), rules(),
+      h("div", { class: "row" }, trace(), evidence()),
+      execution(),
+      h("div", { class: "row" }, chat(), history())),
+    drawer(),
+    ui.toast ? h("div", { class: "toast", role: "status" }, ui.toast) : null].filter(Boolean));
+  window.scrollTo(0, y);
+}
+render();
+})();
+</script>
+</body>
+</html>

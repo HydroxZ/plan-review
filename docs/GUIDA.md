@@ -1,0 +1,265 @@
+# plan-kit: guida
+
+Planning interattivo prima di toccare il codice, pensato per un team Java (Spring, Liquibase) + React con
+più microservizi.
+
+Dai a opencode la richiesta, per esempio *"#4821 aggiungi il codice SAP alla scheda cliente, obbligatorio"*.
+- Se è un caso ricorrente (**campo nuovo, obbligatorietà, alert, modale**) il piano lo genera **un template, da codice**. L'agente estrae solo i parametri e aggiunge quello che il template non può sapere.
+- Il piano lo apri in una **pagina HTML**: lo rivedi, lo correggi, approvi le poche scelte rischiose.
+- Poi **un agente per repo** lavora sul posto, una voce alla volta. Un **controllo senza AI** verifica ogni voce appena l'agente dice "fatto", e fa un commit per voce.
+
+```
+/plan #4821 …  ─► template (codice) ─► plan.json ─► HTML: rivedi, modifica, approva ─► /plan-run
+                                                                                       │
+   customer-service ◄── un agente, sul posto, voce dopo voce ──┐   in parallelo   ┌── web-portal
+        │  "T1 fatta" → controllo → ✓ commit → "ecco T2"        │                  │
+        │                       ✗ → "ecco solo l'errore"        └──────────────────┘
+        ▼
+   controllo finale per repo ─► branch feature/<id> con un commit per voce ─► la vostra PR di sempre
+```
+
+Niente worktree, niente merge e niente PR tra agenti: in parallelo vanno solo repo diversi (BE e FE).
+Una voce che dipende da un altro repo parte in una seconda ondata.
+
+## Installazione
+
+Vedi [CONFIGURAZIONE.md](CONFIGURAZIONE.md): `node installa.mjs <cartella dei repo>`, server MCP Azure DevOps,
+modelli, permessi e problemi comuni. Per farlo fare a un agente: [PROMPT-SETUP.md](PROMPT-SETUP.md).
+
+## Uso
+
+| Comando | Cosa fa |
+|---|---|
+| `/plan <richiesta, #work item>` | Sceglie il template (o scrive il piano da zero), chiede solo i parametri mancanti, ti dà l'URL dell'HTML |
+| `/plan-calibrate` (alias `/plan-bootstrap`) | Bootstrap sui repo: stack, convenzioni del team, commit di esempio ed extra per ogni template |
+| `/plan-open 4821` | Apre l'HTML live |
+| `/plan-revise 4821 <modifica a parole>` | Modifica il piano con piccole operazioni, crea una nuova versione |
+| `/plan-run 4821 [T2,T3]` | Esegue il piano, o solo alcune voci |
+| `/plan-status 4821` | Stato compatto |
+| `/plan-fix 4821 T3 [nota]` | Un agente propone la correzione del piano per una voce fallita o bloccata |
+| `/plan-drift [base]` | Decisioni approvate toccate dal diff; l'agente analizza solo quei file |
+
+## I template
+
+| Template | Per | Parametri principali |
+|---|---|---|
+| `campo` | aggiungere un dato (DB → BE → FE) | entità, campo, etichetta, schermata, tipo, obbligatorio, univoco, chi lo vede/modifica, solo FE/solo BE |
+| `obbligatorieta` | un campo diventa obbligatorio (sempre, solo per i nuovi dati, in una condizione) o facoltativo | record vuoti esistenti, cosa farne, altri client dell'API |
+| `alert` | messaggio in pagina o toast | testo, condizione, tipo, dove, dato già in pagina o nuovo dal BE |
+| `modale` | conferma, informativa o con form | cosa la apre, testi, effetto della conferma, API esistente/nuova, distruttiva |
+
+Ogni template porta già:
+- criteri di accettazione e vincoli
+- **contratti esatti** (DB, API, UI), voci con perimetro di file e comandi di verifica dal profilo dello stack
+- test e prove
+- una checklist "Da non dimenticare" (export, filtri, legacy, audit, altri client...)
+
+Le **scelte standard sono già approvate** e compaiono come "Standard". Ti chiede di decidere solo quelle con
+un rischio vero, per esempio:
+- rendere obbligatorio un campo con dati già vuoti
+- una richiesta API che diventa obbligatoria quando ci sono altri client
+- una regola condizionale
+
+I template sono file JSON in `.opencode/plugins/plan-kit/templates/`. Per crearne uno vostro o
+correggerne uno, mettete la copia in `.plans/templates/` con lo stesso `id`: vince sulla versione del plugin.
+Segnaposto `{{campo|snake}}`, `{{be.compile}}`, `{{fe.components.modal.name}}`; condizioni con `"if"`.
+I testi che il template non può sapere restano tra `⟨ ⟩` e l'esecuzione non parte finché non li completi.
+
+## Bootstrap sui vostri repo (`/plan-calibrate`)
+
+Si lancia dalla cartella che contiene i repo (o da un repo). Fa tutto in un giro, e alla fine ti fa
+**una sola domanda** per confermare.
+
+**1. Scansione senza AI** di ogni repo:
+
+| Cosa | BE (Java / Spring) | FE (React) |
+|---|---|---|
+| Build e controlli | Maven o Gradle (`mvnw.cmd` su Windows), moduli, Checkstyle, ArchUnit | npm, pnpm o yarn, `tsc`, ESLint, vitest o jest, Playwright o Cypress, Storybook |
+| Struttura | package base, organizzazione per layer o per feature, entità, endpoint, ruoli usati nei `@PreAuthorize` | cartelle delle feature, rotte, client API, gestione dello stato, guard dei permessi |
+| Stile | `@ControllerAdvice` e formato degli errori (`ProblemDetail`...), messaggi di validazione, suffisso dei DTO, MapStruct, Lombok, OpenAPI, Kafka/Rabbit | react-hook-form o formik, zod o yup, design system e componenti più usati, stile delle chiavi i18n |
+| Database | master Liquibase, nome dei changeset (`YYYYMMDD-...`), autore | — |
+| Test | librerie (JUnit, Mockito, Testcontainers...), suffissi | Testing Library, MSW... |
+| Versioni | Spring Boot, Java, Liquibase, MapStruct | React, TypeScript, librerie dei form... |
+
+E inoltre:
+- **documenti**: README, `AGENTS.md`/`CLAUDE.md`, ADR, `docs/`, configurazioni di Checkstyle, Sonar ed ESLint, pipeline Azure
+- **git**: convenzione dei commit (`AB#1234`, conventional commits), prefissi dei branch, organizzazione e progetto Azure DevOps dal remote
+
+**2. L'agente legge solo i file chiave** che la scansione sceglie (documenti per agenti, ADR, un controller,
+un DTO, un test, l'ultimo changeset, un form...). Ne ricava `.plans/team.json`:
+- `common`: regole valide ovunque (lingua dei testi, commit, cosa non toccare)
+- `be` e `fe`: convenzioni del singolo lato
+- `glossary`: termini di dominio ↔ nomi nel codice ("codice SAP" = `sapCode`)
+- `decisions`: decisioni già prese negli ADR; finiscono nel registro delle decisioni e nel controllo drift
+
+I limiti sono fissi (righe brevi, massimo 15 comuni e 25 per lato): è un promemoria, non un manuale.
+Ogni agente riceve **solo la parte comune e quella del suo lato**, più i termini del glossario che il piano
+cita. Massimo circa 1.800 caratteri.
+
+**3. Commit di esempio per ogni template**: cerca nella storia modifiche dello stesso tipo e mette prima le
+**coppie BE + FE dello stesso ticket** (es. `AB#1201` nei due repo). L'esempio scelto arriva agli agenti come
+schema da seguire (oggetto, file e diff breve).
+
+**4. Extra dei template**: confronta i file toccati dall'esempio con quelli previsti dal template. Quello che
+il template non copre, e che voi toccate sempre (la spec OpenAPI, i mock MSW...), diventa un extra: viene
+aggiunto in automatico ai file consentiti della voce principale del repo in ogni piano futuro.
+
+Le correzioni a mano vanno in `repos.<nome>.overrides` di `stack.json`: una nuova scansione non le tocca.
+Rilancia il comando quando cambiano le convenzioni: `team.json` si può anche modificare a mano.
+
+## Casi simili: come il team ha già fatto la stessa cosa
+
+Il bootstrap costruisce un indice dei cambiamenti passati, `.plans/history.json` (`plan_history` lo aggiorna):
+- **git** (sempre): commit degli ultimi due anni di ogni repo, raggruppati per ticket (`AB#1201` nel BE e nel
+  FE diventano un caso solo), con i file toccati;
+- **Azure DevOps**: PR completate, titolo del work item e **commenti di review**. Le PR senza ticket vengono
+  collegate ai commit chiedendo ad Azure quale PR li contiene;
+- **i piani plan-kit già fatti**: scelte, decisioni, voci fallite.
+
+Ogni caso viene classificato (campo, obbligatorietà, modale, alert) dal titolo e dal codice cambiato
+(`addColumn`, `@NotBlank`, `<Modal`...).
+
+**Da dove arrivano i dati di Azure.** Se in opencode c'è il server MCP Azure DevOps, plan-kit chiama i suoi
+strumenti dall'interno dei propri: le risposte arrivano al codice del plugin e **non passano dal modello**.
+Riconosce i nomi attuali del server Microsoft (`repo_pull_request`, `repo_pull_request_thread`,
+`wit_work_item`, `search_workitem`) e quelli delle versioni precedenti (`repo_list_pull_requests_by_repo_or_project`,
+`repo_list_pull_request_threads`, `wit_get_work_items_batch_by_ids`), con qualunque nome abbiate dato al server.
+Senza MCP usa `az`; senza nessuno dei due resta git. Le risposte di Azure restano in cache: la seconda volta si
+rilegge solo l'elenco delle PR. Organizzazione e progetto arrivano dal remote git (anche Azure DevOps Server);
+per correggerli: `repos.<nome>.overrides.azure = { "url": "...", "project": "...", "repo": "..." }` in `stack.json`.
+
+**Cosa ne fa plan-kit**
+- **Nel piano.** Quando nasce un piano, i 3 casi più vicini (ricerca per parole, con il glossario del team e
+  bonus per stesso tipo e stessi file) arrivano all'architect in forma breve, più i work item che trova la
+  **ricerca testuale di Azure**, anche se più vecchi dello storico git. L'architect segue come avete fatto lì e
+  spiega le differenze. Nella pagina c'è la sezione **Casi simili** con i link a work item e PR.
+- **Agli agenti.** I commenti di review dei casi simili per quel repo arrivano nel prompt ("i revisori
+  avevano chiesto..."), così l'errore non si ripete.
+- **Nei template, con i numeri.** Se in almeno 3 modifiche dello stesso tipo avete toccato qualcosa che il
+  template non prevede, il piano riceve una verifica: *"in 9 modifiche su 11 di questo tipo avete toccato anche
+  l'export (es. CustomerExcelExport.java). Serve anche qui?"*. Quando mancano dei parametri, la domanda mostra
+  le vostre scelte passate (*"obbligatorio solo da ora 5/6"*): è un suggerimento, non una risposta automatica.
+- **Per `team.json`.** I commenti di review che tornano spesso sono regole non scritte: il bootstrap li propone.
+
+## Quando una voce fallisce
+
+| Motivo | Cosa succede prima di fermarsi |
+|---|---|
+| File fuori dal perimetro della voce | L'agente riceve solo l'elenco dei file da sistemare e riprova |
+| Comando di verifica fallito | L'agente riceve solo comando + ultime 40 righe e riprova |
+| Regole di dominio violate | Come sopra, con le violazioni Semgrep |
+| Tutti i tentativi falliti | Con `models.escalate`, una **sessione nuova con il modello più forte** riprova solo quella voce |
+| Contratto che non regge | L'agente si ferma (**bloccata**) e propone il nuovo testo del contratto |
+
+Le modifiche di una voce fallita o bloccata vanno in uno **stash con nome** (`git stash list`), così il repo
+resta pulito per le voci successive e il tentativo non si perde. Le voci che non dipendono da quella
+continuano.
+
+Dalla pagina puoi:
+1. **Modificare la voce**: istruzioni, file consentiti, comandi, dipendenze.
+2. **Chiedere la correzione all'agente**: propone la modifica più piccola, tu la applichi.
+3. **Riprovare** con una nota per l'agente.
+4. **Saltarla.**
+
+«Riprendi» fa ripartire **solo ciò che è cambiato**: ogni voce ha un hash del suo pacchetto, quindi se cambi
+un contratto ripartono le voci che lo usano e nient'altro.
+
+## Perché è veloce e consuma pochi token
+
+- **Codice al posto dell'AI** per tutto ciò che non richiede giudizio: piano dai template, validazione,
+  ordine delle voci, controlli, commit, HTML, riconciliazione, drift.
+- **Una sessione per repo**: il contesto comune (vincoli, decisioni, contratti, convenzioni, versioni, esempio del team)
+  arriva una volta, poi solo il passo della voce corrente (100-200 token).
+- **Il controllo dentro la risposta**: appena l'agente dice "T2 fatta", il controllo parte e la risposta è
+  già la voce successiva o l'errore. Nessun giro in più.
+- **Controlli solo sui file toccati**: `{tsFiles}`, `{javaTests}`, `{modules}` nei comandi, quindi
+  `eslint`/`vitest related`/`-Dtest=` girano solo su quello che è cambiato. La build completa gira una volta
+  a fine repo (`finalChecks`).
+- **Sessione nuova ogni N voci** (`rollAfter`, default 6): il contesto non si allunga all'infinito, che
+  distrae il modello e costa di più.
+- **Modello economico di default, quello forte solo dove serve** (`models.worker` / `models.escalate`).
+- **Ripresa mirata**, cache dei controlli, letture del piano a pezzi, work item compatti.
+
+## Opzioni
+
+In `.plans/config.json` (oppure come `options` del plugin nella configurazione di opencode):
+
+```json
+{
+  "parallel": 3,
+  "maxAttempts": 3,
+  "rollAfter": 6,
+  "branch": "auto",
+  "branchPattern": "feature/{id}",
+  "checkpoint": "commit",
+  "port": 7420,
+  "models": {
+    "worker": "anthropic/claude-sonnet-5-5",
+    "escalate": "anthropic/claude-opus-5-5",
+    "checker": "anthropic/claude-haiku-5-5",
+    "fixer": "anthropic/claude-sonnet-5-5",
+    "guide": "anthropic/claude-haiku-5-5"
+  }
+}
+```
+
+- `branch`:
+  - `auto` (su main, master, develop o release* crea `feature/<id>`, altrimenti resta sul branch corrente)
+  - `current`
+  - un nome tipo `"feature/PLAN-{id}"`
+- `checkpoint`: `commit` (un commit per voce, potete fare squash) oppure `stage` (solo `git add`, niente commit).
+- Se un repo ha modifiche non committate, l'esecuzione su quel repo non parte: non si saprebbe di chi sono.
+
+## File
+
+```
+.plans/stack.json             profilo dello stack (scansione + correzioni + commit di esempio + extra)
+.plans/team.json              convenzioni del team, glossario, decisioni già prese
+.plans/history.json           indice dei casi passati (cache, da non committare)
+.plans/<id>/similar.json      casi simili di un piano (pagina e agenti)
+.plans/templates/*.json       template del team (facoltativi)
+.plans/<id>/plan.json         piano corrente
+.plans/<id>/versions/vN.json  ogni versione, mai modificata
+.plans/<id>/state.json        stato a runtime
+.plans/<id>/runs/*.json       log di ogni agente o controllo
+.plans/<id>/proposals/*.json  modifiche proposte dagli agenti
+.plans/<id>/plan.html         copia statica, si apre anche senza runner
+```
+
+## Drift in CI (Azure Pipelines)
+
+`esempio/azure-pipelines.plan-drift.yml` commenta ogni PR con le decisioni approvate che tocca, senza AI.
+Con `--fail-on-touch` la pipeline fallisce.
+
+## CLI (senza AI)
+
+```
+node .opencode/plugins/plan-kit/bin/plan.mjs <comando>
+  templates | new <template> <id> --param k=v … | scan [--save] | example <repo> <sha> | team [be|fe]
+  history [--no-azure] | similar <id> | similar --text "…" [--kind campo] | stats <tipo>
+  validate | status | render | packet <id> <voce> [--shared] | check | test <id> <test>
+  patch <id> feedback.json | todo <id> <voce> retry|skip | rules-export | drift | registry | serve
+```
+
+## Cosa verificare alla prima prova
+
+Il plugin è scritto sull'API plugin V2 di opencode (`@opencode/plugin` 2.6.6). È testato con un contesto
+opencode simulato. Il test end-to-end copre:
+- git vero, controlli, commit, stash, escalation, ondate, ripresa
+- template, bootstrap (convenzioni, git e Azure, esempi accoppiati per ticket, extra, conoscenza del team)
+- server e HTML
+
+**Non** l'ho fatto girare dentro un opencode reale. Alla prima prova controlla questi punti:
+- **Durata dei tool:** quando l'agente chiama `plan_report`, il controllo gira dentro lo strumento. Se
+  opencode ha un limite di durata per gli strumenti, tieni i comandi «fatto quando» veloci (file toccati) e
+  sposta quelli lenti in `finalChecks`.
+- **Permessi di sessione:** il formato dei permessi `edit` per sessione. Il controllo verifica comunque il
+  perimetro di ogni voce.
+- **Comandi su Windows:** i comandi «fatto quando» devono funzionare nella shell del tuo sistema. Su Windows
+  la calibrazione usa `mvnw.cmd`.
+- **Bootstrap su repo grandi:** la scansione legge al massimo 6.000 file per repo e cerca gli esempi negli
+  ultimi due anni. Se una convenzione esce sbagliata, correggila in `overrides` o in `team.json`.
+- **MCP Azure DevOps:** plan-kit chiama gli strumenti di sola lettura del server (elenco PR, commenti, work
+  item, ricerca) direttamente dal proprio codice. Così non passano dal modello, ma non mostrano nemmeno le
+  richieste di permesso che opencode mostra al modello. Se un nome o un parametro del vostro server è diverso,
+  `plan_history` lo scrive tra gli errori e passa ad `az`.
