@@ -82,7 +82,8 @@ Cosa usa plan-kit per leggere:
 | work item | `wit_work_item` (get, get_batch) | `wit_get_work_item`, `wit_get_work_items_batch_by_ids` |
 | ricerca testuale dei work item | `search_workitem` | |
 
-E per scrivere, solo quando premi «Scrivi su Azure» nella pagina:
+Per scrivere non serve niente: **di base la scrittura è spenta**. Solo con `"azureWrite": true` in `.plans/config.json`, e
+solo quando premi «Scrivi su Azure» nella pagina, usa anche:
 
 | Serve per | Strumento (nomi attuali) | Nomi delle versioni precedenti |
 |---|---|---|
@@ -163,6 +164,20 @@ Sono già nei file in `.opencode\agents\`:
   Non può fare commit, push, checkout, reset, rebase, merge o stash: i commit li fa plan-kit dopo il
   controllo.
 - Un repo con modifiche non committate viene rifiutato: non si saprebbe di chi sono.
+
+In più, il plugin controlla ogni richiesta di permesso dei propri agenti e rifiuta, qualunque cosa dica il prompt:
+- gli strumenti MCP che scrivono (Azure DevOps o altri);
+- i comandi che escono dal PC: `az`, `gh`, `curl`, `git push`, `npm publish`, `mvn deploy` e simili.
+
+È una protezione dagli errori, non una sandbox: `plan-worker` lancia build e test, e uno script del repo può fare quello
+che può fare il tuo utente. Per una garanzia vera date all'MCP un login Azure DevOps **di sola lettura**.
+
+**Cosa esce dal PC:** il testo che opencode manda al modello che avete configurato (piano e parti di codice), come in
+ogni uso di opencode. Il plugin non ha telemetria né dipendenze npm; la pagina gira su 127.0.0.1 con un token e non
+carica niente dalla rete.
+
+**Commit:** plan-kit committa sul branch `feature/<id>` senza lanciare gli hook di git (`--no-verify`). Se da voi gli hook
+sono obbligatori usate `"checkpoint": "stage"`: prepara i file e il commit lo fai tu.
 
 ## 6. Cosa committare
 

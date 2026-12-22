@@ -23,6 +23,7 @@ opencode/plugins/plan-kit/
     approval.mjs, outcome.mjs     ok dell'utente; criteri, misure, outcome.json, testi di chiusura
     questions.mjs                 domande in parole semplici; la risposta ricostruisce il piano dal template
     activity.mjs                  cosa fa ogni agente, passo per passo, per la pagina
+    safety.mjs                    cosa gli agenti non possono fare mai (MCP che scrive, comandi che escono dal PC)
     comments.mjs                  commenti sulla pagina: conversazioni, posizione, cosa legge l'agente
     journey.mjs                   a che punto è un piano, passi fermi, archivio, col senno di poi
     publish.mjs                   l'unico punto che scrive su Azure (push, PR in bozza, commento)
@@ -54,7 +55,8 @@ docs/                             configurazione, prompt, guida
   JSON grezzo. I dati completi restano su disco.
 - **Azure:** in `azure.mjs` gli strumenti MCP si riconoscono per suffisso del nome. Gestiscono i nomi nuovi e
   quelli vecchi del server Microsoft, e le risposte vanno lette in modo tollerante. Si legge ovunque; si scrive
-  **solo** da `publish.mjs`, chiamato dal bottone «Scrivi su Azure» della pagina. Mai da uno strumento `plan_*`, mai
+  **solo** da `publish.mjs`, chiamato dal bottone «Scrivi su Azure» della pagina, che c'è solo
+  con `azureWrite: true` (di base è spento). Mai da uno strumento `plan_*`, mai
   senza l'hash dei testi che l'utente ha riletto, mai cambiando lo stato di un work item. Ogni scrittura va registrata
   subito: riprovare non deve creare doppioni.
 - **Niente dati sensibili su disco:** niente token, niente URL con credenziali. Dai commenti di review

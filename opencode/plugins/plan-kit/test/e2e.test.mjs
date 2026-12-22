@@ -685,6 +685,7 @@ function richWorkspace() {
       transform: async (cb) => { cb({ add: (t) => { tools[t.name] = t; } }); return { dispose: async () => {} }; },
       list: async () => [...Object.values(tools).map((t) => ({ ...t, id: t.name })), { id: "azdo_wit_work_item", execute: async (input, c) => ({ content: [{ type: "text", text: JSON.stringify({ id: input.id, fields: { "System.Title": "Codice SAP", "System.State": "Active", "System.WorkItemType": "User Story", "System.Description": "<p>Serve per <b>SAP</b></p>", "Microsoft.VSTS.Common.AcceptanceCriteria": "<ul><li>admin modifica</li></ul>" }, seen: c.sessionID }) }] }) }],
     },
+    permission: { hook: async (name, cb) => { hooks[name] = cb; } },
     session: {
       create: async (input) => { const id = `ses_${++n}`; sessions.set(id, { ...input, done: Promise.resolve() }); return { id }; },
       prompt: async ({ sessionID, text }) => {
@@ -824,7 +825,13 @@ function richWorkspace() {
   assert.match(await T("plan_go", { text: "4821 stato" }), /T5 done/); assert.match(await T("plan_go", { text: "4821 sposta il campo" }), /plan_patch/); assert.match(await T("plan_go", { text: "aggiungi un avviso" }), /plan_templates[\s\S]*/);
   assert.match((await req("GET", "/?t=" + token)).body, /"archive":\[/);
   assert.equal((await req("GET", "/api/plans/4821/publish")).code, 200);
-  r = await req("POST", "/api/plans/4821/publish", { hash: "vecchio" }); assert.equal(r.code, 500); assert.match(r.body.error, /rileggili/);
+  r = await req("POST", "/api/plans/4821/publish", { hash: "vecchio" }); assert.equal(r.code, 403, "di base su Azure non si scrive"); assert.match(r.body.error, /azureWrite/);
+  const guard = (agent, action, ...resources) => { const e = { sessionID: "altra", agent, action, resources, effect: "allow" }; hooks.evaluate(e); return e.effect; };
+  for (const a of ["ado_repo_pull_request_write", "ado_wit_work_item_write", "azdo_wit_add_work_item_comment", "azdo_repo_create_pull_request", "azdo_wit_update_work_item"]) assert.equal(guard("plan-worker", a, "*"), "deny", a);
+  for (const a of ["ado_wit_work_item", "ado_repo_pull_request", "azdo_repo_list_pull_requests_by_repo_or_project", "plan_write", "edit", "read", "external_directory"]) assert.equal(guard("plan-worker", a, "src/x"), "allow", a);
+  for (const c of ["az repos pr create", "git push origin x", "cd a && git -C b push", "curl https://x", "mvn -q deploy", "npm publish"]) assert.equal(guard("plan-worker", "shell", c), "deny", c);
+  for (const c of ["mvn -q test", "npm run test", "git log -3", "npx vitest run src/deploy.test.ts", "node azure.js"]) assert.equal(guard("plan-worker", "shell", c), "allow", c);
+  assert.equal(guard("build", "shell", "git push"), "allow", "gli altri agenti di opencode non cambiano");
   assert.equal((await req("POST", "/api/plans/4821/close")).code, 200); assert.equal((await req("GET", "/api/plans/4821/data")).body.moment, "done");
   assert.ok(!Object.keys(tools).some((n) => /publish|approve|answer/.test(n)), "nessuno strumento approva, risponde o scrive su Azure");
   assert.match(await T("plan_similar", { text: "codice SAP" }), /plan_history/);

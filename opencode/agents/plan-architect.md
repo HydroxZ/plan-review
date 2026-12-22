@@ -11,7 +11,7 @@ permissions:
   - { action: "shell", resource: "git diff *", effect: "allow" }
   - { action: "shell", resource: "git ls-files *", effect: "allow" }
   - { action: "shell", resource: "git grep *", effect: "allow" }
-  - { action: "shell", resource: "git branch *", effect: "allow" }
+  - { action: "shell", resource: "git branch --list *", effect: "allow" }
   - { action: "webfetch", resource: "*", effect: "deny" }
   - { action: "websearch", resource: "*", effect: "deny" }
 ---

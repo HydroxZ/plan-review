@@ -6,6 +6,13 @@ steps: 60
 permissions:
   - { action: "shell", resource: "*", effect: "allow" }
   - { action: "shell", resource: "git push*", effect: "deny" }
+  - { action: "shell", resource: "az *", effect: "deny" }
+  - { action: "shell", resource: "gh *", effect: "deny" }
+  - { action: "shell", resource: "curl *", effect: "deny" }
+  - { action: "shell", resource: "wget *", effect: "deny" }
+  - { action: "shell", resource: "npm publish*", effect: "deny" }
+  - { action: "shell", resource: "Invoke-WebRequest*", effect: "deny" }
+  - { action: "shell", resource: "Invoke-RestMethod*", effect: "deny" }
   - { action: "shell", resource: "git commit*", effect: "deny" }
   - { action: "shell", resource: "git checkout*", effect: "deny" }
   - { action: "shell", resource: "git switch*", effect: "deny" }

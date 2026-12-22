@@ -10,7 +10,6 @@ permissions:
   - { action: "shell", resource: "git show *", effect: "allow" }
   - { action: "shell", resource: "git diff *", effect: "allow" }
   - { action: "shell", resource: "git grep *", effect: "allow" }
-  - { action: "shell", resource: "az boards work-item show *", effect: "allow" }
   - { action: "shell", resource: "semgrep *", effect: "allow" }
   - { action: "shell", resource: "npx eslint *", effect: "allow" }
   - { action: "shell", resource: "npx playwright test *", effect: "allow" }

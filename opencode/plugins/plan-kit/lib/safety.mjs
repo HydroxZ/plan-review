@@ -1,0 +1,12 @@
+// What plan-kit's own agents may never do, whatever a prompt says. Checked by code at every permission request.
+// Tools of any MCP server that change something (Azure DevOps, Jira…): agents only read.
+const WRITES = /(^|[_-])(write|create|update|edit|add|link|unlink|delete|remove|reply|resolve|run|merge|complete|vote|assign|set|upload|publish|send|post)([_-]|$)/i;
+// Commands that reach outside the PC.
+const OUTSIDE = /(^|[\s;&|("'`])((az|gh|curl|wget|scp|ssh|ftp)(\.exe|\.cmd)?\s|iwr\s|irm\s|Invoke-(WebRequest|RestMethod)|git\s+(-\S+\s+(\S+\s+)?)*(push|remote\s+(add|set-url))|(npm|pnpm|yarn)\s+publish|docker\s+push)|\b(mvnw?|gradlew?)(\.\w+)?\b[^;&|]*\s(deploy|publish)\b/i;
+
+// → a reason when the request must be refused, else null
+export function forbidden({ action = "", resources = [] }) {
+  if (action === "shell") { const bad = resources.find((r) => OUTSIDE.test(`${r} `)); return bad ? "plan-kit: gli agenti non possono usare comandi che escono dal PC (az, push, curl, deploy…)" : null; }
+  if (action.startsWith("plan_") || !/[_-]/.test(action) || action === "external_directory") return null;
+  return WRITES.test(action) ? "plan-kit: gli agenti leggono soltanto, non scrivono con gli strumenti MCP" : null;
+}

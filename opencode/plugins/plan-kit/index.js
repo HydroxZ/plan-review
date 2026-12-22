@@ -39,6 +39,7 @@ export default {
       branchPattern: o.branchPattern ?? "feature/{id}",
       checkpoint: o.checkpoint ?? "commit", // "commit" (one per todo) | "stage" (git add only)
       acceptance: o.acceptance ?? true,   // run the plan's own tests at the end
+      azureWrite: o.azureWrite === true,  // off unless the team turns it on: then the page's button may push, open draft PRs and comment
       port: o.port ?? 7420,
       models: o.models ?? {}, // { worker, escalate, checker, fixer, guide } as "provider/model"
     };
@@ -255,7 +256,7 @@ export default {
 
     const ensureServer = async () => {
       listen();
-      server ??= await K.startServer({ root, port: opts.port, agent: agentApi, onError: () => {} });
+      server ??= await K.startServer({ root, port: opts.port, agent: agentApi, azureWrite: opts.azureWrite, onError: () => {} });
       return server;
     };
 
@@ -276,7 +277,14 @@ export default {
       const { follows } = K.loadPlan(root, id), touches = await K.laterTouches(root, follows);
       return K.playbook("completa", { id, follows, text: note, url, touches: touches.slice(0, 8).map((t) => `- ${t.repo}@${t.sha} ${t.subject}: ${t.files.join(", ")}`).join("\n") || "- nessun commit trovato" });
     };
-    const closeText = (id) => `✓ ${K.writeClosing(root, id).files.map((f) => path.relative(root, f)).join(", ")}\nSu Azure li scrive solo l'utente, dal bottone nella pagina.`;
+    const closeText = (id) => `✓ ${K.writeClosing(root, id).files.map((f) => path.relative(root, f)).join(", ")}\nSu Azure li mette l'utente.`;
+
+    // ---------- guard: applies to plan-kit's agents only, never loosens anything
+    await ctx.permission?.hook?.("evaluate", (e) => {
+      if (!tracked.has(e.sessionID) && !String(e.agent ?? "").startsWith("plan-")) return;
+      const why = K.forbidden(e);
+      if (why) { e.effect = "deny"; e.message = why; }
+    });
 
     // ---------- tool activity → live log in the HTML (no extra tokens)
     await ctx.tool.hook("execute.before", (e) => { try { tracked.get(e.sessionID)?.feed?.tool(e, "running"); } catch { /* the page must never stop the work */ } });

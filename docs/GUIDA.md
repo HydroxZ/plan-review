@@ -193,6 +193,9 @@ opencode: senza, il commento si salva e la risposta la chiedi dopo.
 
 ## Ticket e PR su Azure
 
+**Di base plan-kit su Azure legge soltanto.** La pagina prepara i testi: li copi tu, fai tu push e PR, poi «Ho fatto,
+chiudi il piano». Quello che segue vale solo se il team mette `"azureWrite": true` in `.plans/config.json`.
+
 Prima di scrivere, la pagina mostra i testi: il commento per il ticket e una PR per repo, con branch di partenza e di
 arrivo. **«Scrivi su Azure»** poi, nell'ordine:
 1. fa il push dei branch del piano (mai forzato);

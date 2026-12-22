@@ -54,9 +54,9 @@ export function planData(root, id) {
   };
 }
 
-export function renderHtml(data, { live = false, token = "", api = "" } = {}) {
+export function renderHtml(data, { live = false, token = "", api = "", ...rest } = {}) {
   const tpl = fs.readFileSync(TEMPLATE, "utf8");
-  const json = JSON.stringify({ ...data, live, token, api }).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
+  const json = JSON.stringify({ ...data, live, token, api, ...rest }).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
   return tpl.replace("__PLAN_DATA__", () => json);
 }
 

@@ -34,7 +34,7 @@ import { loadStack } from "./stack.mjs";
  *   stop({ id }) → void
  *   azure() → an azure.mjs client over opencode's MCP server, or null
  */
-export function startServer({ root, port = 7420, token = randomBytes(12).toString("hex"), agent = null, onError = console.error }) {
+export function startServer({ root, port = 7420, token = randomBytes(12).toString("hex"), agent = null, azureWrite = false, onError = console.error }) {
   const json = (res, code, body) => { res.writeHead(code, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }); res.end(JSON.stringify(body)); };
   const html = (res, body) => { res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" }); res.end(body); };
   const readBody = (req) => new Promise((resolve, reject) => {
@@ -44,7 +44,7 @@ export function startServer({ root, port = 7420, token = randomBytes(12).toStrin
   });
   const background = (p) => p.catch((err) => { onError(err); bus.emit("toast", { level: "error", text: err.message }); });
 
-  const live = { live: true, token, api: "", agents: !!agent };
+  const live = { live: true, token, api: "", agents: !!agent, azureWrite };
   // The MCP server of opencode when it can write, else the Azure CLI when someone is logged in.
   const azureClient = async ({ write = false } = {}) => {
     const mcp = await agent?.azure?.();
@@ -164,6 +164,7 @@ export function startServer({ root, port = 7420, token = randomBytes(12).toStrin
           return json(res, 200, { running: resume(id) });
         }
         case "publish": {
+          if (!azureWrite) return json(res, 403, { error: "Scrittura su Azure spenta. Si accende con \"azureWrite\": true in .plans/config.json" });
           const client = await azureClient({ write: true });
           const out = await publishPlan(root, id, { client, expect: body.hash, onLog: (text) => bus.emit("toast", { text }) });
           writeStatic(root, id);
