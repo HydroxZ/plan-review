@@ -5,6 +5,8 @@
 // <root>/.plans/<id>/state.json         runtime state: todo status, checks, runs index
 // <root>/.plans/<id>/runs/<runId>.json  one agent or command run: log, report
 // <root>/.plans/<id>/proposals/<p>.json plan changes proposed by an agent, waiting for the user
+// <root>/.plans/<id>/activity/<key>.json what each agent did, for the page
+// <root>/.plans/<id>/comments.json      comments left on the page and the agent's answers
 // <root>/.plans/<id>/plan.html          static render, works without the runner
 import { EventEmitter } from "node:events";
 import fs from "node:fs";
@@ -111,8 +113,8 @@ export function finishRun(root, id, runId, { status, summary, findings, report, 
 }
 
 // ---- proposals: plan changes an agent suggests; the user applies or rejects them
-export function saveProposal(root, id, { title, rationale, ops, source, target }) {
-  const p = { id: rid("prop"), title: clip(title, 160), rationale: clip(rationale, 2000), ops, source, target, status: "open", at: now() };
+export function saveProposal(root, id, { title, rationale, ops, source, target, comment }) {
+  const p = { id: rid("prop"), title: clip(title, 160), rationale: clip(rationale, 2000), ops, source, target, comment, status: "open", at: now() };
   writeJson(path.join(planDir(root, id), "proposals", `${p.id}.json`), p);
   updateState(root, id, (s) => { s.proposals.unshift({ id: p.id, title: p.title, status: "open", target, at: p.at }); });
   return p;

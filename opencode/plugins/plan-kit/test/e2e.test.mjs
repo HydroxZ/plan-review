@@ -675,7 +675,9 @@ function richWorkspace() {
   const tools = {}, hooks = {};
   const sessions = new Map();
   let n = 0;
+  const listeners = new Set(), emit = (e) => { for (const l of listeners) l(e); };
   const ctx = {
+    event: { subscribe: ({ types, signal }) => (async function* () { const q = []; let wake; const l = (e) => { if (types.includes(e.type)) { q.push(e); wake?.(); } }; listeners.add(l); signal.addEventListener("abort", () => wake?.()); try { while (!signal.aborted) { if (q.length) yield q.shift(); else await new Promise((r) => { wake = r; }); } } finally { listeners.delete(l); } })() },
     location: { directory: root },
     options: { port: 7600 + Math.floor(Math.random() * 300), parallel: 2 },
     tool: {
@@ -691,13 +693,17 @@ function richWorkspace() {
         s.done = (async () => {
           await new Promise((r) => setTimeout(r, 10));
           const call = async (name, input) => (await tools[name].execute(input, { sessionID, agent: s.agent })).content;
-          hooks["execute.after"]({ sessionID, tool: "read", input: { filePath: "README.md" }, status: "completed" });
+          hooks["execute.before"]({ id: `c${n}`, sessionID, tool: "read", input: { path: "README.md" } });
+          hooks["execute.after"]({ id: `c${n}`, sessionID, tool: "read", input: { filePath: "README.md" }, status: "completed" });
           if (s.agent === "plan-worker") {
             let msg = text, cur = null;
             for (let i = 0; i < 20; i++) {
               cur = msg.match(/## (T\d+) ·/)?.[1] ?? cur;
               if (!cur) break;
               const files = { T1: ["src/main/resources/db/changelog/changes/4821.yaml", "sap_code"], T2: ["src/main/java/app/CustomerController.java", "patchSapCode"], T3: ["src/main/java/app/CustomerDto.java", "code"], T4: ["src/features/customer/SapCodeField.tsx", "x"], T5: ["src/pages/x.tsx", "x"] }[cur];
+              emit({ type: "session.text.ended", data: { sessionID, assistantMessageID: `w${cur}`, ordinal: 0, text: `Faccio ${cur}` } });
+              await new Promise((r) => setTimeout(r, 5));
+              hooks["execute.after"]({ id: `e${cur}`, sessionID, tool: "edit", status: "completed", input: { path: path.join(s.location.directory, files[0]), oldString: "a\n  b\nc", newString: "a\n  x\n  y\nc" } });
               write(s.location.directory, files[0], files[1] + "\n");
               msg = await call("plan_report", { todo: cur, status: "done", summary: `fatto ${cur}` });
               if (/Stop now/.test(msg)) break;
@@ -708,7 +714,14 @@ function richWorkspace() {
             assert.match(await call("plan_propose", { plan: "4821", title: "Rinomina", rationale: "test", ops: [{ op: "set", path: "decisions/D1/title", value: "colonna nullable senza backfill" }], target: "D1" }), /proposta/);
             await call("plan_report", { status: "ok", summary: "proposta pronta" });
           } else if (s.agent === "plan-guide") {
-            await call("plan_report", { status: "answer", summary: "Per V1 (D2): il PUT resta identico." });
+            await call("plan_get", { plan: "4821", section: "summary" });
+            hooks["execute.after"]({ sessionID, tool: "plan_get", input: {}, status: "completed" });
+            const say = (m, words) => { for (const d of words) emit({ type: "session.text.delta", data: { sessionID, assistantMessageID: m, ordinal: 0, delta: d } }); emit({ type: "session.text.ended", data: { sessionID, assistantMessageID: m, ordinal: 0, text: words.join("") } }); };
+            if (/muto/.test(text)) return;
+            say(`m${s.prompts.length}a`, ["Guardo", " un attimo"]);
+            await new Promise((r) => setTimeout(r, 60));
+            if (/facoltativ/.test(text.split("Comment:").pop())) assert.match(await call("plan_propose", { plan: "4821", title: "Titolo nuovo", rationale: "chiesto", ops: [{ op: "set", path: "decisions/D1/title", value: s.prompts.length > 1 ? "seconda" : "prima" }], target: "D1" }), /proposta/);
+            say(`m${s.prompts.length}b`, ["Il PUT ", "resta ", "identico."]);
           }
         })();
         return {};
@@ -748,20 +761,51 @@ function richWorkspace() {
   assert.equal(r.body.version, 2);
   assert.equal((await req("POST", "/api/plans/4821/patch", { ops: [{ op: "set", path: "todos/T1/repo", value: "nope" }] })).code, 422);
   const checkRun = (await req("POST", "/api/plans/4821/agent", { kind: "check", target: "EV1" })).body.runId;
-  await req("POST", "/api/plans/4821/agent", { kind: "ask", text: "Perché D2?" });
   await req("POST", "/api/plans/4821/agent", { kind: "alt", target: "D1" });
   await new Promise((res) => setTimeout(res, 300));
   const run = (await req("GET", `/api/plans/4821/runs/${checkRun}`)).body;
   assert.equal(run.status, "ok"); assert.ok(run.log.some((l) => l.line.includes("read README.md")));
   let data = (await req("GET", "/api/plans/4821/data")).body;
-  assert.ok(data.state.runs.some((x) => x.kind === "ask" && x.status === "answer"));
   r = await req("POST", `/api/plans/4821/proposals/${data.proposals[0].id}/apply`); assert.equal(r.body.version, 3);
   r = await req("GET", "/api/plans/4821/packets/T2"); assert.ok(r.body.step.includes("## T2") && r.body.shared.includes("# Plan 4821"));
+  step("commenti: risposta dal vivo, modifica proposta e applicata, thread che continua");
+  const notes = [], onNote = (e) => notes.push(e); K.bus.on("note", onNote);
+  const settled = async (cid) => { for (let i = 0; i < 60; i++) { await new Promise((res) => setTimeout(res, 50)); const c = (await req("GET", "/api/plans/4821/data")).body.comments.find((x) => x.id === cid); if (c.messages.at(-1).by === "agent" && c.messages.at(-1).status !== "running") return c; } throw new Error("nessuna risposta"); };
+  const guides = () => [...sessions.values()].filter((s) => s.agent === "plan-guide");
+  assert.equal((await req("POST", "/api/plans/4821/comments", { anchor: {}, text: "  " })).code, 500);
+  r = await req("POST", "/api/plans/4821/comments", { anchor: { view: "decidi", ref: "D1", text: "colonna", rx: 0.5, ry: 9 }, text: "perché così?" });
+  assert.equal(r.body.answering, true);
+  assert.equal((await req("POST", `/api/plans/4821/comments/${r.body.id}/reply`, { text: "e poi?" })).code, 500, "una risposta per volta");
+  let com = await settled(r.body.id);
+  assert.equal(com.messages[1].text, "Il PUT resta identico.", "resta solo l'ultimo messaggio dell'agente"); assert.equal(com.anchor.ry, 1);
+  assert.ok(notes.some((x) => x.text === "Guardo un attimo") && notes.some((x) => x.doing === "Guardo il piano") && notes.at(-1).status === "done", "il testo arriva mentre viene scritto");
+  assert.match(guides()[0].prompts[0], /Plan item: decisions\/D1/); assert.match(guides()[0].prompts[0], /Comment:\nperché così\?/);
+  await req("POST", `/api/plans/4821/comments/${com.id}/reply`, { text: "rendilo facoltativo" }); com = await settled(com.id);
+  assert.equal(guides().length, 1, "lo stesso thread usa la stessa sessione"); assert.match(guides()[0].prompts[1], /^Plan is now v3/);
+  const first = com.messages.at(-1).proposals[0]; assert.equal(first.status, "open");
+  await req("POST", `/api/plans/4821/comments/${com.id}/reply`, { text: "anzi, facoltativo per tutti" }); com = await settled(com.id);
+  const second = com.messages.at(-1).proposals[0];
+  assert.equal(com.messages.at(-3).proposals[0].status, "replaced", "una proposta nuova sostituisce la vecchia");
+  r = await req("POST", `/api/plans/4821/proposals/${second.id}/apply`); assert.equal(r.body.version, 4); assert.equal(K.loadPlan(root, "4821").decisions[0].title, "seconda");
+  assert.equal((await req("GET", "/api/plans/4821/data")).body.comments[0].messages.at(-1).proposals[0].status, "applied");
+  r = await req("POST", "/api/plans/4821/comments", { anchor: { page: true }, text: "muto" }); com = await settled(r.body.id); assert.equal(com.messages.at(-1).status, "failed");
+  await req("POST", `/api/plans/4821/comments/${com.id}/retry`); com = await settled(com.id); assert.equal(com.messages.length, 2, "riprovare sostituisce la risposta mancata");
+  await req("POST", `/api/plans/4821/comments/${com.id}/resolve`, { resolved: true }); assert.equal(K.loadComments(root, "4821")[1].resolved, true);
+  K.addComment(root, "4821", { anchor: {}, text: "x" }); K.openAnswer(root, "4821", K.loadComments(root, "4821")[2].id); K.settleComments(root); assert.equal(K.loadComments(root, "4821")[2].messages.at(-1).status, "failed", "dopo un riavvio nessuno sta più scrivendo");
+  K.bus.off("note", onNote);
   assert.match(await T("plan_run", { plan: "4821" }), /Piano da approvare/, "l'agente non può saltare l'ok");
   assert.equal((await req("POST", "/api/plans/4821/approve")).code, 200);
   r = await req("POST", "/api/plans/4821/run", {}); assert.equal(r.code, 202);
   for (let i = 0; i < 150; i++) { await new Promise((res) => setTimeout(res, 100)); data = (await req("GET", "/api/plans/4821/data")).body; if (["done", "needs-attention"].includes(data.state.execution.status)) break; }
   assert.equal(data.state.execution.status, "done", JSON.stringify(data.state.todos));
+  step("cosa fa l'agente, passo per passo");
+  const feed = (await req("GET", "/api/plans/4821/activity/T1")).body.list, one = (k) => feed.filter((e) => e.kind === k);
+  assert.equal(one("say")[0].text, "Faccio T1");
+  const ed = one("tool").find((e) => e.tool === "edit"); assert.equal(ed.file, "src/main/resources/db/changelog/changes/4821.yaml", "percorso corto"); assert.deepEqual(ed.diff, { add: 2, del: 1, lines: [" a", "-  b", "+  x", "+  y", " c"], more: 0 });
+  assert.ok(one("tool").some((e) => e.tool === "read" && e.status === "ok") && !one("tool").some((e) => e.tool === "plan_report"));
+  assert.ok(one("check").length && one("check").every((e) => e.status === "ok"), "ogni controllo una riga, aggiornata"); assert.equal(feed.at(-1).kind, "end"); assert.equal(feed.at(-1).status, "done");
+  assert.ok((await req("GET", "/api/plans/4821/activity/final")).body.list.length, "anche i controlli finali");
+  assert.deepEqual((await req("GET", "/api/plans/4821/activity/..%2Fplan")).body.list, []);
   assert.equal(data.acceptance.find((a) => a.id === "AC2").status, "manual");
   await req("POST", "/api/plans/4821/manual/AC2", { ok: true });
   assert.equal(K.loadOutcome(root, "4821").acceptance.find((a) => a.id === "AC2").status, "ok");

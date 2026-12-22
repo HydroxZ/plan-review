@@ -36,7 +36,7 @@ Passi:
    worker = modello medio, escalate = il più forte, checker e guide = il più economico, fixer = medio.
    Nomi nel formato provider/modello. Lascia le altre opzioni ai valori predefiniti.
 5. Se questa cartella è un repo git, proponimi di aggiungere al .gitignore:
-   .plans/*/state.json, .plans/*/runs/, .plans/*/plan.html, .plans/*/feedback.json,
+   .plans/*/state.json, .plans/*/activity/, .plans/*/runs/, .plans/*/plan.html, .plans/*/feedback.json,
    .plans/*/similar.json, .plans/history.json
 6. Lancia `node .opencode\plugins\plan-kit\test\e2e.test.mjs` e dimmi se finisce con TUTTO OK.
 7. Chiudi con un riepilogo di 5 righe al massimo: cosa è pronto, cosa manca. Ricordami che devo

@@ -50,6 +50,29 @@ export default {
     let lastContext = null;  // context of the latest plan_* call: the page's buttons reach the MCP server through it
     let server = null;
 
+    // ---------- what the agents do, live on the page (no extra tokens). key(): the feed to write to, now.
+    function feedFor({ id, key, dir }) {
+      const words = new Map(); // message part → { key, text, timer }
+      const flush = (k, w) => { clearTimeout(w.timer); w.timer = null; if (w.text.trim()) K.putFeed(root, id, w.key, { id: k, kind: "say", text: K.clip(w.text, 4000) }); };
+      return {
+        say({ assistantMessageID: m, ordinal = 0, delta, text: whole }) {
+          const k = `w-${m}-${ordinal}`;
+          if (!words.has(k)) words.set(k, { key: key(), text: "", timer: null });
+          const w = words.get(k);
+          if (!w.key) return;
+          w.text = whole ?? w.text + delta;
+          if (whole != null) flush(k, w); else w.timer ??= setTimeout(() => flush(k, w), 60);
+        },
+        tool(e, status) {
+          const at = calls.get(e.id) ?? key(); // a call belongs to the step where it started
+          if (status === "running") calls.set(e.id, at); else calls.delete(e.id);
+          const entry = at && K.toolEntry({ id: e.id ?? `${e.tool}-${Date.now()}`, tool: String(e.tool), input: e.input, status, dir });
+          if (entry) K.putFeed(root, id, at, entry);
+        },
+      };
+    }
+    const calls = new Map();
+
     // ---------- sessions
     async function openSession({ agent, title, cwd, prompt, permissions, model, info }) {
       const s = await ctx.session.create({ agent, title, location: { directory: cwd }, permissions, model: parseModel(model) });
@@ -82,7 +105,7 @@ export default {
         ];
         const sid = await openSession({
           agent: "plan-worker", title: `plan ${planId} · ${unit.repo}`, cwd: unit.dir, prompt: unit.prompt,
-          permissions, model: unit.model ?? opts.models.worker, info: { planId, kind: "worker", target: unit.repo, unit, onLog: unit.log },
+          permissions, model: unit.model ?? opts.models.worker, info: { planId, kind: "worker", target: unit.repo, unit, onLog: unit.log, feed: feedFor({ id: planId, key: () => unit.currentId, dir: unit.dir }) },
         });
         unit.sessionID = sid;
         await waitFor(sid, signal);
@@ -106,10 +129,10 @@ export default {
       async start({ id, kind, target, text: note, touches }) {
         const plan = K.loadPlan(root, id);
         const LABEL = { check: "Verifica", fix: "Correzione del piano", alt: "Alternativa a", update: "Aggiornamento dal piano" };
-        const label = kind === "ask" ? K.clip(note, 300) : `${LABEL[kind] ?? kind} ${target ?? ""}`.trim();
+        const label = `${LABEL[kind] ?? kind} ${target ?? ""}`.trim();
         const run = K.startRun(root, id, { kind, target, label });
         const onLog = (line) => K.appendRunLog(root, id, run.id, line);
-        const info = { planId: id, kind, target, runId: run.id, onLog };
+        const info = { planId: id, kind, target, runId: run.id, onLog, feed: feedFor({ id, key: () => run.id, dir: root }) };
         let agent = "plan-checker", model = opts.models.checker, prompt;
         const head = `Plan ${id} v${plan.version}. Read only what you need with plan_get (start with section "summary").`;
 
@@ -125,23 +148,6 @@ export default {
         } else if (kind === "update") {
           agent = "plan-architect"; model = opts.models.architect;
           prompt = `${K.playbook("completa", { id, follows: target, text: note || "allinea il piano al codice di oggi", url: "(la pagina è già aperta)", touches: (touches ?? []).map((t) => `- ${t.repo}@${t.sha} ${t.subject}: ${t.files.join(", ")}`).join("\n") || "- nessun commit trovato" })}\nThen plan_report, status "ok".`;
-        } else if (kind === "ask") {
-          agent = "plan-guide"; model = opts.models.guide;
-          const state = K.loadState(root, id);
-          const sid = state.sessions?.ask;
-          const q = `${note}\n\n(Answer with plan_report, status "answer". Cite plan ids like D2, V1, E3.)`;
-          if (sid) {
-            try {
-              await continueSession(sid, q, info);
-              waitFor(sid).then(() => finishIfOpen(id, run.id, sid)).catch((e) => K.finishRun(root, id, run.id, { status: "failed", summary: e.message }));
-              return run.id;
-            } catch { /* session gone: open a new one */ }
-          }
-          prompt = `${head}\nQuestion about the plan: ${q}`;
-          const newSid = await openSession({ agent, title: `plan ${id} · domande`, cwd: root, prompt, model, info });
-          K.updateState(root, id, (s) => { s.sessions = { ...(s.sessions ?? {}), ask: newSid }; });
-          waitFor(newSid).then(() => finishIfOpen(id, run.id, newSid)).catch((e) => K.finishRun(root, id, run.id, { status: "failed", summary: e.message }));
-          return run.id;
         } else {
           throw new Error(`azione agente sconosciuta: ${kind}`);
         }
@@ -170,6 +176,70 @@ export default {
       azure: () => (lastContext ? adoClient(lastContext) : null),
     };
 
+    // ---------- live answers: opencode streams the text, the page shows it while it is written
+    let listening = null;
+    function listen() {
+      if (listening || !ctx.event?.subscribe) return;
+      const ac = listening = new AbortController();
+      (async () => {
+        while (!ac.signal.aborted) {
+          try {
+            for await (const e of ctx.event.subscribe({ types: ["session.text.delta", "session.text.ended"], signal: ac.signal })) {
+              const { live, feed } = tracked.get(e.data?.sessionID) ?? {};
+              feed?.say(e.data);
+              if (!live) continue;
+              const { assistantMessageID: m, ordinal = 0, delta, text: whole } = e.data;
+              if (live.message !== m) { live.message = m; live.parts = []; } // only the last message is the answer
+              live.parts[ordinal] = whole ?? (live.parts[ordinal] ?? "") + delta;
+              live.send();
+            }
+          } catch { /* the stream broke: listen again */ }
+          if (!ac.signal.aborted) await new Promise((r) => setTimeout(r, 1000));
+        }
+      })();
+    }
+    const DOING = { read: (i) => `Leggo ${path.basename(String(i.filePath ?? i.path ?? "un file"))}`, grep: () => "Cerco nel codice", glob: () => "Cerco nel codice", plan_get: () => "Guardo il piano", plan_propose: () => "Preparo la modifica", plan_example: () => "Guardo come avete già fatto" };
+    const answering = new Map(); // comment id → { sid, stopped }
+
+    agentApi.comment = async ({ id, cid }) => {
+      const c = K.openAnswer(root, id, cid), job = { sid: null, stopped: false };
+      answering.set(cid, job);
+      const live = { message: null, parts: [], timer: null, doing: null };
+      const now = () => live.parts.filter(Boolean).join("\n\n");
+      const push = () => { live.timer = null; K.bus.emit("note", { id, comment: cid, text: now(), doing: live.doing }); };
+      live.send = () => { live.timer ??= setTimeout(push, 40); };
+      live.step = (e) => { const d = DOING[e.tool]; if (d) { live.doing = d(e.input && typeof e.input === "object" ? e.input : {}); live.parts = []; live.send(); } };
+      const info = { planId: id, kind: "comment", comment: cid, live, proposals: [], onLog: null };
+      const how = ctx.event?.subscribe ? "" : "\n\n(Send the answer with plan_report, status \"answer\", in summary.)";
+      const moment = () => K.momentOf(K.loadPlan(root, id), K.loadState(root, id), K.loadOutcome(root, id));
+      let status = "failed", answer = "";
+      try {
+        const old = K.loadState(root, id).sessions?.[cid];
+        if (old) try { await continueSession(old, K.commentPrompt(root, id, { ...c, messages: c.messages.slice(0, -1) }, { moment: moment(), continued: true }) + how, info); job.sid = old; } catch { /* session gone: a new one reads the thread */ }
+        if (!job.sid) {
+          job.sid = await openSession({ agent: "plan-guide", title: `plan ${id} · commento ${c.n}`, cwd: root, model: opts.models.guide, info, prompt: K.commentPrompt(root, id, { ...c, messages: c.messages.slice(0, -1) }, { moment: moment() }) + how });
+          K.updateState(root, id, (s) => { s.sessions = { ...(s.sessions ?? {}), [cid]: job.sid }; });
+        }
+        if (job.stopped) await ctx.session.interrupt({ sessionID: job.sid }).catch(() => {});
+        const report = await waitFor(job.sid);
+        await new Promise((r) => setTimeout(r, 120)); // the last words may still be on their way
+        // No stream in this opencode, or the agent used plan_report: same answer, all at once.
+        answer = now() || report?.summary || (info.proposals.length ? "Ho preparato la modifica." : "");
+        status = job.stopped ? "stopped" : answer ? "done" : "failed";
+      } finally {
+        clearTimeout(live.timer);
+        answering.delete(cid);
+        K.closeAnswer(root, id, cid, { text: answer, status, proposals: info.proposals });
+        K.bus.emit("note", { id, comment: cid, text: answer, status });
+      }
+    };
+    agentApi.stopComment = async ({ cid }) => {
+      const job = answering.get(cid);
+      if (!job) return;
+      job.stopped = true;
+      if (job.sid) await ctx.session.interrupt({ sessionID: job.sid }).catch(() => {});
+    };
+
     function finishIfOpen(planId, runId, sessionID) {
       const run = K.loadRun(root, planId, runId);
       if (run?.status === "running") K.finishRun(root, planId, runId, { status: "done", summary: "(l'agente non ha inviato un report)", sessionID });
@@ -184,6 +254,7 @@ export default {
     }
 
     const ensureServer = async () => {
+      listen();
       server ??= await K.startServer({ root, port: opts.port, agent: agentApi, onError: () => {} });
       return server;
     };
@@ -208,8 +279,11 @@ export default {
     const closeText = (id) => `✓ ${K.writeClosing(root, id).files.map((f) => path.relative(root, f)).join(", ")}\nSu Azure li scrive solo l'utente, dal bottone nella pagina.`;
 
     // ---------- tool activity → live log in the HTML (no extra tokens)
+    await ctx.tool.hook("execute.before", (e) => { try { tracked.get(e.sessionID)?.feed?.tool(e, "running"); } catch { /* the page must never stop the work */ } });
     await ctx.tool.hook("execute.after", (e) => {
       const t = tracked.get(e.sessionID);
+      try { t?.feed?.tool(e, e.status === "error" ? "error" : "ok"); } catch { /* idem */ }
+      t?.live?.step(e);
       if (t?.onLog && !String(e.tool).startsWith("plan_")) t.onLog(describeCall(e));
     });
 
@@ -298,11 +372,16 @@ export default {
           const next = K.applyOps(K.loadPlan(root, plan), ops);
           const v = K.validatePlan(next);
           if (!v.ok) return `Proposta non valida, correggi:\n${K.formatErrors(v)}`;
-          const p = K.saveProposal(root, plan, { title, rationale, ops, target, source: context?.agent ?? "agent" });
+          const t = tracked.get(context?.sessionID), inNote = t?.kind === "comment" && t.planId === String(plan);
+          const p = K.saveProposal(root, plan, { title, rationale, ops, source: context?.agent ?? "agent", ...(inNote ? { comment: t.comment } : { target }) });
+          if (inNote) { // a new version of the change takes the place of the earlier ones in the same thread
+            for (const x of K.loadState(root, plan).proposals) if (x.status === "open" && x.id !== p.id && K.loadProposal(root, plan, x.id)?.comment === t.comment) K.closeProposal(root, plan, x.id, "replaced");
+            t.proposals.splice(0, Infinity, p.id);
+          }
           return `✓ proposta ${p.id} in attesa dell'utente`;
         });
 
-      add("plan_report", "Report the outcome. Workers: after EACH todo, { todo, status: done|blocked } — the answer is the next todo or the error to fix. Checkers: ok|fail + findings. Guide: status answer.",
+      add("plan_report", "Report the outcome. Workers: after EACH todo, { todo, status: done|blocked } — the answer is the next todo or the error to fix. Checkers: ok|fail + findings. ",
         {
           todo: { type: "string", description: "Workers: the todo you just finished, e.g. T2" },
           status: { type: "string", enum: ["done", "blocked", "ok", "fail", "answer"] },
@@ -538,6 +617,7 @@ export default {
 
     return async () => {
       for (const ac of executions.values()) ac.abort();
+      listening?.abort();
       if (server) await server.close();
     };
   },

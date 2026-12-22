@@ -8,6 +8,8 @@ import { answerQuestion } from "./questions.mjs";
 import { archive, laterTouches, reviewPlan, followUp } from "./journey.mjs";
 import { publishPreview, publishPlan, closePlan, refreshPrs } from "./publish.mjs";
 import { cliAzure } from "./azure.mjs";
+import { loadFeed } from "./activity.mjs";
+import { addComment, replyComment, resolveComment, settleComments } from "./comments.mjs";
 import { patchPlan } from "./patch.mjs";
 import { todoAction, readiness } from "./run.mjs";
 import { approvePlan } from "./approval.mjs";
@@ -26,7 +28,8 @@ import { loadStack } from "./stack.mjs";
 
 /**
  * agent (optional, given by the opencode plugin):
- *   start({ id, kind, target, text }) → runId     kind: check | ask | fix | alt | analyze
+ *   start({ id, kind, target, text }) → runId      kind: check | fix | alt | update
+ *   comment({ id, cid }) → void                    answers a comment, live · stopComment({ cid })
  *   run({ id, only }) → void                       starts the orchestrator
  *   stop({ id }) → void
  *   azure() → an azure.mjs client over opencode's MCP server, or null
@@ -51,6 +54,7 @@ export function startServer({ root, port = 7420, token = randomBytes(12).toStrin
   };
   const resume = (id) => { if (agent) background(agent.run({ id })); return !!agent; };
 
+  if (agent) settleComments(root);
   let actualPort = port;
   const server = http.createServer(async (req, res) => {
     try {
@@ -74,10 +78,10 @@ export function startServer({ root, port = 7420, token = randomBytes(12).toStrin
       if (method === "GET" && parts[0] === "api" && parts[1] === "events") {
         res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive" });
         const send = (type) => (data) => res.write(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`);
-        const onChange = send("change"), onLog = send("log"), onToast = send("toast");
-        bus.on("change", onChange); bus.on("log", onLog); bus.on("toast", onToast);
+        const on = ["change", "log", "toast", "note", "work"].map((type) => [type, send(type)]);
+        for (const [type, fn] of on) bus.on(type, fn);
         const ping = setInterval(() => res.write(": ping\n\n"), 25_000);
-        req.on("close", () => { clearInterval(ping); bus.off("change", onChange); bus.off("log", onLog); bus.off("toast", onToast); });
+        req.on("close", () => { clearInterval(ping); for (const [type, fn] of on) bus.off(type, fn); });
         return res.write(": ok\n\n");
       }
       if (parts[0] !== "api" || parts[1] !== "plans" || !parts[2]) return json(res, 404, { error: "non trovato" });
@@ -91,6 +95,7 @@ export function startServer({ root, port = 7420, token = randomBytes(12).toStrin
           background(azureClient().then((c) => refreshPrs(root, id, c)));
           return json(res, 200, { touches: await laterTouches(root, id) });
         }
+        if (rest[0] === "activity" && rest[1]) return json(res, 200, { list: loadFeed(root, id, rest[1]) });
         if (rest[0] === "runs" && rest[1]) return json(res, 200, loadRun(root, id, rest[1]) ?? {});
         if (rest[0] === "packets" && rest[1]) {
           const plan = loadPlan(root, id);
@@ -173,6 +178,15 @@ export function startServer({ root, port = 7420, token = randomBytes(12).toStrin
           writeStatic(root, plan.id);
           const runId = agent ? await agent.start({ id: plan.id, kind: "update", target: id, touches }) : null;
           return json(res, 200, { plan: plan.id, runId });
+        }
+        case "comments": {
+          const cid = rest[1], answer = (c) => { if (agent) background(agent.comment({ id, cid: c })); return !!agent; };
+          if (!cid) { const c = addComment(root, id, body); return json(res, 200, { id: c.id, n: c.n, answering: answer(c.id) }); }
+          if (rest[2] === "reply") { replyComment(root, id, cid, body.text); return json(res, 200, { answering: answer(cid) }); }
+          if (rest[2] === "retry") return json(res, agent ? 200 : 501, agent ? { answering: answer(cid) } : { error: "Per una risposta apri la pagina da opencode" });
+          if (rest[2] === "stop") { await agent?.stopComment({ cid }); return json(res, 200, { ok: true }); }
+          if (rest[2] === "resolve") { resolveComment(root, id, cid, body.resolved); return json(res, 200, { ok: true }); }
+          return json(res, 404, { error: "azione sconosciuta" });
         }
         case "manual":
           if (!loadPlan(root, id).acceptance?.some((a) => a.id === rest[1])) return json(res, 404, { error: "criterio sconosciuto" });

@@ -154,13 +154,16 @@ parti»**.
 Un piano a rischio basso (un solo repo, niente database, niente API, nessuna domanda) salta tutto questo: una
 schermata con prima e dopo, e un sì.
 
-**2. Segui.** Una corsia per repo. Se un passo si ferma, una scheda dice cosa è successo e cosa puoi rispondere: per
+**2. Segui.** A sinistra i passi, a destra cosa sta facendo l'agente adesso: scrive in parole semplici cosa fa e perché,
+poi i file letti (raccolti in una riga), ogni modifica con le righe aggiunte e tolte, i controlli uno per uno e il
+risultato. Clicca un passo per rivederne il racconto. Le righe arrivano da opencode, non costano token; costa solo la
+frase breve che l'agente scrive prima di agire. Il racconto resta sul tuo PC, in `activity/`. Se un passo si ferma, una scheda dice cosa è successo e cosa puoi rispondere: per
 esempio «deve toccare un file non previsto. Lo aggiungo?». Dopo la risposta riparte da solo.
 
 **3. Chiudi.** Ogni criterio con chi l'ha provato; quelli senza test li provi tu. Poi «Prepara ticket e PR».
 
 **Vedi tutti i dettagli** apre il resto, un argomento per volta: obiettivo e scelte, passi (cosa riceve ogni agente,
-tempo, token), accordi tra BE e FE, cosa tocca, prove, casi simili, rischi e regole, versioni, domande al piano. Lì si
+tempo, token), accordi tra BE e FE, cosa tocca, prove, casi simili, rischi e regole, versioni, commenti. Lì si
 modifica tutto. Alcune note:
 - **Contratto a specchio**: DTO Java contro tipi TypeScript e schemi zod. Legge le forme comuni: quello che non
   riconosce non lo segnala. Non blocca, avvisa.
@@ -169,6 +172,24 @@ modifica tutto. Alcune note:
 
 **L'ok.** Le tue modifiche dalla pagina lo mantengono. Se un agente cambia decisioni, contratti, criteri o perimetro,
 il piano va riapprovato. Senza pagina: `plan.mjs answer <id> <domanda> <n>` e `plan.mjs approve <id>`.
+
+## Commenti: chiedi o cambia, dove vuoi
+
+Premi **«Commenta»** (o il tasto `C`): il puntatore cambia e clicchi il punto che ti interessa, in qualsiasi vista. Per
+parlare di parole precise, selezionale con il puntatore. «Tutto il piano» se non riguarda un punto. Scrivi e invia:
+l'agente risponde lì, mentre scrive, e la conversazione continua nello stesso posto.
+
+- **Una domanda** («perché non per tutti?») riceve una risposta: l'agente conosce il punto cliccato e, se serve, legge
+  il piano e il codice.
+- **Una modifica** («rendilo facoltativo», «aggiungi un controllo sulla lunghezza») arriva come proposta sotto la
+  risposta. Cambia il piano solo se premi **«Applica»**, e diventa una nuova versione.
+- «Modifica» apre lo stesso punto nei dettagli, per cambiarlo a mano. «Risolto» lo toglie dalla pagina.
+
+Puoi aprirne più di uno insieme: ogni commento ha la sua conversazione. Funziona anche a lavoro in corso; su un piano
+chiuso l'agente spiega ma non propone modifiche. Tutti i commenti sono in «Vedi tutti i dettagli» → Commenti e in
+`comments.json` accanto al piano: committandolo li vedono anche i colleghi. La risposta usa il modello `guide`; se la
+versione di opencode non trasmette il testo mentre viene scritto, arriva intero alla fine. Serve la pagina aperta da
+opencode: senza, il commento si salva e la risposta la chiedi dopo.
 
 ## Ticket e PR su Azure
 
@@ -289,6 +310,8 @@ In `.plans/config.json` (oppure come `options` del plugin nella configurazione d
 .plans/templates/*.json       template del team (facoltativi)
 .plans/<id>/plan.json         piano corrente
 .plans/<id>/versions/vN.json  ogni versione, mai modificata
+.plans/<id>/comments.json     commenti sulla pagina e risposte
+.plans/<id>/activity/         il racconto di ogni passo (non committarlo)
 .plans/<id>/state.json        stato a runtime
 .plans/<id>/runs/*.json       log di ogni agente o controllo
 .plans/<id>/proposals/*.json  modifiche proposte dagli agenti

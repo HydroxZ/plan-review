@@ -7,6 +7,7 @@ import { acceptanceStatus, metricsOf, closingTexts, loadOutcome, repoNames, work
 import { questionsOf } from "./questions.mjs";
 import { momentOf, isShort, stopsOf } from "./journey.mjs";
 import { screensOf, riskMap, businessRulesFor } from "./insight.mjs";
+import { commentsView } from "./comments.mjs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadPlan, loadState, listVersions, loadProposal, planDir, loadRun } from "./store.mjs";
@@ -32,6 +33,7 @@ export function planData(root, id) {
     moment: momentOf(plan, state, outcome),
     short: isShort(plan),
     questions: questionsOf(plan),
+    comments: commentsView(root, id),
     stops: stopsOf(root, plan, state),
     names: repoNames(root, plan), ticket: workItemOf(plan),
     versions: listVersions(root, id),

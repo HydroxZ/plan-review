@@ -58,18 +58,20 @@ function collectShots(root, id, testId, dir, before) {
 }
 
 // The plan's own tests, once, after everything is written. One at a time: e2e tests share ports.
-export async function verifyAcceptance(root, id, { signal, onLog = () => {} } = {}) {
+export async function verifyAcceptance(root, id, { signal, onLog = () => {}, onCheck = () => {} } = {}) {
   const plan = loadPlan(root, id);
   for (const t of (plan.tests ?? []).filter(runnable)) {
     if (signal?.aborted) break;
     const dir = repoDir(root, plan, t.repo ?? Object.keys(plan.repos)[0]);
     const before = new Set(await changedFiles(dir));
     onLog(`criteri · ${t.id} ${clip(t.text, 70)}`);
+    onCheck({ label: t.text, status: "running" });
     const had = listShots(dir);
     const r = await runTest(root, plan, t.id);
     const shots = collectShots(root, id, t.id, dir, had);
     if (shots.length) updateState(root, id, (s) => { s.tests[t.id].shots = shots; });
     onLog(`criteri · ${t.id} ${r.status === "ok" ? "✓" : "✗"}${shots.length ? ` · ${shots.length} immagini` : ""}`);
+    onCheck({ label: t.text, status: r.status === "ok" ? "ok" : "error", ...(r.status === "ok" ? {} : { excerpt: r.excerpt }) });
     const left = (await changedFiles(dir)).filter((f) => !before.has(f));
     if (left.length) onLog(`attenzione: ${t.id} ha lasciato file nel repo (${left.slice(0, 3).join(", ")}): mettili nel .gitignore`);
   }

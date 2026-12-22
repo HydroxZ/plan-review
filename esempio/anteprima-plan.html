@@ -105,8 +105,6 @@ label.f{display:flex;flex-direction:column;gap:6px;font-size:15px;color:var(--mu
 #drawer .body{flex:1;overflow:auto;padding:16px 18px;display:flex;flex-direction:column;gap:10px}
 .wrap{overflow-wrap:anywhere}
 .step{border:1px solid var(--line2);border-radius:8px;padding:7px 10px;font:12px var(--mono);color:var(--ink2);word-break:break-word}
-.msg-q{align-self:flex-end;max-width:85%;background:#F0F2F5;border-radius:12px;padding:9px 13px}
-.msg-a{white-space:pre-wrap}
 .toast{position:fixed;bottom:104px;left:50%;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 16px;border-radius:10px;font-size:15px;z-index:20;max-width:90vw}
 .viz{background:#F0F2F5;border-radius:8px;padding:14px;display:flex;flex-direction:column;gap:8px}
 .cell{background:#fff;border:1px solid #D2D6DE;border-radius:8px;padding:8px 10px;overflow-wrap:anywhere}
@@ -121,11 +119,53 @@ label.f{display:flex;flex-direction:column;gap:6px;font-size:15px;color:var(--mu
 @media (max-width:820px){.det{flex-direction:column;gap:20px;padding:20px 16px 40px}.det>nav{position:static;flex:none;width:100%;flex-direction:row;overflow-x:auto}.det>.body{width:100%}}
 @media (max-width:700px){h1{font-size:29px}.rec h1,.arch h1{font-size:38px}header.top{padding:14px 16px}main.page{padding:26px 16px}main.split{gap:28px}.moments a,.moments span{padding:9px 14px}.rows{padding:4px 18px}.panel,.ask{padding:20px}footer.bar2>div{padding:12px 16px;min-height:0;gap:10px}footer.bar2 .acts{width:100%}footer.bar2 .big{flex:1 1 auto;padding:0 18px}}
 @media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+/* the work, live */
+.work{display:grid;grid-template-columns:minmax(0,340px) minmax(0,1fr);gap:20px;align-items:start}
+.side{display:flex;flex-direction:column;gap:20px;min-width:0}.side h2{font-size:15px;color:var(--mute);font-weight:600;padding:0 14px 4px}
+.wstep,.wstep .t,.wstep .w{font-family:Figtree,system-ui,sans-serif}
+.wstep{display:flex;gap:12px;align-items:flex-start;width:100%;min-height:48px;height:auto;text-align:left;white-space:normal;border:0;background:transparent;border-radius:14px;padding:11px 14px;font-weight:400;font-size:16px;line-height:1.4;color:var(--ink)}
+.wstep:hover{background:#ECEEF2}.wstep[aria-pressed=true]{background:#fff;box-shadow:0 1px 3px rgba(20,23,28,.12)}.wstep .t{flex:1;min-width:0;overflow-wrap:anywhere}.wstep .now{display:block;font-size:14px;color:var(--blue-ink);margin-top:3px}.wstep .w{font-size:14px;color:var(--mute);white-space:nowrap}
+.dot.run{background:none;border:3px solid #C6CEF8;border-top-color:var(--blue);animation:spin .9s linear infinite}@keyframes spin{to{transform:rotate(1turn)}}
+.feed{background:#fff;border:1px solid var(--line);border-radius:20px;min-width:0;display:flex;flex-direction:column;overflow:hidden}
+.feed>.h{display:flex;gap:16px;justify-content:space-between;align-items:baseline;padding:18px 24px;border-bottom:1px solid var(--line2)}.feed>.h h2{font-size:18px}.feed>.h span{color:var(--mute);white-space:nowrap;font-size:15px}
+.flow{padding:22px 24px 26px;display:flex;flex-direction:column;gap:14px;overflow-y:auto;max-height:max(420px,calc(100vh - 390px));overscroll-behavior:contain}
+.flow>*{flex:none}
+.flow .md{font-size:17px;line-height:1.55;color:var(--ink)}
+.act{color:var(--mute);font-size:15px;min-width:0}.act summary{cursor:pointer;min-height:28px}.act ul{margin:6px 0 0;padding-left:20px;display:flex;flex-direction:column;gap:4px;overflow-wrap:anywhere}
+.edit,.checks{border:1px solid var(--line);border-radius:14px;overflow:hidden;font-size:15px;min-width:0}.edit summary{cursor:pointer;padding:11px 16px;overflow-wrap:anywhere}.edit summary b{font-weight:600}
+.dl{margin:0;border-top:1px solid var(--line2);font:13px/1.6 var(--mono);overflow-x:auto;padding:8px 0;max-height:320px;overflow-y:auto}.dl div{white-space:pre;padding:0 16px;width:max-content;min-width:100%}.dl .a{background:#E7F6ED;color:#0F4A2D}.dl .d{background:#FCE9E7;color:#8E1B12}
+.checks{padding:12px 16px;display:flex;flex-direction:column;gap:9px}.checks .r{display:flex;gap:10px;align-items:center}.checks .dot{width:20px;height:20px;font-size:12px}.dot.bad{background:var(--red);color:#fff}
+.fin{border-radius:14px;padding:13px 16px;background:var(--green-bg);color:var(--green-ink)}.fin.no{background:var(--orange-bg);color:var(--orange-ink)}
+.busyline{display:flex;gap:10px;align-items:center;font-size:15px;color:var(--mute)}.busyline .g{background:linear-gradient(90deg,#596070 30%,#B9BFCA 50%,#596070 70%);background-size:220% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:glow 1.8s linear infinite}@keyframes glow{from{background-position:110% 0}to{background-position:-110% 0}}
+@media (max-width:860px){.work{grid-template-columns:minmax(0,1fr)}.feed{order:-1}.flow{max-height:none;padding:18px}.feed>.h{padding:16px 18px}}
+@media (prefers-reduced-motion:reduce){.dot.run,.busyline .g{animation:none}.busyline .g{color:var(--mute);background:none}}
+/* comments: pins and threads live over the page, outside #app, so a redraw never touches what you are typing */
+#notes{position:absolute;top:0;left:0;width:0;height:0;z-index:6;font-size:16px}
+.pin{position:absolute;transform:translate(-4px,-100%);min-width:32px;height:32px;min-height:0;padding:0 9px;border:2px solid #fff;border-radius:16px 16px 16px 4px;background:var(--blue);color:#fff;font:700 14px/1 Figtree,system-ui,sans-serif;box-shadow:0 3px 10px rgba(20,23,28,.28)}
+.pin:hover,.pin.on{background:var(--ink)}.pin.ai::after{content:"";position:absolute;top:-5px;right:-5px;width:12px;height:12px;border-radius:50%;background:#F6C26B;border:2px solid #fff}.pin.busy::after{animation:pulse 1.1s infinite}
+@keyframes pulse{50%{transform:scale(1.35)}}
+.note{z-index:8;position:absolute;width:380px;max-width:calc(100vw - 24px);background:#fff;border:1px solid var(--line);border-radius:18px;box-shadow:0 14px 44px rgba(20,23,28,.2);display:flex;flex-direction:column;max-height:min(560px,76vh)}
+.note>.h{display:flex;gap:8px;align-items:center;justify-content:space-between;padding:10px 10px 10px 18px;border-bottom:1px solid var(--line2);font-size:15px;color:var(--mute)}.note>.h>span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.note button.x{min-height:40px;border:0;background:transparent;padding:0 10px;font-size:15px;color:var(--ink2)}.note button.x:hover{background:var(--line2)}
+.msgs{overflow-y:auto;padding:16px 18px;display:flex;flex-direction:column;gap:14px}
+.msgs .me{align-self:flex-end;max-width:88%;background:var(--blue-bg);color:var(--ink);border-radius:16px 16px 4px 16px;padding:10px 14px;white-space:pre-wrap;overflow-wrap:anywhere}
+.msgs .ai{display:flex;flex-direction:column;gap:8px}.msgs .md{font-size:16px;color:var(--ink)}
+.doing{color:var(--mute);font-size:15px;display:flex;align-items:center;gap:9px}.doing::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--blue);animation:pulse 1.1s infinite}
+.caret .md>:not(ul):last-child::after,.caret .md>ul:last-child>li:last-child::after{content:"";display:inline-block;width:2px;height:1em;margin-left:2px;vertical-align:-2px;background:var(--blue);animation:blink .9s steps(2) infinite}@keyframes blink{50%{opacity:0}}
+.change{border:1px solid #C6CEF8;background:#F4F6FF;border-radius:14px;padding:12px 14px;display:flex;flex-direction:column;gap:8px;font-size:15px}
+.note form{display:flex;gap:8px;align-items:flex-end;padding:12px;border-top:1px solid var(--line2)}.note.new form{border-top:0}.note form label{flex:1}.note textarea{resize:none;min-height:46px;max-height:160px;border-radius:12px}.note form button{min-height:46px}
+.fab{position:fixed;right:24px;bottom:106px;z-index:7;display:flex;gap:8px;align-items:center}.fab button{min-height:48px;border-radius:999px;box-shadow:0 4px 16px rgba(20,23,28,.16)}.fab .c{background:var(--ink);border-color:var(--ink);color:#fff;padding:0 20px;font-size:16px}
+.fab.mode{left:50%;right:auto;transform:translateX(-50%);background:var(--ink);color:#fff;border-radius:999px;padding:8px 8px 8px 22px;box-shadow:0 8px 28px rgba(20,23,28,.3);width:max-content;max-width:calc(100vw - 24px)}.fab.mode button{box-shadow:none;background:transparent;border-color:#596070;color:#fff;min-height:44px}
+.noting #app main,.noting #app main *{cursor:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='34' height='34'%3E%3Cpath d='M3 31V16A13 13 0 1 1 16 31Z' fill='%233350E0' stroke='white' stroke-width='2.5'/%3E%3Cpath d='M16 11v10M11 16h10' stroke='white' stroke-width='2.5' stroke-linecap='round'/%3E%3C/svg%3E") 3 31,crosshair!important}.noting #app main :disabled{pointer-events:none}
+.aim{position:absolute;border:2px solid var(--blue);border-radius:10px;background:rgba(51,80,224,.07);pointer-events:none}
+@media (max-width:700px){.note{position:fixed;left:8px;right:8px;bottom:8px;top:auto!important;width:auto;max-width:none;max-height:72vh}.fab{right:12px;bottom:128px}.fab.mode{bottom:16px;padding-left:18px}.note button.x{min-height:44px}}
+@media (prefers-reduced-motion:reduce){.pin.busy::after,.doing::before,.caret .md *::after{animation:none!important}}
 </style>
 </head>
 <body>
 <div id="app"></div>
-<script id="plan-data" type="application/json">{"plan":{"id":"4821","version":1,"status":"draft","title":"Codice SAP in «Scheda cliente»","why":"La fatturazione deve collegare ogni cliente al suo codice SAP.","risk":"low","links":[],"template":{"id":"campo","params":{"beRepo":"customer-service","feRepo":"web-portal","entity":"Customer","field":"sapCode","label":"Codice SAP","screen":"Scheda cliente","required":"sì","existingData":"obbligatorio solo da ora","unique":"sì","visibleBy":"admin e operator","why":"La fatturazione deve collegare ogni cliente al suo codice SAP.","type":"testo","maxLength":"255","editableBy":"chi oggi modifica Customer","inList":"no","layers":"fe+be","e2e":"sì","table":"customer","column":"sap_code","otherClients":"no"},"calibrated":true},"repos":{"customer-service":"customer-service","web-portal":"web-portal"},"acceptance":[{"id":"AC1","text":"In «Scheda cliente» c'è «Codice SAP»: chi può modificarlo lo inserisce, salva e lo ritrova dopo il ricaricamento"},{"id":"AC2","text":"Senza «Codice SAP» non si salva: errore chiaro sul campo"},{"id":"AC3","text":"Chi non è tra «admin e operator» non vede il campo"},{"id":"AC4","text":"Due Customer non possono avere lo stesso «Codice SAP»"}],"constraints":[{"id":"V1","text":"Le API restano compatibili con i client esistenti","source":"team","verifiedBy":"contratto C-API + test del DTO"},{"id":"V2","text":"Deploy senza downtime: il nuovo schema DB funziona anche con il backend attuale","source":"team","verifiedBy":"contratto C-DB"},{"id":"V3","text":"Nessun testo fisso nel codice: etichette ed errori in i18n","source":"team","verifiedBy":"lint + revisione"}],"decisions":[{"id":"D1","layer":"DB","title":"Colonna nullable; l'obbligo vale da ora, per creazioni e modifiche","why":"I record storici restano validi; l'obbligo vale da adesso.","rejected":"NOT NULL a DB (romperebbe i record esistenti).","covers":["AC2","V2"],"status":"proposed"},{"id":"D2","layer":"API","title":"Richiesta senza sapCode → 400: va bene solo se nessun altro client chiama l'API","why":"Rendere obbligatorio un campo nuovo nella richiesta è una breaking change per i client che non lo mandano (V1).","rejected":"Default lato server quando manca.","covers":["AC2","V1"],"status":"proposed"},{"id":"D3","layer":"FE","title":"Campo con TextField del design system, validazione zod","why":"Stessi componenti e stessa validazione del resto del form.","covers":["AC1"],"status":"approved","approvedBy":"template"},{"id":"D4","layer":"DB/API","title":"Indice unico a DB e 409 dall'API con errore sul campo","why":"L'unicità la garantisce il DB; l'API la traduce in un errore leggibile.","rejected":"Controllo solo applicativo (race condition).","covers":["AC4"],"status":"approved","approvedBy":"template"}],"contracts":[{"id":"C-DB","kind":"db","title":"Colonna sap_code","body":"tabella customer: + sap_code VARCHAR(255) NULL\n+ indice unico ux_customer_sap_code su (sap_code)\nrollback: drop della colonna e dell'indice","producer":"T1","consumers":["T2"]},{"id":"C-API","kind":"api","title":"sapCode nelle API di Customer","body":"CustomerDto (lettura e salvataggio): + \"sapCode\": string   // Java: String\nsalvataggio: sapCode obbligatorio, massimo 255 caratteri\nvalore già usato da un altro Customer → 409 con errore sul campo sapCode","producer":"T2","consumers":["T4"]},{"id":"C-UI","kind":"other","title":"Campo in «Scheda cliente»","body":"«Scheda cliente» · «Codice SAP» (TextField)\nvisibile a: admin e operator · modificabile da: chi oggi modifica Customer\nvalidazione: obbligatorio, massimo 255 caratteri\ntesti i18n: etichetta + messaggi di errore","producer":"T4","consumers":["T5"]}],"impact":[{"repo":"customer-service","layer":"DB","note":"1 changeset"},{"repo":"customer-service","layer":"API","note":"entità, DTO, mapper, validazione"},{"repo":"web-portal","layer":"UI","note":"campo in Scheda cliente"},{"repo":"web-portal","layer":"Test","note":"story, unit, e2e"}],"todos":[{"id":"T1","repo":"customer-service","group":"Backend","text":"Changeset Liquibase: sap_code su customer","instructions":"Nuovo file nella cartella dei changelog, stesso formato e stessa convenzione di nome degli ultimi file. Includilo nel master se il master non usa includeAll. Rollback obbligatorio. Esattamente come C-DB.","refs":["D1","D4","C-DB","V2"],"allowedFiles":["src/main/resources/db/changelog/**"],"read":["src/main/resources/db/changelog/db.changelog-master.yaml"],"doneWhen":[{"run":"mvn -q -DskipTests compile","label":"compila"}],"dependsOn":[]},{"id":"T2","repo":"customer-service","group":"Backend","text":"Customer: sapCode in entità, DTO, mapper e validazione","instructions":"Segui C-API. Campo String nell'entità (colonna sap_code), nei DTO di lettura e salvataggio e nel mapper. Validazione: obbligatorio, massimo 255 caratteri. Aggiungi o estendi i test del mapping e della validazione.","refs":["D2","D4","C-DB","C-API","V1","AC1","AC2","AC4"],"dependsOn":["T1"],"allowedFiles":["src/main/java/**/Customer.java","src/main/java/**/Customer*Dto.java","src/main/java/**/Customer*Mapper*.java","src/test/java/**/Customer*","src/main/java/**/Customer*Service*.java"],"doneWhen":[{"run":"mvn -q -DskipTests compile","label":"compila"},{"run":"mvn -q test -Dtest={javaTests} -Dsurefire.failIfNoSpecifiedTests=false","label":"test delle classi toccate"},{"run":"mvn -q checkstyle:check","label":"checkstyle"}],"read":[]},{"id":"T4","repo":"web-portal","group":"Frontend","text":"«Codice SAP» in «Scheda cliente»: tipo API, campo, validazione, testi","instructions":"Trova la schermata «Scheda cliente» (titolo, rotta o testo i18n). Aggiorna tipo/client API secondo C-API, aggiungi il campo con TextField (@/components/ui), validazione zod: obbligatorio, massimo 255 caratteri. Etichetta ed errori in i18n. Visibile a: admin e operator; modificabile da: chi oggi modifica Customer.","refs":["D3","C-API","C-UI","V3","AC1","AC2","AC3"],"allowedFiles":["src/features/**","src/**/api/**","src/locales/it.json","src/locales/en.json"],"doneWhen":[{"run":"npx tsc --noEmit -p .","label":"tipi"},{"run":"npx eslint {tsFiles}","label":"lint dei file toccati"},{"run":"npx vitest related {tsFiles} --run","label":"test collegati"}],"read":[],"dependsOn":[]},{"id":"T5","repo":"web-portal","group":"Frontend","text":"Story e test unitari di «Codice SAP»","instructions":"Story con il campo vuoto, compilato e in errore (se esiste la story della schermata o del form, estendila). Test unitario della validazione.","refs":["C-UI","AC1","AC2"],"dependsOn":["T4"],"allowedFiles":["src/features/**/*.stories.*","src/features/**/*.test.*","src/**/*.stories.tsx","src/**/*.test.tsx"],"doneWhen":[{"run":"npx eslint {tsFiles}","label":"lint"},{"run":"npx vitest related {tsFiles} --run","label":"test"}],"read":[]},{"id":"T6","repo":"web-portal","group":"Test end-to-end","text":"Test e2e di «Codice SAP»","instructions":"Un file di spec per i test E1–E4 del piano, con le fixture e gli helper già presenti. Non serve eseguirli qui: girano a fine piano o dal bottone del test.","refs":["AC1","AC2","AC3","AC4"],"dependsOn":["T4"],"allowedFiles":["e2e/**"],"doneWhen":[{"run":"npx eslint {tsFiles}","label":"lint della spec"}],"read":[]}],"tests":[{"id":"E1","repo":"web-portal","type":"new","text":"Chi può modificarlo inserisce «Codice SAP», salva, ricarica: il valore resta","covers":["AC1"],"run":"npx playwright test -g \"Codice SAP\""},{"id":"E2","repo":"web-portal","type":"new","text":"Senza «Codice SAP» il salvataggio è bloccato con errore sul campo","covers":["AC2"]},{"id":"E3","repo":"web-portal","type":"new","text":"Chi non è tra «admin e operator» non vede «Codice SAP»","covers":["AC3"]},{"id":"E4","repo":"web-portal","type":"new","text":"Un valore già usato da un altro Customer dà errore sul campo","covers":["AC4"]}],"rules":[],"assumptions":[{"id":"A1","text":"Colonna sap_code sulla tabella customer: confermare la convenzione dei nomi DB"},{"id":"C1","kind":"check","text":"Il campo serve anche in export, report o stampe?"},{"id":"C2","kind":"check","text":"Va nei filtri o nella ricerca della lista?"},{"id":"C3","kind":"check","text":"Il sistema legacy legge o scrive customer? Una colonna in più gli crea problemi?"},{"id":"C4","kind":"check","text":"Serve nello storico/audit delle modifiche?"},{"id":"C5","kind":"check","text":"Altri client oltre al nostro FE usano le API di Customer?"}],"evidence":[{"id":"EV1","claim":"Esiste l'entità Customer","type":"grep","repo":"customer-service","path":"src/main/java/**/Customer.java","pattern":"class Customer\\b"},{"id":"EV2","claim":"Il master dei changelog è dove dice il profilo","type":"file","repo":"customer-service","path":"src/main/resources/db/changelog/db.changelog-master.yaml"},{"id":"EV3","claim":"Customer non ha già un campo sapCode","type":"none"},{"id":"EV4","claim":"La schermata «Scheda cliente» esiste nel FE","type":"grep","repo":"web-portal","path":"src/**/*.{ts,tsx,json}","pattern":"Scheda cliente"}],"anchors":[],"finalChecks":{"customer-service":[{"run":"mvn -q verify","label":"build completa"}],"web-portal":[{"run":"npx tsc --noEmit -p .","label":"tipi"}]},"history":[{"version":1,"at":"2026-12-21T22:42:47.732Z","by":"template campo","reason":"piano generato dal template","ops":[]}],"questions":[{"id":"Q1","decision":"D1","text":"Nei dati già salvati «Codice SAP» manca. Cosa facciamo?","options":[{"label":"Lo chiediamo da adesso in poi","recommended":true,"effect":"Chi crea o modifica deve compilarlo. I dati già salvati restano come sono finché nessuno li tocca.","set":{"required":"sì","existingData":"obbligatorio solo da ora"}},{"label":"Mettiamo un valore di partenza","effect":"Tutti i dati già salvati ricevono lo stesso valore, subito.","set":{"required":"sì","existingData":"valore di default"},"ask":{"param":"defaultValue","label":"Valore di partenza"}},{"label":"Li riempiamo con i valori veri","effect":"Prima si recuperano i valori; il blocco nel database arriva in un rilascio successivo.","set":{"required":"sì","existingData":"backfill"}},{"label":"Resta facoltativo","effect":"Nessun blocco, ma il campo può restare vuoto.","set":{"required":"no"}}]},{"id":"Q2","decision":"D2","text":"Qualcun altro usa questa API, oltre al vostro frontend?","options":[{"label":"No, solo noi","effect":"Chi salva senza «Codice SAP» riceve un errore chiaro sul campo.","set":{"otherClients":"no"}},{"label":"Sì, o non lo so","effect":"Il backend accetta anche senza e lo segnala nei log, così nessuno si rompe. L'obbligo resta nella schermata.","set":{"otherClients":"sì"}}]}]},"state":{"todos":{},"checks":{},"tests":{},"rules":{},"runs":[],"proposals":[],"execution":{"status":"idle"},"sessions":{}},"packets":{"T1":{"hash":"2935739bec8aadb5","size":1370},"T2":{"hash":"75d8d4680b7cde75","size":2310},"T4":{"hash":"06c520975e6bc1f1","size":2116},"T5":{"hash":"874d7e42a1570557","size":1338},"T6":{"hash":"68d3d7c0c9d8f22a","size":1045}},"proposals":[],"outcome":null,"moment":"decide","short":false,"questions":[{"id":"Q1","text":"Nei dati già salvati «Codice SAP» manca. Cosa facciamo?","decision":"D1","open":true,"pick":0,"options":[{"label":"Lo chiediamo da adesso in poi","effect":"Chi crea o modifica deve compilarlo. I dati già salvati restano come sono finché nessuno li tocca.","recommended":true},{"label":"Mettiamo un valore di partenza","effect":"Tutti i dati già salvati ricevono lo stesso valore, subito.","ask":{"param":"defaultValue","label":"Valore di partenza"}},{"label":"Li riempiamo con i valori veri","effect":"Prima si recuperano i valori; il blocco nel database arriva in un rilascio successivo."},{"label":"Resta facoltativo","effect":"Nessun blocco, ma il campo può restare vuoto."}]},{"id":"Q2","text":"Qualcun altro usa questa API, oltre al vostro frontend?","decision":"D2","open":true,"pick":0,"options":[{"label":"No, solo noi","effect":"Chi salva senza «Codice SAP» riceve un errore chiaro sul campo."},{"label":"Sì, o non lo so","effect":"Il backend accetta anche senza e lo segnala nei log, così nessuno si rompe. L'obbligo resta nella schermata."}]}],"stops":[],"names":{"customer-service":"Backend","web-portal":"Frontend"},"ticket":"4821","versions":[],"validation":{"ok":true,"errors":[],"warnings":[]},"readiness":["Decisioni ancora da approvare: D1, D2"],"executionLog":[],"approved":false,"canApprove":false,"acceptance":[{"id":"AC1","text":"In «Scheda cliente» c'è «Codice SAP»: chi può modificarlo lo inserisce, salva e lo ritrova dopo il ricaricamento","status":"manual","byHand":null,"tests":["E1"],"shots":[]},{"id":"AC2","text":"Senza «Codice SAP» non si salva: errore chiaro sul campo","status":"manual","byHand":null,"tests":["E2"],"shots":[]},{"id":"AC3","text":"Chi non è tra «admin e operator» non vede il campo","status":"manual","byHand":null,"tests":["E3"],"shots":[]},{"id":"AC4","text":"Due Customer non possono avere lo stesso «Codice SAP»","status":"manual","byHand":null,"tests":["E4"],"shots":[]}],"metrics":{"rows":[{"id":"T1","repo":"customer-service","status":"pending","ms":null,"fails":0,"tokens":null,"cost":null},{"id":"T2","repo":"customer-service","status":"pending","ms":null,"fails":0,"tokens":null,"cost":null},{"id":"T4","repo":"web-portal","status":"pending","ms":null,"fails":0,"tokens":null,"cost":null},{"id":"T5","repo":"web-portal","status":"pending","ms":null,"fails":0,"tokens":null,"cost":null},{"id":"T6","repo":"web-portal","status":"pending","ms":null,"fails":0,"tokens":null,"cost":null}],"total":{"ms":0,"fails":0,"tokens":null,"cost":null}},"screens":[{"id":"S1","title":"Scheda cliente","sketch":true,"items":[{"kind":"field","label":"altri campi","state":"same"},{"kind":"field","label":"Codice SAP","state":"new","required":true,"note":"testo"},{"kind":"button","label":"Salva","state":"same"}]}],"risk":null,"businessRules":[],"closing":null,"similar":null,"team":null,"generatedAt":"2026-12-21T22:42:47.746Z","live":false,"token":"","api":""}</script>
+<div id="notes"></div>
+<script id="plan-data" type="application/json">{"plan":{"id":"4821","version":1,"status":"draft","title":"Codice SAP in «Scheda cliente»","why":"La fatturazione deve collegare ogni cliente al suo codice SAP.","risk":"low","links":[],"template":{"id":"campo","params":{"beRepo":"customer-service","feRepo":"web-portal","entity":"Customer","field":"sapCode","label":"Codice SAP","screen":"Scheda cliente","required":"sì","existingData":"obbligatorio solo da ora","unique":"sì","visibleBy":"admin e operator","why":"La fatturazione deve collegare ogni cliente al suo codice SAP.","type":"testo","maxLength":"255","editableBy":"chi oggi modifica Customer","inList":"no","layers":"fe+be","e2e":"sì","table":"customer","column":"sap_code","otherClients":"no"},"calibrated":true},"repos":{"customer-service":"customer-service","web-portal":"web-portal"},"acceptance":[{"id":"AC1","text":"In «Scheda cliente» c'è «Codice SAP»: chi può modificarlo lo inserisce, salva e lo ritrova dopo il ricaricamento"},{"id":"AC2","text":"Senza «Codice SAP» non si salva: errore chiaro sul campo"},{"id":"AC3","text":"Chi non è tra «admin e operator» non vede il campo"},{"id":"AC4","text":"Due Customer non possono avere lo stesso «Codice SAP»"}],"constraints":[{"id":"V1","text":"Le API restano compatibili con i client esistenti","source":"team","verifiedBy":"contratto C-API + test del DTO"},{"id":"V2","text":"Deploy senza downtime: il nuovo schema DB funziona anche con il backend attuale","source":"team","verifiedBy":"contratto C-DB"},{"id":"V3","text":"Nessun testo fisso nel codice: etichette ed errori in i18n","source":"team","verifiedBy":"lint + revisione"}],"decisions":[{"id":"D1","layer":"DB","title":"Colonna nullable; l'obbligo vale da ora, per creazioni e modifiche","why":"I record storici restano validi; l'obbligo vale da adesso.","rejected":"NOT NULL a DB (romperebbe i record esistenti).","covers":["AC2","V2"],"status":"proposed"},{"id":"D2","layer":"API","title":"Richiesta senza sapCode → 400: va bene solo se nessun altro client chiama l'API","why":"Rendere obbligatorio un campo nuovo nella richiesta è una breaking change per i client che non lo mandano (V1).","rejected":"Default lato server quando manca.","covers":["AC2","V1"],"status":"proposed"},{"id":"D3","layer":"FE","title":"Campo con TextField del design system, validazione zod","why":"Stessi componenti e stessa validazione del resto del form.","covers":["AC1"],"status":"approved","approvedBy":"template"},{"id":"D4","layer":"DB/API","title":"Indice unico a DB e 409 dall'API con errore sul campo","why":"L'unicità la garantisce il DB; l'API la traduce in un errore leggibile.","rejected":"Controllo solo applicativo (race condition).","covers":["AC4"],"status":"approved","approvedBy":"template"}],"contracts":[{"id":"C-DB","kind":"db","title":"Colonna sap_code","body":"tabella customer: + sap_code VARCHAR(255) NULL\n+ indice unico ux_customer_sap_code su (sap_code)\nrollback: drop della colonna e dell'indice","producer":"T1","consumers":["T2"]},{"id":"C-API","kind":"api","title":"sapCode nelle API di Customer","body":"CustomerDto (lettura e salvataggio): + \"sapCode\": string   // Java: String\nsalvataggio: sapCode obbligatorio, massimo 255 caratteri\nvalore già usato da un altro Customer → 409 con errore sul campo sapCode","producer":"T2","consumers":["T4"]},{"id":"C-UI","kind":"other","title":"Campo in «Scheda cliente»","body":"«Scheda cliente» · «Codice SAP» (TextField)\nvisibile a: admin e operator · modificabile da: chi oggi modifica Customer\nvalidazione: obbligatorio, massimo 255 caratteri\ntesti i18n: etichetta + messaggi di errore","producer":"T4","consumers":["T5"]}],"impact":[{"repo":"customer-service","layer":"DB","note":"1 changeset"},{"repo":"customer-service","layer":"API","note":"entità, DTO, mapper, validazione"},{"repo":"web-portal","layer":"UI","note":"campo in Scheda cliente"},{"repo":"web-portal","layer":"Test","note":"story, unit, e2e"}],"todos":[{"id":"T1","repo":"customer-service","group":"Backend","text":"Changeset Liquibase: sap_code su customer","instructions":"Nuovo file nella cartella dei changelog, stesso formato e stessa convenzione di nome degli ultimi file. Includilo nel master se il master non usa includeAll. Rollback obbligatorio. Esattamente come C-DB.","refs":["D1","D4","C-DB","V2"],"allowedFiles":["src/main/resources/db/changelog/**"],"read":["src/main/resources/db/changelog/db.changelog-master.yaml"],"doneWhen":[{"run":"mvn -q -DskipTests compile","label":"compila"}],"dependsOn":[]},{"id":"T2","repo":"customer-service","group":"Backend","text":"Customer: sapCode in entità, DTO, mapper e validazione","instructions":"Segui C-API. Campo String nell'entità (colonna sap_code), nei DTO di lettura e salvataggio e nel mapper. Validazione: obbligatorio, massimo 255 caratteri. Aggiungi o estendi i test del mapping e della validazione.","refs":["D2","D4","C-DB","C-API","V1","AC1","AC2","AC4"],"dependsOn":["T1"],"allowedFiles":["src/main/java/**/Customer.java","src/main/java/**/Customer*Dto.java","src/main/java/**/Customer*Mapper*.java","src/test/java/**/Customer*","src/main/java/**/Customer*Service*.java"],"doneWhen":[{"run":"mvn -q -DskipTests compile","label":"compila"},{"run":"mvn -q test -Dtest={javaTests} -Dsurefire.failIfNoSpecifiedTests=false","label":"test delle classi toccate"},{"run":"mvn -q checkstyle:check","label":"checkstyle"}],"read":[]},{"id":"T4","repo":"web-portal","group":"Frontend","text":"«Codice SAP» in «Scheda cliente»: tipo API, campo, validazione, testi","instructions":"Trova la schermata «Scheda cliente» (titolo, rotta o testo i18n). Aggiorna tipo/client API secondo C-API, aggiungi il campo con TextField (@/components/ui), validazione zod: obbligatorio, massimo 255 caratteri. Etichetta ed errori in i18n. Visibile a: admin e operator; modificabile da: chi oggi modifica Customer.","refs":["D3","C-API","C-UI","V3","AC1","AC2","AC3"],"allowedFiles":["src/features/**","src/**/api/**","src/locales/it.json","src/locales/en.json"],"doneWhen":[{"run":"npx tsc --noEmit -p .","label":"tipi"},{"run":"npx eslint {tsFiles}","label":"lint dei file toccati"},{"run":"npx vitest related {tsFiles} --run","label":"test collegati"}],"read":[],"dependsOn":[]},{"id":"T5","repo":"web-portal","group":"Frontend","text":"Story e test unitari di «Codice SAP»","instructions":"Story con il campo vuoto, compilato e in errore (se esiste la story della schermata o del form, estendila). Test unitario della validazione.","refs":["C-UI","AC1","AC2"],"dependsOn":["T4"],"allowedFiles":["src/features/**/*.stories.*","src/features/**/*.test.*","src/**/*.stories.tsx","src/**/*.test.tsx"],"doneWhen":[{"run":"npx eslint {tsFiles}","label":"lint"},{"run":"npx vitest related {tsFiles} --run","label":"test"}],"read":[]},{"id":"T6","repo":"web-portal","group":"Test end-to-end","text":"Test e2e di «Codice SAP»","instructions":"Un file di spec per i test E1–E4 del piano, con le fixture e gli helper già presenti. Non serve eseguirli qui: girano a fine piano o dal bottone del test.","refs":["AC1","AC2","AC3","AC4"],"dependsOn":["T4"],"allowedFiles":["e2e/**"],"doneWhen":[{"run":"npx eslint {tsFiles}","label":"lint della spec"}],"read":[]}],"tests":[{"id":"E1","repo":"web-portal","type":"new","text":"Chi può modificarlo inserisce «Codice SAP», salva, ricarica: il valore resta","covers":["AC1"],"run":"npx playwright test -g \"Codice SAP\""},{"id":"E2","repo":"web-portal","type":"new","text":"Senza «Codice SAP» il salvataggio è bloccato con errore sul campo","covers":["AC2"]},{"id":"E3","repo":"web-portal","type":"new","text":"Chi non è tra «admin e operator» non vede «Codice SAP»","covers":["AC3"]},{"id":"E4","repo":"web-portal","type":"new","text":"Un valore già usato da un altro Customer dà errore sul campo","covers":["AC4"]}],"rules":[],"assumptions":[{"id":"A1","text":"Colonna sap_code sulla tabella customer: confermare la convenzione dei nomi DB"},{"id":"C1","kind":"check","text":"Il campo serve anche in export, report o stampe?"},{"id":"C2","kind":"check","text":"Va nei filtri o nella ricerca della lista?"},{"id":"C3","kind":"check","text":"Il sistema legacy legge o scrive customer? Una colonna in più gli crea problemi?"},{"id":"C4","kind":"check","text":"Serve nello storico/audit delle modifiche?"},{"id":"C5","kind":"check","text":"Altri client oltre al nostro FE usano le API di Customer?"}],"evidence":[{"id":"EV1","claim":"Esiste l'entità Customer","type":"grep","repo":"customer-service","path":"src/main/java/**/Customer.java","pattern":"class Customer\\b"},{"id":"EV2","claim":"Il master dei changelog è dove dice il profilo","type":"file","repo":"customer-service","path":"src/main/resources/db/changelog/db.changelog-master.yaml"},{"id":"EV3","claim":"Customer non ha già un campo sapCode","type":"none"},{"id":"EV4","claim":"La schermata «Scheda cliente» esiste nel FE","type":"grep","repo":"web-portal","path":"src/**/*.{ts,tsx,json}","pattern":"Scheda cliente"}],"anchors":[],"finalChecks":{"customer-service":[{"run":"mvn -q verify","label":"build completa"}],"web-portal":[{"run":"npx tsc --noEmit -p .","label":"tipi"}]},"history":[{"version":1,"at":"2026-12-22T10:33:25.576Z","by":"template campo","reason":"piano generato dal template","ops":[]}],"questions":[{"id":"Q1","decision":"D1","text":"Nei dati già salvati «Codice SAP» manca. Cosa facciamo?","options":[{"label":"Lo chiediamo da adesso in poi","recommended":true,"effect":"Chi crea o modifica deve compilarlo. I dati già salvati restano come sono finché nessuno li tocca.","set":{"required":"sì","existingData":"obbligatorio solo da ora"}},{"label":"Mettiamo un valore di partenza","effect":"Tutti i dati già salvati ricevono lo stesso valore, subito.","set":{"required":"sì","existingData":"valore di default"},"ask":{"param":"defaultValue","label":"Valore di partenza"}},{"label":"Li riempiamo con i valori veri","effect":"Prima si recuperano i valori; il blocco nel database arriva in un rilascio successivo.","set":{"required":"sì","existingData":"backfill"}},{"label":"Resta facoltativo","effect":"Nessun blocco, ma il campo può restare vuoto.","set":{"required":"no"}}]},{"id":"Q2","decision":"D2","text":"Qualcun altro usa questa API, oltre al vostro frontend?","options":[{"label":"No, solo noi","effect":"Chi salva senza «Codice SAP» riceve un errore chiaro sul campo.","set":{"otherClients":"no"}},{"label":"Sì, o non lo so","effect":"Il backend accetta anche senza e lo segnala nei log, così nessuno si rompe. L'obbligo resta nella schermata.","set":{"otherClients":"sì"}}]}]},"state":{"todos":{},"checks":{},"tests":{},"rules":{},"runs":[],"proposals":[],"execution":{"status":"idle"},"sessions":{}},"packets":{"T1":{"hash":"2935739bec8aadb5","size":1370},"T2":{"hash":"75d8d4680b7cde75","size":2310},"T4":{"hash":"06c520975e6bc1f1","size":2116},"T5":{"hash":"874d7e42a1570557","size":1338},"T6":{"hash":"68d3d7c0c9d8f22a","size":1045}},"proposals":[],"outcome":null,"moment":"decide","short":false,"questions":[{"id":"Q1","text":"Nei dati già salvati «Codice SAP» manca. Cosa facciamo?","decision":"D1","open":true,"pick":0,"options":[{"label":"Lo chiediamo da adesso in poi","effect":"Chi crea o modifica deve compilarlo. I dati già salvati restano come sono finché nessuno li tocca.","recommended":true},{"label":"Mettiamo un valore di partenza","effect":"Tutti i dati già salvati ricevono lo stesso valore, subito.","ask":{"param":"defaultValue","label":"Valore di partenza"}},{"label":"Li riempiamo con i valori veri","effect":"Prima si recuperano i valori; il blocco nel database arriva in un rilascio successivo."},{"label":"Resta facoltativo","effect":"Nessun blocco, ma il campo può restare vuoto."}]},{"id":"Q2","text":"Qualcun altro usa questa API, oltre al vostro frontend?","decision":"D2","open":true,"pick":0,"options":[{"label":"No, solo noi","effect":"Chi salva senza «Codice SAP» riceve un errore chiaro sul campo."},{"label":"Sì, o non lo so","effect":"Il backend accetta anche senza e lo segnala nei log, così nessuno si rompe. L'obbligo resta nella schermata."}]}],"comments":[],"stops":[],"names":{"customer-service":"Backend","web-portal":"Frontend"},"ticket":"4821","versions":[],"validation":{"ok":true,"errors":[],"warnings":[]},"readiness":["Decisioni ancora da approvare: D1, D2"],"executionLog":[],"approved":false,"canApprove":false,"acceptance":[{"id":"AC1","text":"In «Scheda cliente» c'è «Codice SAP»: chi può modificarlo lo inserisce, salva e lo ritrova dopo il ricaricamento","status":"manual","byHand":null,"tests":["E1"],"shots":[]},{"id":"AC2","text":"Senza «Codice SAP» non si salva: errore chiaro sul campo","status":"manual","byHand":null,"tests":["E2"],"shots":[]},{"id":"AC3","text":"Chi non è tra «admin e operator» non vede il campo","status":"manual","byHand":null,"tests":["E3"],"shots":[]},{"id":"AC4","text":"Due Customer non possono avere lo stesso «Codice SAP»","status":"manual","byHand":null,"tests":["E4"],"shots":[]}],"metrics":{"rows":[{"id":"T1","repo":"customer-service","status":"pending","ms":null,"fails":0,"tokens":null,"cost":null},{"id":"T2","repo":"customer-service","status":"pending","ms":null,"fails":0,"tokens":null,"cost":null},{"id":"T4","repo":"web-portal","status":"pending","ms":null,"fails":0,"tokens":null,"cost":null},{"id":"T5","repo":"web-portal","status":"pending","ms":null,"fails":0,"tokens":null,"cost":null},{"id":"T6","repo":"web-portal","status":"pending","ms":null,"fails":0,"tokens":null,"cost":null}],"total":{"ms":0,"fails":0,"tokens":null,"cost":null}},"screens":[{"id":"S1","title":"Scheda cliente","sketch":true,"items":[{"kind":"field","label":"altri campi","state":"same"},{"kind":"field","label":"Codice SAP","state":"new","required":true,"note":"testo"},{"kind":"button","label":"Salva","state":"same"}]}],"risk":null,"businessRules":[],"closing":null,"similar":null,"team":null,"generatedAt":"2026-12-22T10:33:25.583Z","live":false,"token":"","api":""}</script>
 <script>
 (() => {
 "use strict";
@@ -202,6 +242,9 @@ if (LIVE) {
     const c = ui.runCache[d.runId];
     if (c) { c.log.push({ line: d.line }); if (ui.drawer && ui.drawer.runId === d.runId) render(); }
   });
+  es.addEventListener("work", (e) => { if (!ARCH) onWork(JSON.parse(e.data)); });
+  es.addEventListener("open", () => { if (!ARCH) for (const k of Object.keys(feeds)) loadFeed(k, true); });
+  es.addEventListener("note", (e) => { if (!ARCH) onNote(JSON.parse(e.data)); });
   es.addEventListener("toast", (e) => toast(JSON.parse(e.data).text));
 }
 
@@ -281,7 +324,7 @@ function alerts() {
   for (const r of D.readiness.filter((x) => x.startsWith("Da completare"))) out.push(h("div", { class: "alert warn" }, r + " (testi tra ⟨ ⟩: modificali qui o con /plan " + ID + " …)"));
   if (D.team === null) out.push(h("div", { class: "alert warn" }, "Gli agenti non conoscono ancora le convenzioni del team (.plans/team.json). Lancia /plan calibra una volta: legge i repo e le salva."));
   if (P().template && P().template.calibrated === false) out.push(h("div", { class: "alert warn" }, "Profilo dello stack non calibrato: comandi e percorsi sono i default Spring Boot + React. Lancia /plan calibra una volta sui vostri repo."));
-  if (D.proposals.length) out.push(h("div", { class: "alert warn" }, D.proposals.length === 1 ? "1 proposta di modifica in attesa · " : `${D.proposals.length} proposte di modifica in attesa · `, h("a", { href: "#proposte" }, "vedi")));
+  if (D.proposals.length) out.push(h("div", { class: "alert warn" }, D.proposals.length === 1 ? "1 proposta di modifica in attesa · " : `${D.proposals.length} proposte di modifica in attesa · `, h("a", to("dettagli/versioni"), "vedi")));
   return out;
 }
 
@@ -349,7 +392,7 @@ function counters() {
 }
 
 function agents() {
-  const runs = (S().runs || []).filter((r) => r.kind !== "ask").slice(0, 8);
+  const runs = (S().runs || []).slice(0, 8);
   return h("section", null,
     h("div", { class: "actions", style: "justify-content:space-between" }, h("h2", null, "Agenti e controlli"),
       h("span", { class: "small muted" }, "I controlli girano in sola lettura · i worker modificano il repo sul posto, una voce alla volta")),
@@ -786,23 +829,6 @@ function history() {
     hist.length ? null : h("span", { class: "muted" }, "Nessuna versione")));
 }
 
-function chat() {
-  const asks = (S().runs || []).filter((r) => r.kind === "ask").slice(0, 10).reverse();
-  for (const r of asks) if (r.status !== "running" && !ui.runCache[r.id] && LIVE) loadRun(r.id, false);
-  const input = h("textarea", { rows: 2, placeholder: LIVE ? "Fai una domanda sul piano… (es. perché D2 invece del PUT?)" : "Disponibile con il runner collegato" });
-  input.dataset.keep = "1";
-  const send = () => { const q = input.value.trim(); if (!q) return; act(() => api("/agent", { kind: "ask", text: q }).then(() => { input.value = ""; refresh(); }), `opencode: chiedi a plan-guide sul piano ${ID}: ${q}`); };
-  input.addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) send(); });
-  return h("section", { class: "grow" }, h("h2", null, "Chiedi al piano"), h("div", { class: "card" },
-    asks.map((r) => {
-      const full = ui.runCache[r.id];
-      return h("div", { style: "display:flex;flex-direction:column;gap:6px" }, h("div", { class: "msg-q" }, r.label),
-        h("div", { class: "msg-a" + (r.status === "running" ? " faint" : "") }, r.status === "running" ? "sto leggendo il piano…" : (full?.summary || r.summary || "")));
-    }),
-    h("div", { style: "display:flex;gap:8px;align-items:flex-end" }, h("label", { class: "f", style: "flex:1" }, "Domanda", input), h("button", { class: "primary", disabled: !LIVE, onclick: send }, "Invia")),
-    h("div", { class: "small faint" }, "L'agente legge solo le parti del piano che servono. Se la risposta implica una modifica, la propone: non la applica.")));
-}
-
 // ---------- drawer: run log, packet, offline command
 async function loadRun(runId, show = true) {
   try { ui.runCache[runId] = await api("/runs/" + runId, null, "GET"); } catch {}
@@ -904,7 +930,7 @@ async function approve() {
 const otherBlocks = () => D.readiness.filter((r) => !/^Decisioni ancora|^Piano da/.test(r));
 
 function decide() {
-  const loose = D.proposals.filter((p) => !(P().todos || []).some((t) => t.id === p.target));
+  const loose = D.proposals.filter((p) => !p.comment && !(P().todos || []).some((t) => t.id === p.target));
   if (D.short && !isApproved() && !loose.length) return shortPath();
   const qs = D.questions, first = qs.findIndex((q) => q.open), i = ui.q ?? (first < 0 ? null : first), q = i == null ? null : qs[Math.min(i, qs.length - 1)];
   const s = (D.screens || [])[0], aside = s ? h("aside", null, h("div", { style: "font-weight:600" }, "Come cambia la schermata"), sketch(s, true), s.sketch ? h("span", { class: "small muted" }, "È uno schizzo: la posizione esatta si decide scrivendo il codice.") : null) : null;
@@ -917,8 +943,8 @@ function decide() {
   } else if (q) {
     const pick = ui.pick[q.id] ?? q.pick, o = q.options[pick], waiting = (S().runs || []).find((r) => r.kind === "alt" && r.target === q.decision && r.status === "running");
     const typed = ui.ask[q.id] ?? q.value ?? "";
-    body = [h("div", { class: "muted" }, `Domanda ${i + 1} di ${qs.length}`), h("h1", null, q.text), q.detail ? h("p", { class: "lead" }, q.detail) : null,
-      h("div", { role: "radiogroup", "aria-label": q.text, style: "display:flex;flex-direction:column;gap:10px" }, q.options.map((x, k) => {
+    body = [h("div", { class: "muted" }, `Domanda ${i + 1} di ${qs.length}`), h("h1", { "data-ref": q.decision || q.id }, q.text), q.detail ? h("p", { class: "lead" }, q.detail) : null,
+      h("div", { "data-ref": q.decision || q.id, role: "radiogroup", "aria-label": q.text, style: "display:flex;flex-direction:column;gap:10px" }, q.options.map((x, k) => {
         const r = h("input", { type: "radio", name: "risposta", id: `r-${q.id}-${k}`, onchange: () => { ui.pick[q.id] = k; render(); } }); r.checked = k === pick;
         return h("label", { class: "opt" + (k === pick ? " on" : ""), for: r.id }, r, h("div", null, h("b", null, x.label), x.effect || x.recommended ? h("span", null, x.recommended ? "Consigliato. " : "", x.effect) : null));
       })),
@@ -940,19 +966,19 @@ function decide() {
     const left = qs.filter((x) => x.open).length;
     bar = foot(left ? `${left === 1 ? "Una domanda" : `${left} domande`}, poi approvi` : "Puoi cambiare risposta", i > 0 ? btn("Indietro", () => { ui.q = i - 1; render(); }, { flat: true }) : null, btn("Va bene", next, { main: true, id: "ok", off: !!waiting }));
   } else {
-    const std = (P().decisions || []).filter((d) => d.approvedBy === "template").length, per = {}, blocks = otherBlocks(), completing = (S().runs || []).some((r) => r.kind === "update" && r.status === "running"), checks = (P().assumptions || []).filter((a) => a.kind === "check" && !a.checked);
+    const tag = (id, body) => ({ tag: id, body }), std = (P().decisions || []).filter((d) => d.approvedBy === "template").length, per = {}, blocks = otherBlocks(), completing = (S().runs || []).some((r) => r.kind === "update" && r.status === "running"), checks = (P().assumptions || []).filter((a) => a.kind === "check" && !a.checked);
     for (const t of P().todos || []) per[t.repo] = (per[t.repo] || 0) + 1;
     const lines = [
       ...(D.screens || []).flatMap((x) => x.items.filter((k) => k.state === "new").map((k) => `In «${x.title}» compare «${k.label}»`)),
-      ...qs.map((x) => { const y = x.options[x.pick]; return x.decision === x.id ? x.text : [h("span", { class: "muted" }, x.text + " "), y.label + (y.ask && x.value ? `: ${x.value}` : ""), y.effect ? `. ${y.effect}` : ""]; }),
+      ...qs.map((x) => { const y = x.options[x.pick]; return tag(x.decision, x.decision === x.id ? x.text : [h("span", { class: "muted" }, x.text + " "), y.label + (y.ask && x.value ? `: ${x.value}` : ""), y.effect ? `. ${y.effect}` : ""]); }),
       !(P().todos || []).length ? null : `Lavoro diviso in ${plural((P().todos || []).length, "passo", "passi")}: ${Object.entries(per).map(([r, n]) => `${n} su ${nameOf(r)}`).join(", ")}`,
       std ? `${plural(std, "scelta", "scelte")} come fate sempre, già nei dettagli` : null].filter(Boolean);
-    const block = (t, items) => items.length ? h("section", null, h("h2", null, t), h("ul", { class: "plain" }, items.map((x) => h("li", null, x)))) : null;
+    const block = (t, items) => items.length ? h("section", null, h("h2", null, t), h("ul", { class: "plain" }, items.map((x) => h("li", { "data-ref": x.id }, x.text)))) : null;
     body = [h("h1", null, completing ? "Un agente sta preparando i passi" : blocks.length ? "Manca ancora qualcosa" : isApproved() ? "Cosa hai approvato" : "Ecco cosa succederà"), P().why ? h("p", { class: "lead" }, P().why) : null,
       completing ? h("p", { class: "lead", role: "status" }, "Guarda cosa è cambiato nel codice. Le domande per te compaiono qui.") : blocks.length ? h("div", { class: "alert warn" }, blocks.join("\n")) : null,
-      h("ul", { class: "plain" }, lines.map((x) => h("li", null, x))),
-      block("Sarà finito quando", (P().acceptance || []).map((a) => a.text)), block("Sempre rispettando", (P().constraints || []).map((v) => v.text)),
-      block("Da controllare per tempo", checks.slice(0, 4).map((c) => c.text)), checks.length > 4 ? h("p", { class: "muted", style: "margin:0" }, checks.length === 5 ? "e un altro nei dettagli" : `e altri ${checks.length - 4} nei dettagli`) : null, more("scelte")];
+      h("ul", { class: "plain" }, lines.map((x) => h("li", { "data-ref": x.tag }, x.tag ? x.body : x))),
+      block("Sarà finito quando", P().acceptance || []), block("Sempre rispettando", P().constraints || []),
+      block("Da controllare per tempo", checks.slice(0, 4)), checks.length > 4 ? h("p", { class: "muted", style: "margin:0" }, checks.length === 5 ? "e un altro nei dettagli" : `e altri ${checks.length - 4} nei dettagli`) : null, more("scelte")];
     const back = qs.length ? btn(isApproved() ? "Rivedi le risposte" : "Indietro", () => { ui.q = isApproved() ? 0 : qs.length - 1; render(); }, { flat: true }) : null;
     bar = isApproved() ? foot("Già approvato", back, h("a", { class: "big go", ...to("") }, "Torna al lavoro")) : foot(pending.length ? `${plural(pending.length, "modifica", "modifiche")} da applicare con l'ok` : "Non tocco niente finché non approvi", back, btn(D.agents === false ? "Approva" : "Approva e parti", approve, { main: true, off: blocks.length > 0 }));
   }
@@ -964,7 +990,7 @@ function shortPath() {
   const s = (D.screens || [])[0], repo = Object.keys(P().repos)[0];
   return [h("main", { class: "page" }, h("h1", null, P().title), P().why ? h("p", { class: "lead" }, P().why) : null,
     s ? h("div", { class: "grid2" }, h("section", null, h("h3", null, "Oggi"), sketch(s, false)), h("section", null, h("h3", null, "Dopo"), sketch(s, true))) : null,
-    h("ul", { class: "plain" }, (P().acceptance || []).map((a) => h("li", null, a.text))),
+    h("ul", { class: "plain" }, (P().acceptance || []).map((a) => h("li", { "data-ref": a.id }, a.text))),
     h("p", { class: "lead" }, `Tocca solo ${nameOf(repo)}: niente database, niente API. ${plural(P().todos.length, "passo", "passi")}.`), more("scelte")),
     foot("Non tocco niente finché non dici sì", btn(D.agents === false ? "Va bene" : "Va bene, parti", approve, { main: true }))];
 }
@@ -973,35 +999,117 @@ function shortPath() {
 const ANSWERS = { allow: "Sì, aggiungilo", apply: "Sì, applica e riparti", fix: "Prepara una correzione", retry: "Riprova", skip: "Salta il passo", run: "Riprova", proofs: "Vedi le prove" };
 function stopCard(s) {
   const fixing = s.todo && (S().runs || []).find((r) => r.kind === "fix" && r.target === s.todo && r.status === "running");
+  if (fixing) loadFeed(fixing.id);
   const note = s.choices.includes("retry") ? h("input", { type: "text", id: "nota-" + s.todo, value: ui.ask["nota-" + s.todo] || "", oninput: (e) => { ui.ask["nota-" + s.todo] = e.target.value; }, placeholder: "per esempio: usa il componente che c'è già" }) : null;
   const hint = () => ui.ask["nota-" + s.todo] || undefined;
-  const pick = (c) => c === "proofs" ? go("dettagli/prove")
+  const pick = (c) => (ui.step = null, c) === "proofs" ? go("dettagli/prove")
     : c === "fix" ? act(() => api("/agent", { kind: "fix", target: s.todo, text: hint() }).then(refresh), `opencode: /plan ${ID} correggi ${s.todo}`)
       : act(() => busy("stop", async () => { const r = await api("/resolve" + (s.todo ? "/" + s.todo : ""), { choice: c, proposal: s.proposal, hint: hint() }); toast(r.running ? "✓ si riparte" : `✓ fatto. Per ripartire: /plan ${ID} esegui`); })(),
         c === "run" ? `opencode: /plan ${ID} esegui` : c === "allow" || c === "apply" ? `opencode: /plan ${ID}` : `${CLI} todo ${ID} ${s.todo} ${c}`);
   const p = s.proposal && D.proposals.find((x) => x.id === s.proposal);
-  return h("section", { class: "ask", "aria-label": "Serve una risposta" }, h("div", { class: "txt" }, h("h2", null, s.title), s.text ? h("p", null, s.text) : null,
-    fixing ? h("p", { role: "status" }, "Un agente sta preparando la correzione: te la mostra qui prima di cambiare qualcosa.") : null,
+  return h("section", { class: "ask", "data-ref": s.todo, "aria-label": "Serve una risposta" }, h("div", { class: "txt" }, h("h2", null, s.title), s.text ? h("p", null, s.text) : null,
+    fixing ? h("p", { role: "status" }, "Un agente sta preparando la correzione: te la mostra qui prima di cambiare qualcosa.", h("span", { class: "now", style: "display:block;color:var(--blue-ink)", "data-now": fixing.id }, nowLine(fixing.id))) : null,
     note && !fixing ? h("details", null, h("summary", null, "Aggiungi una nota per l'agente"), h("label", { class: "f", style: "margin-top:8px" }, "Nota", note)) : null,
     p ? h("details", null, h("summary", null, "Cosa cambia nel piano"), h("pre", { class: "out" }, (p.ops || []).map(describeOp).join("\n"))) : null,
     s.output ? h("details", null, h("summary", null, "Cosa dice il controllo"), h("pre", { class: "out" }, s.output)) : null),
     fixing ? null : h("div", { class: "acts" }, s.choices.map((c, k) => btn(ANSWERS[c], () => pick(c), { main: k === 0 }))));
 }
 const DOT = { done: ["✓", "ok"], running: ["", "run"], failed: ["?", "wait"], blocked: ["?", "wait"], skipped: ["–", ""], stale: ["↻", ""] };
-function follow() {
-  const todos = P().todos || [], ex = S().execution || {}, run = ex.status === "running", stops = D.stops;
-  const done = todos.filter((t) => ["done", "skipped"].includes(todoSt(t.id).status)).length, all = done === todos.length;
-  const title = stops.length ? (stops.length === 1 ? "Un passo aspetta una tua risposta" : `${stops.length} cose aspettano una tua risposta`) : run ? "Il lavoro va avanti da solo" : all ? "Tutti i passi sono fatti" : ex.status && ex.status !== "idle" ? "Il lavoro è fermo" : "Pronto a partire";
-  const lanes = [...new Set(todos.map((t) => t.repo))].map((repo) => {
-    const mine = todos.filter((t) => t.repo === repo), st = mine.map((t) => todoSt(t.id).status);
-    const note = st.every((x) => ["done", "skipped"].includes(x)) ? "fatto" : st.includes("running") ? "al lavoro" : st.some((x) => ["failed", "blocked"].includes(x)) ? "aspetta te" : run ? "in attesa" : "";
-    return h("section", { class: "panel" }, h("div", { style: "display:flex;justify-content:space-between;gap:12px" }, h("h2", { style: "font-size:18px" }, nameOf(repo)), h("span", { class: "muted" }, note)),
-      mine.map((t) => { const x = todoSt(t.id), [m, c] = DOT[x.status] || ["", ""], r = D.metrics.rows.find((k) => k.id === t.id);
-        return h("div", { class: "stepline" }, h("span", { class: "dot " + c, "aria-hidden": "true" }, m), h("span", { class: "t" }, t.text, h("span", { class: "sr" }, ` (${(TODO[x.status] || [0, x.status])[1]})`)), h("span", { class: "w" }, x.status === "running" ? (x.attempts ? `tentativo ${x.attempts + 1}` : "in corso") : x.status === "stale" ? "da rifare" : x.status === "skipped" ? "saltato" : r && r.ms != null && x.status === "done" ? secs(r.ms) : "")); }));
+// ---------- what the agent is doing, live. Feeds arrive one entry at a time; only what changed is redrawn.
+const feeds = {}, feedNodes = new Map(), feedOpen = {};
+async function loadFeed(key, force) {
+  if (!LIVE || (feeds[key] && !force)) return;
+  feeds[key] ??= [];
+  try { feeds[key] = (await api("/activity/" + encodeURIComponent(key), null, "GET")).list; drawFeed(); } catch {}
+}
+let feedTimer = null;
+function onWork(d) {
+  if (String(d.id) !== String(ID)) return;
+  if (d.reset) feeds[d.key] = [];
+  else if (feeds[d.key]) { const l = feeds[d.key], i = l.findIndex((x) => x.id === d.entry.id); if (i < 0) l.push(d.entry); else l[i] = d.entry; }
+  else return void loadFeed(d.key);
+  feedTimer ??= requestAnimationFrame(() => { feedTimer = null; drawFeed(); });
+}
+const base = (f) => (f || "").split("/").pop();
+const VERB = { read: ["Leggo", "Letto"], grep: ["Cerco", "Cercato"], glob: ["Cerco", "Cercato"], edit: ["Modifico", "Modificato"], write: ["Scrivo", "Scritto"], patch: ["Modifico", "Modificato"], shell: ["Eseguo", "Eseguito"], plan_get: ["Guardo il piano", "Guardato il piano"], plan_propose: ["Preparo la modifica al piano", "Preparata la modifica al piano"] };
+function phrase(e, past) {
+  const v = VERB[e.tool], w = v ? v[past ? 1 : 0] : past ? "Usato" : "Uso";
+  return `${w}${!v ? " " + e.tool : e.tool.startsWith("plan_") ? "" : e.file && !["grep", "glob"].includes(e.tool) ? " " + e.file.split(", ").map(base).join(", ") : e.detail ? ` «${e.detail.slice(0, 80)}»` : ""}`;
+}
+// The line under a step, and the last line of the feed.
+function nowLine(key) {
+  const e = (feeds[key] || []).at(-1);
+  return !e ? "Si prepara" : e.kind === "check" ? (e.status === "running" ? `Controllo: ${e.label}` : e.status === "error" ? "Corregge l'errore" : "Controllo") : e.kind === "tool" && e.status === "running" ? phrase(e) : e.kind === "say" ? "Scrive" : "Ci pensa";
+}
+const clock = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`; };
+const quiet = (e) => e.kind === "tool" && !e.diff;
+function foldable(cls, key, dflt, summary, body) {
+  const d = h("details", { class: cls }, h("summary", null, summary), body); d.open = feedOpen[key] ?? dflt;
+  d.addEventListener("toggle", () => { feedOpen[key] = d.open; }); return d;
+}
+// Entries as blocks: words, quiet actions folded together, each edit with its diff, checks together.
+function blocks(list, active) {
+  const out = [];
+  for (const e of list) {
+    const last = out.at(-1), kind = quiet(e) ? "acts" : e.kind === "check" ? "checks" : null;
+    if (kind && last?.kind === kind) last.items.push(e); else out.push({ kind: kind || e.kind, id: e.id, items: [e] });
+  }
+  return out.map((b, i) => {
+    const e = b.items[0], live = active && i === out.length - 1;
+    const sig = b.kind + live + b.items.map((x) => x.id + x.status + (x.text || "").length + (x.excerpt || "").length).join();
+    return { key: b.kind + b.id, sig, make: () => {
+      if (b.kind === "say") return h("div", { class: live ? "caret" : "" }, md(e.text));
+      if (b.kind === "acts") {
+        const n = (t) => b.items.filter((x) => t.includes(x.tool)), files = new Set(n(["read"]).map((x) => x.file)).size, looked = n(["grep", "glob"]).length, ran = n(["shell"]).length, other = b.items.length - n(["read", "grep", "glob", "shell"]).length;
+        const text = b.items.length === 1 ? phrase(e, e.status !== "running") : [files && `${files === 1 ? "letto un file" : `letti ${files} file`}`, looked && `cercato ${looked === 1 ? "una volta" : `${looked} volte`}`, ran && `${ran === 1 ? "eseguito un comando" : `eseguiti ${ran} comandi`}`, other && `${other === 1 ? "un'altra azione" : `altre ${other} azioni`}`].filter(Boolean).join(", ").replace(/^./, (c) => c.toUpperCase());
+        if (b.items.length === 1 && !e.file && !e.detail) return h("div", { class: "act" }, text);
+        return foldable("act", b.id, false, text, h("ul", null, b.items.map((x) => h("li", { class: x.status === "error" ? "bad" : "" }, `${phrase({ ...x, file: null, detail: null }, true)} `, h("code", null, x.file || x.detail || ""), x.status === "error" ? " (non riuscito)" : ""))));
+      }
+      if (b.kind === "tool") return foldable("edit", b.id, e.diff.lines.length <= 14, [h("b", null, phrase(e, e.status !== "running")), " ", h("span", { class: "ok" }, `+${e.diff.add}`), " ", e.diff.del ? h("span", { class: "bad" }, `−${e.diff.del}`) : null], h("div", { class: "dl", tabindex: "0", "aria-label": `Modifica a ${e.file || "un file"}` }, h("div", { style: "color:var(--mute)" }, e.file || ""), e.diff.lines.map((l) => h("div", { class: l[0] === "+" ? "a" : l[0] === "-" ? "d" : "" }, l)), e.diff.more ? h("div", { style: "color:var(--mute)" }, `… altre ${e.diff.more} righe`) : null));
+      if (b.kind === "checks") return h("div", { class: "checks" }, h("strong", null, "Controllo"), b.items.map((x) => [h("div", { class: "r" }, h("span", { class: "dot " + (x.status === "ok" ? "ok" : x.status === "error" ? "bad" : active ? "run" : ""), "aria-hidden": "true" }, x.status === "ok" ? "✓" : x.status === "error" ? "✗" : ""), h("span", null, x.label, h("span", { class: "sr" }, x.status === "ok" ? " passato" : x.status === "error" ? " non passato" : " in corso"))), x.excerpt ? foldable("act", x.id, false, "Cosa dice", h("pre", { class: "out" }, x.excerpt)) : null]));
+      return h("div", { class: "fin" + (e.status === "done" ? "" : " no") }, h("strong", null, e.status === "done" ? "Fatto" : e.status === "blocked" ? "Fermo: serve una decisione" : "Non riuscito"), e.text ? md(e.text) : null, e.files ? h("div", { class: "small", style: "margin-top:4px" }, `${plural(e.files, "file cambiato", "file cambiati")}${e.commit ? ` · commit ${e.commit}` : ""}`) : null);
+    } };
   });
+}
+const liveKeys = () => { const ex = S().execution || {}; if (ex.status !== "running") return []; const t = (P().todos || []).filter((x) => todoSt(x.id).status === "running").map((x) => x.id); return t.length ? t : (feeds.final || []).length || (P().todos || []).every((x) => ["done", "skipped", "failed", "blocked"].includes(todoSt(x.id).status)) ? ["final"] : []; };
+// The step being shown: the one you picked, else the one at work, else the last one that has something to tell.
+function shownStep() {
+  const todos = P().todos || [], at = liveKeys();
+  if (ui.wstep && (ui.wstep === "final" || byId(todos, ui.step))) return ui.step;
+  return at[0] || (S().execution?.status === "done" && feeds.final?.length ? "final" : null) || todos.filter((t) => ["failed", "blocked"].includes(todoSt(t.id).status))[0]?.id || [...todos].filter((t) => todoSt(t.id).startedAt).sort((a, b) => Date.parse(todoSt(b.id).startedAt) - Date.parse(todoSt(a.id).startedAt))[0]?.id || null;
+}
+function drawFeed() {
+  for (const el of document.querySelectorAll("[data-now]")) { const t = nowLine(el.dataset.now); if (el.textContent !== t) el.textContent = t; }
+  const flow = document.getElementById("flow"); if (!flow) return;
+  const key = flow.dataset.key, active = liveKeys().includes(key), all = feeds[key] || [], doing = active && all.length && quiet(all.at(-1)) && all.at(-1).status === "running", list = doing ? all.slice(0, -1) : all, low = flow.scrollHeight - flow.scrollTop - flow.clientHeight < 80 || !flow.childElementCount;
+  const rows = blocks(list, active), want = rows.map((r) => { const id = key + r.key, had = feedNodes.get(id); if (had && had.sig === r.sig) return had.node; const node = r.make(); feedNodes.set(id, { sig: r.sig, node }); return node; });
+  if (active) { const e = all.at(-1); if (!e || e.kind !== "say" || Date.now() - (flow.sayAt ?? 0) > 1500) want.push(flow.busy ??= h("div", { class: "busyline" }, h("span", { class: "dot run", style: "width:18px;height:18px", "aria-hidden": "true" }), h("span", { class: "g", "data-now": key }, nowLine(key)))); if (e?.kind === "say" && flow.said !== e.text.length) { flow.said = e.text.length; flow.sayAt = Date.now(); } }
+  else if (!list.length) want.push(flow.none ??= h("p", { class: "lead" }, !LIVE ? "Per vedere cosa ha fatto l'agente apri la pagina da opencode." : key && todoSt(key).status === "pending" ? "Questo passo non è ancora partito." : "Di questo passo non c'è un racconto."));
+  want.forEach((n, i) => { if (flow.childNodes[i] !== n) flow.insertBefore(n, flow.childNodes[i] || null); });
+  while (flow.childNodes.length > want.length) flow.lastChild.remove();
+  if (low && active) flow.scrollTop = flow.scrollHeight;
+}
+if (LIVE && !ARCH) setInterval(() => {
+  const el = document.getElementById("clock"); if (!el) return;
+  if (el.dataset.from) el.textContent = clock(Date.now() - Date.parse(el.dataset.from));
+  drawFeed();
+}, 1000);
+
+function follow() {
+  const todos = P().todos || [], ex = S().execution || {}, run = ex.status === "running", stops = D.stops, live = liveKeys();
+  const done = todos.filter((t) => ["done", "skipped"].includes(todoSt(t.id).status)).length, all = done === todos.length;
+  const title = stops.length ? (stops.length === 1 ? "Un passo aspetta una tua risposta" : `${stops.length} cose aspettano una tua risposta`) : run ? (live[0] === "final" ? "Ultimi controlli" : "Ci sto lavorando") : all ? "Tutti i passi sono fatti" : ex.status && ex.status !== "idle" ? "Il lavoro è fermo" : "Pronto a partire";
+  for (const k of [...live, ...(run || all ? ["final"] : [])]) loadFeed(k);
+  const cur = shownStep(); if (cur) loadFeed(cur);
+  const step = (key, text, status, right) => { const [m, c] = DOT[status] || ["", ""]; return h("button", { class: "wstep", id: "step-" + key, "data-ref": key === "final" ? null : key, "aria-pressed": String(cur === key), onclick: () => { ui.wstep = live.includes(key) && live.length === 1 ? null : key; render(); if (innerWidth <= 860) document.querySelector(".feed")?.scrollIntoView({ block: "start", behavior: calm ? "auto" : "smooth" }); } },
+    h("span", { class: "dot " + c, "aria-hidden": "true" }, m), h("span", { class: "t" }, text, h("span", { class: "sr" }, ` (${(TODO[status] || [0, status])[1]})`), status === "running" ? h("span", { class: "now", "data-now": key }, nowLine(key)) : null), right ? h("span", { class: "w" }, right) : null); };
+  const side = h("div", { class: "side" }, [...new Set(todos.map((t) => t.repo))].map((repo) => h("section", { style: "gap:2px" }, h("h2", null, nameOf(repo)), todos.filter((t) => t.repo === repo).map((t) => { const x = todoSt(t.id), r = D.metrics.rows.find((k) => k.id === t.id); return step(t.id, t.text, x.status, x.status === "stale" ? "da rifare" : x.status === "skipped" ? "saltato" : x.status === "running" && x.attempts ? `${x.attempts + 1}ª prova` : r && r.ms != null && x.status === "done" ? secs(r.ms) : ""); }))),
+    live[0] === "final" || (feeds.final || []).length ? h("section", { style: "gap:2px" }, h("h2", null, "Alla fine"), step("final", "Build completa e prove", live[0] === "final" ? "running" : (feeds.final || []).some((e) => e.status === "error") ? "failed" : "done")) : null);
+  const t = byId(todos, cur), x = t ? todoSt(cur) : {}, on = live.includes(cur);
+  const feed = cur ? h("section", { class: "feed", "data-ref": t ? cur : null, "aria-label": "Cosa sta facendo l'agente" }, h("div", { class: "h" }, h("h2", null, t ? t.text : "Build completa e prove"), on ? h("span", { id: "clock", "data-from": t ? x.startedAt : ex.startedAt }, clock(Date.now() - Date.parse((t ? x.startedAt : ex.startedAt) || Date.now()))) : null), h("div", { class: "flow", id: "flow", "data-key": cur, tabindex: "0", role: "log", "aria-live": "off" })) : null;
   const start = () => act(busy("run", () => api("/run", {}).then(() => toast("✓ si parte"))), `opencode: /plan ${ID} esegui`);
-  return [h("main", { class: "page" }, h("h1", null, title), stops.map(stopCard), h("div", { style: "display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr));gap:20px" }, lanes), more("passi")),
-    foot(`${plural(done, "passo", "passi")} su ${todos.length}`, run ? btn("Ferma tutto", () => act(() => api("/stop").then(() => toast("Mi fermo appena possibile")), "")) : (!stops.length && !(all && ex.status === "done")) || todos.some((t) => ["pending", "stale"].includes(todoSt(t.id).status)) ? btn(ex.status && ex.status !== "idle" ? "Riprendi" : "Parti", start, { main: !stops.length }) : null)];
+  return [h("main", { class: "page" }, h("h1", null, title), stops.map(stopCard), feed ? h("div", { class: "work" }, side, feed) : side, more("passi")),
+    foot(`${plural(done, "passo", "passi")} su ${todos.length}`, run ? btn("Ferma tutto", () => act(() => api("/stop").then(() => toast("Mi fermo appena possibile")), "")) : (!stops.length && !(all && ex.status === "done")) || todos.some((k) => ["pending", "stale"].includes(todoSt(k.id).status)) ? btn(ex.status && ex.status !== "idle" ? "Riprendi" : "Parti", () => { ui.wstep = null; start(); }, { main: !stops.length }) : null)];
 }
 
 // ---------- 3. chiudi
@@ -1011,7 +1119,7 @@ function proofRows(readOnly) {
     const state = a.status === "ok" ? [h("span", { class: "ok", style: "font-weight:600" }, a.byHand ? "✓ provato da te" : "✓ provato dal test"), a.byHand && !readOnly ? h("button", { onclick: () => act(() => api("/manual/" + a.id, { ok: false }).then(refresh), `${CLI} manual ${ID} ${a.id} --undo`) }, "Annulla") : null]
       : a.status === "fail" ? h("span", { class: "bad", style: "font-weight:600" }, "✗ il test fallisce")
         : readOnly ? h("span", { class: "warn" }, "mai provato") : btn("Provato, funziona", () => act(() => api("/manual/" + a.id, { ok: true }).then(refresh), `${CLI} manual ${ID} ${a.id}`));
-    return h("div", null, h("div", { class: "txt" }, h("b", null, a.text), a.status === "manual" && !readOnly ? h("div", { class: "muted" }, a.tests.length ? "Il test non è ancora verde: provalo a mano o lancialo dai dettagli." : "Nessun test lo copre: provalo a mano.") : null), h("div", { class: "acts" }, shots, state));
+    return h("div", { "data-ref": a.id }, h("div", { class: "txt" }, h("b", null, a.text), a.status === "manual" && !readOnly ? h("div", { class: "muted" }, a.tests.length ? "Il test non è ancora verde: provalo a mano o lancialo dai dettagli." : "Nessun test lo copre: provalo a mano.") : null), h("div", { class: "acts" }, shots, state));
   });
 }
 function closeView() {
@@ -1026,7 +1134,7 @@ function closeView() {
 
 // Markdown that plan-kit itself writes: headings, bold, lists, code.
 function md(text) {
-  const inline = (t) => t.split(/(\*\*.+?\*\*)/).map((x) => x.startsWith("**") && x.endsWith("**") && x.length > 4 ? h("strong", null, x.slice(2, -2)) : x);
+  const inline = (t) => t.split(/(\*\*.+?\*\*|`[^`]+`)/).map((x) => x.length > 2 && x.startsWith("`") && x.endsWith("`") ? h("code", null, x.slice(1, -1)) : x.startsWith("**") && x.endsWith("**") && x.length > 4 ? h("strong", null, x.slice(2, -2)) : x);
   const out = []; let ul = null, code = null;
   for (const l of text.trim().split("\n")) {
     if (l.startsWith("```")) { if (code) { out.push(h("pre", { class: "code" }, code.join("\n"))); code = null; } else code = []; ul = null; continue; }
@@ -1076,7 +1184,7 @@ function record() {
       h("div", { class: "acts" }, btn("Vale ancora", () => review("holds"), { main: true }), btn("Va aggiornata", () => review("update"))))
     : rev ? h("section", { class: "panel", style: "flex-direction:row;flex-wrap:wrap;align-items:center;justify-content:space-between" }, h("div", null, h("strong", null, rev.answer === "holds" ? "La scelta vale ancora" : "La scelta va aggiornata"), h("div", { class: "muted" }, `Segnato il ${day(rev.at)}. Te lo richiedo solo se il codice cambia di nuovo.`)), h("div", { class: "acts" }, rev.plan ? h("a", { href: `/plans/${encodeURIComponent(rev.plan)}?t=${TOKEN}` }, `Apri il piano ${rev.plan}`) : null, h("button", { onclick: () => review(null) }, "Cambia risposta")))
       : ui.laterOk ? h("p", { class: "lead" }, "Da allora nessun'altra modifica ha toccato queste scelte.") : null;
-  const qa = D.questions.filter((q) => !q.open).map((q) => { const y = q.options[q.pick], d = byId(p.decisions, q.decision), own = q.decision === q.id; return { q: own ? null : q.text, a: own ? q.text : y.label + (y.ask && q.value ? `: ${q.value}` : ""), e: own ? q.detail : y.effect, no: own ? d && d.rejected : q.options.filter((_, k) => k !== q.pick).map((x) => x.label).join("; ") }; });
+  const qa = D.questions.filter((q) => !q.open).map((q) => { const y = q.options[q.pick], d = byId(p.decisions, q.decision), own = q.decision === q.id; return { ref: q.decision, q: own ? null : q.text, a: own ? q.text : y.label + (y.ask && q.value ? `: ${q.value}` : ""), e: own ? q.detail : y.effect, no: own ? d && d.rejected : q.options.filter((_, k) => k !== q.pick).map((x) => x.label).join("; ") }; });
   const std = (p.decisions || []).filter((d) => d.approvedBy === "template"), approvals = p.approval;
   const li = (title, sub, warn) => h("li", null, h("i", { class: warn ? "w" : "", "aria-hidden": "true" }), h("span", null, h("b", null, title), sub ? h("span", null, sub) : null));
   const row = (k, v, url) => h("div", { style: "display:flex;justify-content:space-between;gap:12px;padding:13px 0;border-top:1px solid var(--line2);font-size:16px" }, h("span", null, k), /^https:\/\//.test(url || "") ? h("a", { href: url, target: "_blank", rel: "noopener noreferrer" }, v) : h("span", { class: "muted" }, v));
@@ -1087,7 +1195,7 @@ function record() {
       h("div", { style: "flex:999 1 min(560px,100%);min-width:0;display:flex;flex-direction:column;gap:56px" },
         s ? h("section", { style: "gap:20px" }, h("div", { class: "actions", style: "justify-content:space-between" }, h("h2", null, "Cosa è cambiato"), h("div", { class: "seg", role: "group", "aria-label": "Confronto" }, [["Prima", false], ["Dopo", true]].map(([l, v]) => h("button", { id: "seg-" + l, "aria-pressed": String(ui.after === v), onclick: () => { ui.after = v; render(); } }, l)))), sketch(s, ui.after))
           : h("section", null, h("h2", null, "Cosa è cambiato"), h("ul", { class: "plain" }, (p.todos || []).filter((x) => todoSt(x.id).status === "done" || (o.done || []).some((d) => d.id === x.id)).map((x) => h("li", null, x.text)))),
-        h("section", { style: "gap:0" }, h("h2", { style: "padding-bottom:20px" }, "Cosa avevamo deciso"), qa.map((x) => h("div", { style: "padding:24px 0;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:7px;font-size:16px" }, x.q ? h("span", { class: "muted" }, x.q) : null, h("span", { style: "font-size:20px;font-weight:600;line-height:1.35" }, x.a), x.e ? h("span", { style: "color:var(--ink2)" }, x.e) : null, x.no ? h("details", null, h("summary", { style: "padding:8px 0" }, "Cosa avevamo scartato"), h("div", null, x.no)) : null)),
+        h("section", { style: "gap:0" }, h("h2", { style: "padding-bottom:20px" }, "Cosa avevamo deciso"), qa.map((x) => h("div", { "data-ref": x.ref, style: "padding:24px 0;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:7px;font-size:16px" }, x.q ? h("span", { class: "muted" }, x.q) : null, h("span", { style: "font-size:20px;font-weight:600;line-height:1.35" }, x.a), x.e ? h("span", { style: "color:var(--ink2)" }, x.e) : null, x.no ? h("details", null, h("summary", { style: "padding:8px 0" }, "Cosa avevamo scartato"), h("div", null, x.no)) : null)),
           std.length ? h("details", { style: "padding:16px 0;border-top:1px solid var(--line)" }, h("summary", null, `${plural(std.length, "scelta", "scelte")} come fate sempre`), h("ul", { class: "plain", style: "margin-top:12px;font-size:16px" }, std.map((d) => h("li", null, d.title)))) : null),
         h("section", null, h("h2", null, "Come lo sappiamo"), h("div", { class: "rows" }, S().execution.status === "done" ? proofRows(true) : (o.acceptance || []).map((a) => h("div", null, h("b", { class: "txt" }, (byId(p.acceptance, a.id) || {}).text), h("span", { class: a.status === "ok" ? "ok" : "warn" }, a.status === "ok" ? "✓ provato" : "da provare")))))),
       h("aside", { style: "flex:1 1 300px;min-width:0;display:flex;flex-direction:column;gap:40px" },
@@ -1106,7 +1214,7 @@ const SECTIONS = {
   simili: ["Casi simili", "Come avete già fatto la stessa cosa", () => [similarCases()]],
   rischi: ["Rischi e regole", "Dove stare attenti", () => [riskView(), businessRules(), rules()]],
   versioni: ["Versioni", "Cosa è cambiato e chi l'ha voluto", () => [proposals(), history()]],
-  chiedi: ["Chiedi al piano", "Domande in parole tue", () => [chat()]],
+  commenti: ["Commenti", "Le domande e le modifiche chieste sulla pagina", () => commentList()],
 };
 function sectionOf(id) {
   const p = P(), has = (l) => (l || []).some((x) => x.id === id);
@@ -1128,13 +1236,198 @@ function archiveView() {
       : h("p", { class: "lead" }, ARCH.length ? "Nessun piano trovato. Prova con il numero del ticket." : "Non c'è ancora nessun piano. In opencode scrivi /plan e cosa ti serve."));
 }
 
+// ================= comments: point, write, and the agent answers there
+const notesEl = document.getElementById("notes"), NOTES = () => D.comments || [];
+const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const live = {}; // comment id → what is being written now: { text, shown, doing, done }
+const note = { mode: false, open: null, draft: null, box: null, key: null };
+const mainEl = () => document.querySelector("#app main");
+const flat = (el) => el.textContent.replace(/\s+/g, " ").trim().slice(0, 200);
+
+// ---------- where a comment is: the same text in the same view, else the same plan item, else only in the list
+function pointAt(target, x, y) {
+  const main = mainEl(); let el = target;
+  while (el !== main && (getComputedStyle(el).display === "inline" || flat(el).length < 2)) el = el.parentElement;
+  const r = el.getBoundingClientRect(), item = target.closest("[data-ref],[id^=item-]"), path = [];
+  for (let n = el; n !== main; n = n.parentElement) path.unshift([...n.parentElement.children].indexOf(n));
+  const sel = String(getSelection()).trim();
+  return { view: current(), ref: item && main.contains(item) ? item.dataset.ref || item.id.slice(5) : undefined, text: el === main ? "" : flat(el), quote: sel || undefined, path, rx: (x - r.left) / (r.width || 1), ry: (y - r.top) / (r.height || 1) };
+}
+function locate(a) {
+  const main = mainEl(); if (!main || a.page) return null;
+  if (a.view === current()) {
+    if (!a.path?.length && !a.text) return main;
+    const el = (a.path || []).reduce((n, i) => n && n.children[i], main);
+    if (el && flat(el) === a.text) return el;
+    const same = [...main.querySelectorAll("*")].filter((n) => flat(n) === a.text);
+    if (same.length) return same.at(-1);
+  }
+  return a.ref ? main.querySelector(`[data-ref="${a.ref}"]`) || document.getElementById("item-" + a.ref) : null;
+}
+function spot(a) {
+  let el = locate(a); if (!el) return null;
+  const exact = a.view === current() && (!a.text || flat(el) === a.text);
+  let r = el.getBoundingClientRect(), moved = false;
+  while (!r.width && el.parentElement) { el = el.parentElement; r = el.getBoundingClientRect(); moved = true; }
+  const x = exact && !moved ? r.left + a.rx * r.width : r.right - 14, y = exact && !moved ? r.top + a.ry * r.height : r.top + 14;
+  return { x: Math.min(Math.max(x, 8), innerWidth - 40) + scrollX, y: Math.max(y, 34) + scrollY };
+}
+
+// ---------- comment mode
+function setMode(on) { note.mode = on; document.body.classList.toggle("noting", on); if (on) { note.open = null; note.draft = null; } drawNotes(); if (!on) document.getElementById("commenta")?.focus({ preventScroll: true }); }
+const startNote = () => (LIVE ? setMode(true) : showCommand("/plan " + ID));
+let aim = null;
+const clearAim = () => { aim?.remove(); aim = null; };
+document.addEventListener("pointermove", (e) => {
+  if (!note.mode || e.pointerType === "touch") return;
+  const main = mainEl(); clearAim();
+  if (!main || !main.contains(e.target) || e.target === main) return;
+  let el = e.target; while (el !== main && getComputedStyle(el).display === "inline") el = el.parentElement;
+  const r = el.getBoundingClientRect();
+  aim = h("div", { class: "aim", style: `left:${r.left + scrollX - 4}px;top:${r.top + scrollY - 4}px;width:${r.width + 8}px;height:${r.height + 8}px` }); notesEl.append(aim);
+});
+document.addEventListener("click", (e) => {
+  if (!note.mode || notesEl.contains(e.target)) return;
+  e.preventDefault(); e.stopPropagation();
+  const main = mainEl(); if (!main || !main.contains(e.target)) return;
+  clearAim(); note.draft = pointAt(e.target, e.clientX, e.clientY); note.mode = false; document.body.classList.remove("noting"); drawNotes();
+}, true);
+document.addEventListener("keydown", (e) => {
+  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) && !["radio", "checkbox"].includes(e.target.type);
+  if (e.key === "Escape" && (note.mode || note.open || note.draft)) { clearAim(); if (note.mode) setMode(false); else closeNote(); }
+  else if (e.key.toLowerCase() === "c" && !typing && !e.metaKey && !e.ctrlKey && !e.altKey && !ARCH && !note.mode) { e.preventDefault(); startNote(); }
+});
+function closeNote() { note.open = null; note.draft = null; drawNotes(); document.getElementById("commenta")?.focus({ preventScroll: true }); }
+function openNote(id) {
+  const c = byId(NOTES(), id), a = c.anchor; note.draft = null; note.open = id;
+  if (!a.page && !locate(a) && a.view && a.view !== current()) go(a.view); else drawNotes();
+  requestAnimationFrame(() => { const p = spot(c.anchor); if (p && (p.y < scrollY + 60 || p.y > scrollY + innerHeight - 220)) window.scrollTo({ top: p.y - innerHeight / 3, behavior: calm ? "auto" : "smooth" }); });
+}
+
+// ---------- the answer appears while it is written; if it comes all at once, it is typed out
+let ticking = false;
+function tick() {
+  let more = false;
+  for (const [id, l] of Object.entries(live)) {
+    const left = l.text.length - l.shown;
+    if (left > 0) { l.shown = calm ? l.text.length : l.shown + Math.max(1, Math.ceil(left / 22)); more = true; }
+    const c = byId(NOTES(), id), last = c && c.messages.at(-1);
+    if (l.done && l.shown >= l.text.length && last && last.by === "agent" && last.status !== "running") delete live[id];
+  }
+  if (note.open) { drawMessages(); placeBox(); }
+  if (more) requestAnimationFrame(tick); else ticking = false;
+}
+const kick = () => { if (!ticking) { ticking = true; requestAnimationFrame(tick); } };
+function onNote(d) {
+  if (String(d.id) !== String(ID)) return;
+  const l = (live[d.comment] ??= { text: "", shown: 0 });
+  if (d.text != null) { if (!d.text.startsWith(l.text.slice(0, l.shown))) l.shown = 0; l.text = d.text; }
+  l.doing = d.doing; if (d.status) l.done = true;
+  kick();
+}
+const answering = (c) => c.messages.at(-1).status === "running";
+function messageRow(c, m, last) {
+  if (m.by === "user") return h("div", { class: "me" }, m.text);
+  const l = last && live[c.id], text = l ? l.text.slice(0, l.shown) : m.text, writing = last && (answering(c) || (l && l.shown < l.text.length));
+  return h("div", { class: "ai" + (writing && text ? " caret" : "") }, text ? md(text) : null,
+    writing && !text ? h("div", { class: "doing" }, (l && l.doing) || "Ci guardo…") : null,
+    writing ? null : [
+      m.status === "failed" ? h("div", { class: "muted" }, "Non sono riuscito a rispondere.") : m.status === "stopped" ? h("div", { class: "muted" }, "Risposta fermata.") : null,
+      (m.proposals || []).map((p) => h("div", { class: "change" }, h("strong", null, p.title),
+        h("details", null, h("summary", null, "Cosa cambia nel piano"), h("pre", { class: "out" }, p.ops.map(describeOp).join("\n"))),
+        p.status === "open" ? h("div", { class: "actions" }, h("button", { class: "go", onclick: () => settle(p.id, "apply") }, "Applica"), h("button", { onclick: () => settle(p.id, "reject") }, "Lascia com'è"))
+          : h("span", { class: p.status === "applied" ? "ok" : "muted" }, { applied: "✓ Applicata al piano", rejected: "Lasciato com'è", replaced: "Sostituita da una proposta più recente" }[p.status])))]);
+}
+const settle = (pid, what) => act(async () => {
+  const r = await api(`/proposals/${pid}/${what}`);
+  if (r.version) toast(`✓ piano aggiornato, versione ${r.version}` + (r.effects.stale.length ? ` · da rifare: ${plural(r.effects.stale.length, "passo", "passi")}` : ""));
+  refresh();
+}, "/plan " + ID);
+function drawMessages() {
+  const c = byId(NOTES(), note.open), box = note.box?.querySelector(".msgs"); if (!c || !box) return;
+  const low = box.scrollHeight - box.scrollTop - box.clientHeight < 60, opened = [...box.querySelectorAll("details[open]>summary")].length, had = document.activeElement && box.contains(document.activeElement);
+  box.replaceChildren(...c.messages.map((m, i) => messageRow(c, m, i === c.messages.length - 1)),
+    ...(c.messages.at(-1).by === "user" || ["failed", "stopped"].includes(c.messages.at(-1).status) ? [h("div", { class: "actions" }, D.agents === false ? h("span", { class: "muted" }, `Salvato. Per una risposta apri la pagina da opencode con /plan ${ID}.`) : h("button", { onclick: () => post(`/comments/${c.id}/retry`) }, "Chiedi all'agente"))] : []));
+  if (opened) for (const x of box.querySelectorAll("details")) x.open = true;
+  if (had) box.focus({ preventScroll: true });
+  if (low) box.scrollTop = box.scrollHeight;
+  const busyNow = answering(c); box.setAttribute("aria-busy", String(busyNow));
+  const send = note.box.querySelector("[data-send]"); send.textContent = busyNow ? "Ferma" : "Invia"; send.className = busyNow ? "" : "primary";
+}
+async function post(path, body) { try { const r = await api(path, body); D = { ...D, ...(await api("/data", null, "GET")), live: true, token: TOKEN }; render(); return r; } catch (e) { toast("✗ " + e.message); return null; } }
+
+function composer(placeholder, label, onsend) {
+  const area = h("textarea", { rows: 1, id: "nota", placeholder, "aria-label": label });
+  const fit = () => { area.style.height = "auto"; area.style.height = Math.min(160, area.scrollHeight + 2) + "px"; };
+  const go2 = async (e) => { e && e.preventDefault(); const c = note.open && byId(NOTES(), note.open);
+    if (c && answering(c)) { if (e && e.type === "submit") await api(`/comments/${c.id}/stop`).catch(() => {}); return; }
+    const t = area.value.trim(); if (!t || area.disabled) return; area.disabled = true; const ok = await onsend(t); area.disabled = false; if (ok) { area.value = ""; fit(); } area.focus(); };
+  area.addEventListener("input", fit);
+  area.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) go2(e); });
+  return h("form", { onsubmit: go2 }, h("label", null, area), h("button", { class: "primary", "data-send": "1" }, "Invia"));
+}
+const newNote = async (anchor, text) => { const r = await post("/comments", { anchor, text }); if (r) { note.draft = null; note.open = r.id; drawNotes(); document.getElementById("nota")?.focus({ preventScroll: true }); } return !!r; };
+
+function drawNotes() {
+  if (ARCH || !notesEl) return;
+  if (note.open && !byId(NOTES(), note.open)) note.open = null;
+  const c = note.open && byId(NOTES(), note.open), key = c ? c.id : note.draft ? "new" + JSON.stringify(note.draft) : null;
+  if (key !== note.key) {
+    note.box?.remove(); note.box = null; note.key = key;
+    if (c) {
+      const a = c.anchor, about = a.quote || a.text;
+      note.box = h("section", { class: "note", role: "dialog", "aria-label": `Commento ${c.n}` },
+        h("div", { class: "h" }, h("span", null, a.page ? "Su tutto il piano" : about ? `«${about}»` : "Sulla pagina"), h("span", { style: "display:flex;flex:none" }, a.ref && sectionOf(a.ref) ? h("button", { class: "x", onclick: () => { note.open = null; focusItem(a.ref); drawNotes(); } }, "Modifica") : null, h("button", { class: "x", "data-done": "1", onclick: () => { const x = byId(NOTES(), c.id); post(`/comments/${c.id}/resolve`, { resolved: !x.resolved }); if (!x.resolved) closeNote(); } }, c.resolved ? "Riapri" : "Risolto"), h("button", { class: "x", "aria-label": "Chiudi", onclick: closeNote }, "✕"))),
+        h("div", { class: "msgs", role: "log", tabindex: "-1" }), composer("Rispondi…", "Rispondi al commento", async (t) => { delete live[c.id]; return post(`/comments/${c.id}/reply`, { text: t }); }));
+    } else if (note.draft) note.box = h("section", { class: "note new", role: "dialog", "aria-label": "Nuovo commento" }, note.draft.quote ? h("div", { class: "h" }, h("span", null, `«${note.draft.quote}»`)) : null, composer(note.draft.page ? "Chiedi o fai cambiare qualcosa del piano" : "Chiedi, o di' cosa cambiare qui", "Nuovo commento", (t) => newNote(note.draft, t)));
+    if (note.box) { notesEl.append(note.box); if (!c || innerWidth > 700) note.box.querySelector("textarea").focus({ preventScroll: true }); }
+  }
+  if (c) { drawMessages(); note.box.querySelector("[data-done]").textContent = c.resolved ? "Riapri" : "Risolto"; }
+  place();
+}
+// Next to its pin and, while the pin is in sight, inside the window even as the answer grows.
+function placeBox() {
+  if (!note.box) return;
+  const c = note.open && byId(NOTES(), note.open), p = spot(c ? c.anchor : note.draft) || { x: scrollX + innerWidth - 420, y: scrollY + 90 }, w = Math.min(380, innerWidth - 24), hgt = note.box.offsetHeight;
+  const right = p.x + 40 + w < scrollX + innerWidth - 8;
+  note.box.style.left = (innerWidth <= 700 ? "8px" : `${right ? p.x + 40 : Math.max(scrollX + 12, p.x - w - 16)}px`);
+  note.box.style.top = Math.max(8, p.y > scrollY && p.y < scrollY + innerHeight ? Math.min(p.y - 34, scrollY + innerHeight - hgt - 12) : p.y - 34) + "px";
+}
+function place() {
+  if (ARCH) return;
+  notesEl.querySelectorAll(".pin,.fab").forEach((x) => x.remove());
+  const open = NOTES().filter((c) => !c.resolved || c.id === note.open), used = [];
+  if (!note.mode) for (const c of open) {
+    const p = spot(c.anchor); if (!p) continue;
+    while (used.some((u) => Math.abs(u.x - p.x) < 26 && Math.abs(u.y - p.y) < 26)) p.x += 28;
+    used.push(p);
+    const last = c.messages.at(-1), prop = (last.proposals || []).some((x) => x.status === "open");
+    notesEl.prepend(h("button", { class: "pin" + (c.id === note.open ? " on" : "") + (answering(c) ? " ai busy" : prop ? " ai" : ""), id: "pin-" + c.id, style: `left:${p.x}px;top:${p.y}px`, "aria-label": `Commento ${c.n}: ${c.messages[0].text.slice(0, 80)}`, onclick: () => (note.open === c.id ? closeNote() : openNote(c.id)) }, c.n));
+  }
+  placeBox();
+  if (note.mode) notesEl.append(h("div", { class: "fab mode", role: "status" }, h("span", null, "Clicca dove vuoi commentare"), h("button", { onclick: () => { setMode(false); note.draft = { page: true, view: current() }; drawNotes(); } }, "Tutto il piano"), h("button", { "aria-label": "Esci dai commenti", onclick: () => setMode(false) }, "✕")));
+  else if (!(note.box && innerWidth <= 700)) notesEl.append(h("div", { class: "fab" }, open.length && !current().startsWith("dettagli/commenti") ? h("button", { ...to("dettagli/commenti"), href: null, "aria-label": `Vedi i commenti aperti: ${open.length}` }, String(open.length)) : null, h("button", { class: "c", id: "commenta", title: "Tasto C", onclick: startNote }, "Commenta")));
+}
+if (!ARCH) { new ResizeObserver(place).observe(document.getElementById("app")); addEventListener("resize", place); document.addEventListener("toggle", place, true); document.addEventListener("scroll", (e) => { if (e.target !== document) place(); }, true); }
+
+// ---------- the list, among the details
+function commentList() {
+  const all = [...NOTES()].reverse(), open = all.filter((c) => !c.resolved), done = all.filter((c) => c.resolved);
+  const row = (c) => h("button", { class: "opt", style: "width:100%;text-align:left;border:0;white-space:normal;font-weight:400;height:auto;color:var(--ink)", onclick: () => openNote(c.id) }, h("span", { class: "dot run", style: "display:grid;color:#fff;margin:0" }, c.n), h("span", { style: "flex:1;min-width:0;margin:0" }, h("b", null, c.messages[0].text), h("span", null, answering(c) ? "sta rispondendo…" : c.messages.some((m) => (m.proposals || []).some((p) => p.status === "open")) ? "C'è una modifica da applicare" : c.messages.length > 1 ? c.messages.at(-1).text.replace(/\*\*/g, "").slice(0, 140) : "senza risposta")));
+  const group = (list) => h("div", { style: "display:flex;flex-direction:column;gap:10px" }, list.map(row));
+  return [h("div", { class: "actions" }, h("button", { class: "primary", onclick: startNote }, "Commenta un punto"), h("button", { onclick: () => { if (!LIVE) return showCommand("/plan " + ID); note.open = null; note.draft = { page: true, view: current() }; drawNotes(); } }, "Commenta tutto il piano")),
+    open.length ? group(open) : h("p", { class: "lead" }, all.length ? "Nessun commento aperto." : "Clicca un punto della pagina, scrivi una domanda o cosa cambiare: l'agente risponde lì."), done.length ? h("details", null, h("summary", null, plural(done.length, "commento risolto", "commenti risolti")), h("div", { style: "margin-top:12px" }, group(done))) : null];
+}
+
 // ---------- render
 let deferred = false;
-function render() {
+function render() { draw(); drawNotes(); }
+function draw() {
   const a = document.activeElement, app = document.getElementById("app");
   if (a && a.dataset && a.dataset.keep && a.value) { if (!deferred) { deferred = true; a.addEventListener("blur", () => { deferred = false; setTimeout(render, 150); }, { once: true }); } return; }
   const focus = a && a.id, sel = a && "selectionStart" in a && a.type !== "radio" && a.type !== "checkbox" ? a.selectionStart : null, y = window.scrollY;
   const opened = new Set([...app.querySelectorAll("details[open]>summary")].map((x) => x.textContent));
+  const fl = document.getElementById("flow"), kept = fl && { key: fl.dataset.key, top: fl.scrollTop, low: fl.scrollHeight - fl.scrollTop - fl.clientHeight < 80 };
   let parts;
   if (ARCH) { document.title = "Piani"; parts = [archiveView()]; }
   else {
@@ -1145,6 +1438,8 @@ function render() {
   }
   app.replaceChildren(...[...parts, ui.toast ? h("div", { class: "toast", role: "status" }, ui.toast) : null].flat(Infinity).filter(Boolean));
   for (const x of app.querySelectorAll("details>summary")) if (opened.has(x.textContent)) x.parentElement.open = true;
+  drawFeed();
+  const nf = document.getElementById("flow"); if (nf && kept && kept.key === nf.dataset.key) nf.scrollTop = kept.low ? nf.scrollHeight : kept.top;
   if (focus) { const el = document.getElementById(focus); if (el) { el.focus({ preventScroll: true }); if (sel != null) try { el.setSelectionRange(sel, sel); } catch {} } }
   window.scrollTo(0, y);
 }

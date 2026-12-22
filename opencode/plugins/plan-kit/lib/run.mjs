@@ -3,6 +3,7 @@
 // After each todo the agent calls plan_report: the gate runs at once, and the agent gets either
 // the next todo or only the error to fix. Repos run in parallel; a todo that needs another
 // repo's todo waits for the next wave.
+import { startFeed, putFeed } from "./activity.mjs";
 import { loadPlan, loadState, updateState, setTodo, todoState, repoDir, startRun, appendRunLog, finishRun, saveProposal } from "./store.mjs";
 import { validatePlan, formatErrors } from "./validate.mjs";
 import { buildPacket, packetHash, unitPrompt, stepText, retryPrompt } from "./packet.mjs";
@@ -164,10 +165,12 @@ export async function runPlan({ root, id, executor, parallel = 3, only, maxAttem
     return completed > 0;
   }
 
-  // Heavier checks once per touched repo.
+  // Heavier checks once per touched repo, then the plan's tests: one feed for all of them.
+  if (touched.size) startFeed(root, id, "final");
+  const finalCheck = (group) => (c) => putFeed(root, id, "final", { id: `${group}-${c.label}`, kind: "check", ...c, label: `${group}: ${c.label}` });
   for (const repo of touched) {
     if (signal?.aborted) break;
-    const res = await runFinalChecks({ plan, repo, dir: dirs[repo], onLog: (l) => log(`${repo} · ${l}`), signal });
+    const res = await runFinalChecks({ plan, repo, dir: dirs[repo], onLog: (l) => log(`${repo} · ${l}`), onCheck: finalCheck(repo), signal });
     if (!res.ok) { log(`${repo} ✗ controllo finale: ${res.failure.command}`); updateState(root, id, (s) => { s.execution.final[repo] = { ...res.failure, at: now() }; }); }
   }
 
@@ -177,7 +180,7 @@ export async function runPlan({ root, id, executor, parallel = 3, only, maxAttem
   let red = [];
   if (complete && !signal?.aborted) {
     const testsGreen = (plan.tests ?? []).filter((t) => t.run).every((t) => before.tests?.[t.id]?.status === "ok");
-    if (acceptance && (touched.size || !testsGreen)) red = (await verifyAcceptance(root, id, { signal, onLog: log })).filter((a) => a.status === "fail").map((a) => a.id);
+    if (acceptance && (touched.size || !testsGreen)) red = (await verifyAcceptance(root, id, { signal, onLog: log, onCheck: finalCheck("Prova") })).filter((a) => a.status === "fail").map((a) => a.id);
     if (red.length) log(`criteri non soddisfatti: ${red.join(", ")}`);
     try { const c = runContractCheck(root, id); if (c.open) log(`contratto BE/FE · ${c.open} differenze sui campi del piano`); } catch (err) { log(`contratto BE/FE non controllato: ${clip(err.message, 120)}`); }
   }
@@ -249,6 +252,7 @@ class Unit {
     if (ts.hint) p.hint = ts.hint;
     setTodo(this.root, this.id, tid, { status: "running", startedAt: now(), packetHash: packetHash(p), attempts: 0, failure: undefined });
     this.log(`${tid} · ${clip(p.text, 80)}`);
+    startFeed(this.root, this.id, tid);
     return p;
   }
   previousFailure(tid) {
@@ -289,7 +293,9 @@ class Unit {
     const t = byId(this.plan.todos, cur);
     setTodo(this.root, this.id, cur, { report: { status, summary: clip(summary, 600) } });
 
+    const feed = (e) => putFeed(this.root, this.id, cur, e), tryNo = (this.state(cur).attempts ?? 0) + 1;
     if (status === "blocked") {
+      feed({ kind: "end", status: "blocked", text: clip(summary, 600) });
       const files = await changedFiles(this.dir, { mode: this.mode });
       const stash = await shelve(this.dir, `plan ${this.id} ${cur} bloccata`, files);
       let proposal;
@@ -304,10 +310,11 @@ class Unit {
       return this.advance(`${cur} is blocked and waits for the user.`);
     }
 
-    const gate = await runGate({ plan: this.plan, todo: t, dir: this.dir, mode: this.mode, onLog: this.log, allowEmpty: !!this.state(cur).doneBefore });
+    const gate = await runGate({ plan: this.plan, todo: t, dir: this.dir, mode: this.mode, onLog: this.log, onCheck: (c) => feed({ id: `c${tryNo}-${c.label}`, kind: "check", ...c }), allowEmpty: !!this.state(cur).doneBefore });
     if (gate.ok) {
       const sha = await checkpoint(this.dir, `[plan ${this.id}] ${cur}: ${clip(t.text, 60)}`, { mode: this.mode });
       setTodo(this.root, this.id, cur, { status: "done", doneBefore: true, proof: (gate.ran ?? []).map((x) => `✓ ${x}`), ...(gate.files.length ? { files: gate.files } : {}), ...(sha ? { commit: sha } : {}), finishedAt: now(), failure: undefined, lastFailure: undefined, blocked: undefined, hint: undefined });
+      feed({ kind: "end", status: "done", text: clip(summary, 600), files: gate.files.length, ...(sha ? { commit: sha } : {}) });
       this.completed++;
       this.log(`${cur} fatta · ${gate.files.length} file${sha ? ` · commit ${sha}` : ""}`);
       return this.advance(`✓ ${cur} passed${gate.ran?.length ? ` (${gate.ran.join(", ")})` : ""}.`);
@@ -331,6 +338,7 @@ class Unit {
     }
     const stash = await shelve(this.dir, `plan ${this.id} ${cur} fallita`, gate.files);
     setTodo(this.root, this.id, cur, { status: "failed", failure: { ...gate.failure, stash, at: now() } });
+    feed({ kind: "end", status: "failed", text: `Dopo ${attempts} tentativi il controllo non passa. Ho messo da parte le modifiche.` });
     this.log(`${cur} fallita dopo ${attempts} tentativi${stash ? ` · modifiche in ${stash}` : ""}`);
     return this.advance(`${cur} failed too many times; its changes were set aside. Do not touch it again.`);
   }

@@ -137,7 +137,7 @@ modello per ruolo. Scrivi i nomi come li vedi nel selettore dei modelli di openc
 | `escalate` | riprova una voce che ha fallito due volte | forte |
 | `checker` (`plan-checker`) | verifica un'affermazione, un test, una regola. Sola lettura | economico |
 | `fixer` (`plan-fixer`) | propone come correggere il piano quando una voce fallisce. Sola lettura | medio |
-| `guide` (`plan-guide`) | risponde alle domande sul piano nella pagina HTML. Sola lettura | economico |
+| `guide` (`plan-guide`) | risponde ai commenti sulla pagina e prepara le modifiche che chiedi. Sola lettura | economico; medio se le proposte non ti convincono |
 
 Altre opzioni:
 - `parallel`: quanti repo in parallelo.
@@ -171,6 +171,7 @@ locale all'inizio, oppure versionarlo in un piccolo repo "planning". Da escluder
 
 ```
 .plans/*/state.json
+.plans/*/activity/
 .plans/*/runs/
 .plans/*/plan.html
 .plans/*/feedback.json

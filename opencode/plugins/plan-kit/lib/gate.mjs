@@ -39,20 +39,23 @@ export function fillCommand(run, values) {
   return { command: out, skipped };
 }
 
-export async function runGate({ plan, todo, dir, mode = "commit", onLog = () => {}, signal, allowEmpty = false }) {
+export async function runGate({ plan, todo, dir, mode = "commit", onLog = () => {}, onCheck = () => {}, signal, allowEmpty = false }) {
   const files = await changedFiles(dir, { mode });
   const outside = files.filter((f) => !matchesAny(f, todo.allowedFiles));
   if (outside.length) {
     onLog(`gate ✗ file fuori perimetro: ${outside.join(", ")}`);
+    onCheck({ label: "Solo i file previsti", status: "error", excerpt: `Non previsti: ${outside.join(", ")}` });
     return { ok: false, files, failure: { kind: "allowlist", files: outside, excerpt: `Consentiti per ${todo.id}: ${todo.allowedFiles.join(", ")}` } };
   }
   // "Done" with nothing changed proves nothing. Exceptions: a todo that only verifies, or one done before
   // that a plan change put back in the queue and that may already be right.
   if (!files.length && !todo.verifyOnly && !allowEmpty) {
     onLog("gate ✗ nessun file modificato");
+    onCheck({ label: "Qualcosa è cambiato", status: "error", excerpt: "Nessun file modificato" });
     return { ok: false, files, failure: { kind: "empty", excerpt: `${todo.id} is reported done but no file changed. Make the change. If the code already does this, report status "blocked" and say where.` } };
   }
   onLog(`gate · ${files.length} file modificati, tutti nel perimetro`);
+  onCheck({ label: "Solo i file previsti", status: "ok" });
   const values = placeholders(dir, files);
   const ran = [];
   for (const step of todo.doneWhen ?? []) {
@@ -60,11 +63,14 @@ export async function runGate({ plan, todo, dir, mode = "commit", onLog = () => 
     const label = step.label ?? step.run;
     if (skipped) { onLog(`gate · ${label}: saltato, nessun file per {${skipped}}`); continue; }
     onLog(`gate · ${label}`);
+    onCheck({ label, status: "running" });
     const r = await sh(command, { cwd: dir, timeoutMs: (step.timeoutSec ?? 900) * 1000, signal });
     if (r.code !== 0) {
       onLog(`gate ✗ ${label} (exit ${r.code})`);
+      onCheck({ label, status: "error", excerpt: tail(r.out, 20, 2000) });
       return { ok: false, files, failure: { kind: "command", command, exit: r.code, excerpt: tail(r.out) } };
     }
+    onCheck({ label, status: "ok" });
     ran.push(label);
   }
   const rules = approvedRules(plan, "semgrep", todo.repo);
@@ -73,20 +79,23 @@ export async function runGate({ plan, todo, dir, mode = "commit", onLog = () => 
     if (sg.skipped) onLog(`gate · regole Semgrep saltate: ${sg.skipped}`);
     else if (!sg.ok) {
       onLog(`gate ✗ ${sg.count} violazioni delle regole di dominio`);
+      onCheck({ label: "Regole di dominio", status: "error", excerpt: sg.excerpt });
       return { ok: false, files, failure: { kind: "rules", command: "semgrep (regole approvate)", excerpt: sg.excerpt } };
     }
-    else ran.push("regole di dominio");
+    else { ran.push("regole di dominio"); onCheck({ label: "Regole di dominio", status: "ok" }); }
   }
   onLog("gate ✓");
   return { ok: true, files, ran, empty: files.length === 0 };
 }
 
 // Heavier checks once per repo at the end (full build, all tests): plan.finalChecks[repo].
-export async function runFinalChecks({ plan, repo, dir, onLog = () => {}, signal }) {
+export async function runFinalChecks({ plan, repo, dir, onLog = () => {}, onCheck = () => {}, signal }) {
   for (const step of plan.finalChecks?.[repo] ?? []) {
     const label = step.label ?? step.run;
     onLog(`controllo finale · ${label}`);
+    onCheck({ label, status: "running" });
     const r = await sh(step.run, { cwd: dir, timeoutMs: (step.timeoutSec ?? 1800) * 1000, signal });
+    onCheck({ label, status: r.code === 0 ? "ok" : "error", ...(r.code === 0 ? {} : { excerpt: tail(r.out, 20, 2000) }) });
     if (r.code !== 0) return { ok: false, failure: { kind: "final", command: step.run, exit: r.code, excerpt: tail(r.out) } };
   }
   return { ok: true };

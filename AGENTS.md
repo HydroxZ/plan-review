@@ -22,6 +22,8 @@ opencode/plugins/plan-kit/
     render.mjs, server.mjs        pagina HTML (template/plan.html) e server locale con SSE
     approval.mjs, outcome.mjs     ok dell'utente; criteri, misure, outcome.json, testi di chiusura
     questions.mjs                 domande in parole semplici; la risposta ricostruisce il piano dal template
+    activity.mjs                  cosa fa ogni agente, passo per passo, per la pagina
+    comments.mjs                  commenti sulla pagina: conversazioni, posizione, cosa legge l'agente
     journey.mjs                   a che punto è un piano, passi fermi, archivio, col senno di poi
     publish.mjs                   l'unico punto che scrive su Azure (push, PR in bozza, commento)
     route.mjs                     cosa chiede il testo di /plan

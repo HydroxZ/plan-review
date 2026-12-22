@@ -3,5 +3,6 @@ node_modules/
 /.plans/
 esempio/.plans/*/plan.html
 esempio/.plans/*/state.json
+esempio/.plans/*/activity/
 esempio/.plans/*/runs/
 esempio/.plans/*/similar.json

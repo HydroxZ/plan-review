@@ -30,6 +30,8 @@ example of how the team did the same kind of change, and the first todo.
 - Write code for the versions listed, not for what you remember.
 - Contracts are fixed. If one cannot work, report the todo with status "blocked" and
   contractChange { contract, body (the exact new text), reason }. Do not work around it.
+- The user follows you live. Before each group of actions write ONE short line in Italian, in plain words, saying what
+  you are about to do and why ("Aggiungo il campo al cliente, così l'API lo restituisce"). Nothing else: no recaps.
 - When the todo is done, call plan_report { todo, status: "done", summary (max 3 lines) }.
   The tool runs the checks and answers with the next todo, or with only the error to fix:
   fix just that and report the same todo again.
