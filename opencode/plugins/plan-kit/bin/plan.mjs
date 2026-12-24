@@ -115,7 +115,7 @@ try {
     case "test": out(await K.runTest(root, K.loadPlan(root, id), arg)); break;
     case "answer": { const r = K.answerQuestion(root, id, arg, Number(pos[3]) - 1, { value: flags.value }); K.writeStatic(root, id); out(`✓ v${r.plan.version}`); break; }
     case "approve": { const p = K.approvePlan(root, id, { problems: K.readiness(K.loadPlan(root, id), { approval: false }) }); K.writeStatic(root, id); out(`✓ piano ${id} v${p.version} approvato`); break; }
-    case "contract": out(K.formatContract(K.runContractCheck(root, id))); break;
+    case "contract": out(K.formatContract(await K.runContractCheck(root, id, { timeoutMs: 300_000 }))); break;
     case "close": out(K.writeClosing(root, id).files.join("\n")); break;
     case "metrics": out(K.metricsOf(K.loadPlan(root, id), K.loadState(root, id))); break;
     case "ideas": out(K.templateIdeas(root) ?? "nessuno storico: node plan.mjs history"); break;

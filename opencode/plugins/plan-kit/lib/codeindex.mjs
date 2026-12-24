@@ -7,7 +7,7 @@ import { git } from "./git.mjs";
 import { plansDir } from "./store.mjs";
 import { hash } from "./util.mjs";
 
-const VERSION = 8, MAX_BYTES = 800_000, WANTED = /\.(tsx?|jsx?|mjs|cjs|java)$/, OPENAPI = /(openapi|swagger|api-?docs|contract)[^/]*\.ya?ml$|\/(openapi|swagger)\/.*\.ya?ml$/i;
+const VERSION = 9, MAX_BYTES = 800_000, WANTED = /\.(tsx?|jsx?|mjs|cjs|java)$/, OPENAPI = /(openapi|swagger|api-?docs|contract)[^/]*\.ya?ml$|\/(openapi|swagger)\/.*\.ya?ml$/i;
 const NOISE = /(^|\/)(node_modules|dist|build|target|out|vendor|coverage|\.next|storybook-static)\/|\.min\.js$|\.bundle\.js$/;
 export const isTest = (f) => /(^|\/)(__tests__|__mocks__|tests?|e2e|cypress|playwright|mocks)\/|\.(test|spec|stories|cy)\.[jt]sx?$|(^|\/)src\/(test|it|integrationTest)\/|(Test|Tests|IT)\.java$/.test(f);
 
@@ -195,7 +195,7 @@ export function parseJava(text) {
       for (const pre of top.cls.pre) for (const own of address(span)) e.e.push({ m, u: `/${pre}/${own}`.replace(/\/{2,}/g, "/").replace(/(.)\/$/, "$1"), l: line(a + verb.index), fn: call[2], i: TYPES(plain.slice(p)), o: [...new Set([...TYPES(plain.slice(0, p)), ...docs])], c: top.cls.n, ...(top.cls.feign ? { feign: 1 } : {}) });
     } else if (!call || /=/.test(plain.slice(0, call.index + call[0].length))) {
       const f = plain.match(/^(?:(?:public|protected|private|static|final|volatile|transient)\s+)*([\w.]+(?:\s*<[^=;]*>)?(?:\s*\[\])?)\s+(\w+)\s*(?:=|$)/);
-      if (!f || /^(return|package|import|throw)$/.test(f[1])) return;
+      if (!f || /^(return|package|import|throw|public|protected|private|static|final)$/.test(f[1])) return; // "public Name {" in a record is its constructor
       if (/\bstatic\b/.test(plain)) { const s = /\bString\b/.test(f[1]) && within(a, b)[0]; if (s) e.k[`${top.cls.n}.${f[2]}`] = s.v; } else top.cls.f.push([f[2], f[1].replace(/\s+/g, "")]);
     }
   }

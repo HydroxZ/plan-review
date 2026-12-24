@@ -8,6 +8,7 @@ import { loadPlan, loadState, planDir, todoState } from "./store.mjs";
 import { git } from "./git.mjs";
 import { findRepos, loadStack } from "./stack.mjs";
 import { matchesAny, hash, now, clip, readJson, writeJson } from "./util.mjs";
+import { Assemblers, fieldReader } from "./assembler.mjs";
 
 const EXT = [".tsx", ".ts", ".jsx", ".js", ".mjs", ".d.ts", "/index.ts", "/index.tsx", "/index.js", "/index.jsx"];
 const PAGE = /(^|\/)(pages?|views?|screens?|routes)\//i, UI = /\.(tsx|jsx)$/;
@@ -22,7 +23,8 @@ const same = (n) => { let s = n.replace(/^I(?=[A-Z])/, "").toLowerCase(); for (l
 class Repo {
   constructor(name, dir, index, globs) {
     Object.assign(this, { name, dir, globs, inPlan: !!globs, files: index.files, cache: new Map(), resolved: new Map() });
-    this.names = Object.keys(index.files); this.setup(index.configs);
+    this.names = Object.keys(index.files).sort(); // always the same order: the index is filled by whoever reads first
+    this.setup(index.configs);
   }
   e(f) { return this.files[f][1]; }
   setup(configs) {
@@ -235,9 +237,8 @@ function tails(server, client) {
   return extra.length <= 2 && !left.length ? "sure" : lit > 1 ? "sure" : "maybe"; // a prefix added by the gateway or by baseURL
 }
 
-// ---------- the whole analysis
-// query: { targets: [...] } or a plan. → the result stored in .plans/<id>/blast.json
-export async function analyse({ root, plan, state, query, timeoutMs = 90_000, onProgress = () => {} }) {
+// Every repo of the workspace, read through its index and ready to be asked. Never in the process of opencode.
+export async function openRepos(root, plan, { timeoutMs = 90_000, onProgress = () => {} } = {}) {
   const t0 = Date.now(), end = t0 + timeoutMs, stack = loadStack(root), notes = [], repos = [];
   const paths = { ...findRepos(root), ...Object.fromEntries(Object.entries(stack.repos ?? {}).filter(([, r]) => r.path).map(([n, r]) => [n, r.path])), ...(plan?.repos ?? {}) }, seenDirs = new Set();
   const list = Object.entries(paths).map(([name, rel]) => ({ name, dir: path.resolve(root, rel), mine: !!plan?.repos?.[name] })).sort((a, b) => b.mine - a.mine).filter((x) => { const k = path.resolve(x.dir); if (seenDirs.has(k) || !fs.existsSync(k)) return false; seenDirs.add(k); return true; });
@@ -252,7 +253,13 @@ export async function analyse({ root, plan, state, query, timeoutMs = 90_000, on
     } catch (err) { notes.push(`${x.name}: non analizzato (${clip(err.message, 80)})`); partial = true; }
   }
   onProgress({ phase: "trace" });
-  const cx = context(repos, () => Date.now() > end);
+  return { cx: context(repos, () => Date.now() > end), notes, total, missing, partial };
+}
+
+// ---------- the whole analysis
+// query: { targets: [...] } or a plan. → the result stored in .plans/<id>/blast.json
+export async function analyse({ root, plan, state, query, timeoutMs = 90_000, onProgress = () => {} }) {
+  const t0 = Date.now(), { cx, notes, total, missing, ...open } = await openRepos(root, plan, { timeoutMs, onProgress }); let partial = open.partial;
   const { targets, skipped } = query ? { targets: query.targets, skipped: [] } : targetsOf(plan, state, cx);
   notes.push(...skipped);
   const out = [];
@@ -352,7 +359,7 @@ function java(cx, t) {
 }
 
 // Types that carry the DTO inside: Page<CustomerDto>, OrderDto with a CustomerDto in it…
-function carriers(cx, name) {
+export function carriers(cx, name) {
   const set = new Set([name]);
   for (let n = 0; n < 3 && set.size < 60; n++) {
     const before = set.size, rx = new RegExp(`(?<!\\w)(${[...set].map(word).join("|")})(?!\\w)`);
@@ -362,7 +369,7 @@ function carriers(cx, name) {
   }
   return set;
 }
-const endsOf = (cx, set) => cx.ends.map((x) => ({ ...x, in: x.i.some((t) => set.has(t)), out: x.o.some((t) => set.has(t)) })).filter((x) => x.in || x.out);
+export const endsOf = (cx, set) => cx.ends.map((x) => ({ ...x, in: x.i.some((t) => set.has(t)), out: x.o.some((t) => set.has(t)) })).filter((x) => x.in || x.out);
 
 // A DTO or an endpoint: which calls, components and pages of every frontend, and which other services.
 function contract(cx, t) {
@@ -455,19 +462,46 @@ function contract(cx, t) {
   const news = !known && t.field && t.change !== "required";
   if (news) for (const p of points) if (p.status === "out") p.status = "same";
   if (!known && t.field && t.change === "required") for (const p of points) if (p.status === "out" && !p.sends) p.status = "same";
+  if (t.kind === "dto") points.push(...assembled(cx, t, own.some((x) => x.in)));
   points.sort((a, b) => RANK[a.status] - RANK[b.status] || a.file.localeCompare(b.file));
   return { kind: t.kind === "endpoint" ? "chiamata" : "contratto", name: t.name, field: t.field, isNew: !!news || undefined, change: t.change, repo: home?.r.name, file: home?.f, endpoints: paths.slice(0, 30).map((x) => ({ m: x.m, u: x.u, repo: x.r?.name, file: x.f, line: x.l, calls: calls.filter((c) => c.x === x).length })), points: points.slice(0, LIMIT.points), more: Math.max(0, points.length - LIMIT.points), sum: { ...summary(points), same: points.filter((p) => p.status === "same").length }, pages: [...pages.values()].slice(0, LIMIT.pages), morePages: Math.max(0, pages.size - LIMIT.pages), tests: tests.size, unknown: !paths.length || undefined };
 }
 const RANK = { out: 0, check: 1, in: 2, same: 3 };
+export const assemblersOf = (cx) => (cx.asm ??= new Assemblers(cx, fieldReader(cx)));
+// The Java side of a DTO: who fills it and who takes its values out. A new field that an assembler does not fill leaves empty.
+function assembled(cx, t, comes) { // comes: some endpoint receives it
+  const asm = assemblersOf(cx), F = t.field, fresh = t.change === "new" || t.change === "required", out = [];
+  const put = (x, use, status) => out.push({ repo: x.r.name, file: x.f, line: x.l, n: 1, name: x.name, use, status, text: x.r.textAt(x.f, x.l), java: true });
+  const inPlan = (name) => (cx.types.get(name) ?? []).some((y) => statusOf(y.r, y.f) === "in");
+  const homes = (cx.types.get(t.name) ?? []).filter((y) => !isTest(y.f)), mine = homes.filter((y) => statusOf(y.r, y.f) === "in"), from = mine.length ? mine : homes.slice(0, 1);
+  for (const x of from.flatMap((y) => asm.of(t.name, y))) {
+    const st = statusOf(x.r, x.f), doubt = st === "in" ? "in" : "check", fill = x.kind === "fill", byName = x.how === "MapStruct" || x.how === "copia per nome";
+    if (!F) { put(x, fill ? "lo costruisce" : "ne legge i valori", doubt); continue; }
+    const has = x.has(F);
+    if (has === null) { if (fill || x.how !== "one") put(x, fill ? `lo costruisce: non riesco a vedere se riempie ${F}` : `lo riceve: non riesco a vedere se legge ${F}`, fresh ? doubt : st === "in" ? "in" : "check"); }
+    else if (has) put(x, byName ? `copia ${F} da solo, per nome` : fill ? `riempie ${F}` : `legge ${F}`, fresh ? (st === "in" ? "in" : "same") : st);
+    else if (byName && fill && x.from.split(", ").some(inPlan) && fresh) put(x, `copia per nome: riempie ${F} appena ce l'ha anche ${x.from}`, "same");
+    else if (!fill) { if (x.how !== "one") put(x, comes ? `lo riceve ma non legge ${F}: il valore si perde` : `ne legge i valori, ma non ${F}`, !fresh ? "same" : comes ? st : doubt); }
+    else put(x, x.how === "costruttore con tutti i campi" ? `usa il costruttore con tutti i campi: con ${F} in più non compila` : byName ? `copia per nome da ${x.from || "un altro oggetto"}, che non ha ${F}: resta vuoto` : `lo costruisce senza ${F}: resta vuoto`, fresh ? st : "same");
+  }
+  if (!F || t.change !== "required") for (const x of from.flatMap((y) => asm.queries(t.name, y))) put(x, "una query lo costruisce mettendo i valori in ordine: se cambia il costruttore si rompe, e il compilatore non lo dice", statusOf(x.r, x.f) === "in" ? "in" : "check");
+  // Where it matters: who uses the assembler
+  for (const p of out.filter((y) => y.status === "out" || y.status === "check").slice(0, 12)) {
+    const cls = p.name.split(".")[0], by = [];
+    for (const r of cx.repos) for (const f of r.names) if (by.length < 4 && f !== p.file && f.endsWith(".java") && !isTest(f) && ` ${r.e(f).ids ?? ""} `.includes(` ${cls} `)) by.push(path.posix.basename(f, ".java"));
+    if (by.length) p.by = by;
+  }
+  return out;
+}
 
 // An address that is not an argument of a call: is it for the server, or a page of the app?
-function serverText(r, f, e, l) {
+export function serverText(r, f, e, l) {
   const d = r.declAt(f, l), where = `${d?.[0] ?? ""} ${path.posix.basename(f)}`;
   if (/route|path(?!s?api)|link|navigat|menu|breadcrumb|href|sidebar|tab/i.test(where) && !/api|endpoint/i.test(where)) return false;
   return (e.im ?? []).some((i) => /^(axios|ky|got|superagent|@reduxjs\/toolkit\/query)|http|client|request/i.test(i[0])) || (e.u ?? []).some((x) => /^(GET|POST|PUT|PATCH|DELETE|\?)$/.test(x[2])) || /api|url|endpoint|service|client/i.test(where);
 }
 // `${API.customers}/${id}` with the constants of the file, or of the files it imports
-function expand(r, f, raw, l, depth = 0) {
+export function expand(r, f, raw, l, depth = 0) {
   if (depth > 4 || !raw.includes("${")) return raw;
   return raw.replace(/\$\{\s*([\w$]+)((?:\s*\.\s*[\w$]+)*)\s*\}/g, (all, a, rest) => {
     const key = rest ? `.${rest.split(".").at(-1).trim()}` : a, pick = (file, near) => { const c = (r.e(file).c ?? []).filter((x) => x[0] === key); return (near ? c.filter((x) => x[2] <= l).at(-1) : null) ?? c.at(-1); };
@@ -522,7 +556,7 @@ export function formatBlast(res, { max = 24 } = {}) {
     if (t.alone) { L.push(`${what}: usato solo da ${t.points.find((p) => p.status === "same").name}`); continue; }
     if (!used) { L.push(`${what}: ${t.unknown ? "nessun endpoint trovato che lo usa" : res.partial ? "nessun uso trovato finora" : "nessun uso trovato"}`); continue; }
     L.push(`${what}: ${used} usi · ${n.out} NON nel piano, ${n.check} da controllare, ${n.in} nel piano${n.same ? `, ${n.same} che non cambiano` : ""}${t.pages.length ? ` · pagine: ${t.pages.slice(0, 5).map((p) => p.name).join(", ")}${t.pages.length > 5 ? "…" : ""}` : ""}`);
-    for (const p of t.points.filter((x) => ["out", "check"].includes(x.status)).slice(0, 6)) L.push(`  ${p.status === "out" ? "✗ non nel piano" : "? da controllare"} ${p.repo}/${p.file}:${p.line} ${p.name} · ${p.use}`);
+    for (const p of t.points.filter((x) => ["out", "check"].includes(x.status)).slice(0, 6)) L.push(`  ${p.status === "out" ? "✗ non nel piano" : "? da controllare"} ${p.repo}/${p.file}:${p.line} ${p.name} · ${p.use}${p.by ? ` (usato da ${p.by.join(", ")})` : ""}`);
   }
   const tail = [...(res.partial ? ["ANALISI INCOMPLETA: non concludere che il resto non è toccato."] : []), ...res.notes.slice(0, 4).map((x) => `nota: ${x}`)];
   return [...(L.length ? L.slice(0, max) : ["Niente da cercare: il piano non indica ancora file, contratti o componenti esistenti."]), ...(L.length > max ? [`… altre ${L.length - max} righe nella pagina`] : []), ...tail].join("\n");

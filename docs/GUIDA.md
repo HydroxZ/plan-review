@@ -180,8 +180,16 @@ cambiato. Poi «Prepara ticket e PR».
 **Vedi tutti i dettagli** apre il resto, in quattro parti: **Piano** (obiettivo, scelte, accordi tra BE e FE), **Lavoro**
 (passi, cosa riceve ogni agente, tempo, token, prove), **Impatto** (dove si sente, rischi, regole) e **Storia** (versioni,
 casi simili, commenti). Lì si modifica tutto. Alcune note:
-- **Contratto a specchio**: DTO Java contro tipi TypeScript e schemi zod. Legge le forme comuni: quello che non
-  riconosce non lo segnala. Non blocca, avvisa.
+- **Contratto a specchio**: lo schema zod che legge la risposta è il riferimento. Il controllo calcola cosa diventa in JSON
+  ogni campo del DTO Java (tipi, enum, date, `@JsonProperty`, null) e dice se lo schema lo accetta, con la correzione da
+  scrivere. Per i form guarda il contrario: se quello che lo schema lascia passare va bene al backend.
+  - Le trappole che trova: `.optional()` non accetta `null`; `z.date()` rifiuta una data scritta come testo;
+    `.datetime()` rifiuta un `LocalDateTime` senza fuso; un valore nuovo dell'enum Java; un campo che zod scarta in
+    silenzio; `@NotBlank` che ferma chi salva ma non i record vecchi.
+  - Abbina schema e DTO dal nome (`CustomerDto`, `customerSchema`) o dall'indirizzo della chiamata che lo schema legge.
+    Il tipo TypeScript conta solo se per quel DTO non c'è uno schema.
+  - Quello che non sa leggere (`z.preprocess`, schemi costruiti a runtime) lo lascia fuori: segnala differenze, non
+    dimostra che non ce ne siano. Le differenze che c'erano già prima del piano stanno a parte.
 - **Regole di business nel codice**: proposte da `/plan legacy`, arrivano agli agenti solo se le confermi.
 - **Token**: solo se la vostra versione di opencode li fornisce.
 
@@ -211,6 +219,11 @@ che ha trovato, scrive che la ricerca non è completa e continua da sola. Finiti
 altro lo usa» lo dice solo se ha guardato tutto, ma resta un aiuto alla review, non una prova.
 
 Senza pagina: `plan.mjs blast <id>`. In opencode: chiedi «chi usa CustomerDto.email?» e l'agente usa `plan_blast`.
+
+**Gli assembler.** Per un DTO la ricerca guarda anche il lato Java: chi lo costruisce (setter, builder, costruttore, record,
+MapStruct, copie per nome, query con `new …Dto(…)`) e chi ne legge i valori. Per ogni punto dice se il campo che cambia
+viene riempito. Un assembler che non riempie un campo nuovo compila e passa i test, ma manda `null`: è il caso da non
+perdere, e sotto c'è scritto quali classi lo usano. Dove il codice non basta per saperlo, il punto è «Da controllare».
 
 ## Commenti: chiedi o cambia, dove vuoi
 

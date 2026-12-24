@@ -636,8 +636,8 @@ export default {
           return Object.entries(res).map(([k, v]) => `${k} ${v.status}: ${K.clip(v.detail, 140)}`).join("\n") || "nessuna prova da controllare";
         });
 
-      add("plan_contract", "Compare Java DTOs with TypeScript types and zod schemas for the plan's fields (no AI).", planProp, ["plan"],
-        ({ plan }) => K.formatContract(K.runContractCheck(root, plan)));
+      add("plan_contract", "Check that what the Java DTOs of the plan become in JSON passes the zod schemas that parse it, and that forms send what the backend takes (no AI). Each difference comes with its fix.", planProp, ["plan"],
+        async ({ plan }) => K.formatContract(await K.runContractCheck(root, plan, { wait: 25_000 })));
 
       add("plan_blast", "Who uses what a plan changes (no AI): from Java DTO and endpoint to the React calls, components and pages, and which of those places the plan leaves out. Give plan; or ask about one thing: dto (+field), endpoint (\"GET /customers/{id}\"), or repo+file+symbol. Works on big repos; if it takes long it goes on aside.",
         { plan: { type: "string" }, dto: { type: "string" }, field: { type: "string" }, endpoint: { type: "string" }, repo: { type: "string" }, file: { type: "string" }, symbol: { type: "string" } }, [],

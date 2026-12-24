@@ -775,14 +775,93 @@ function richWorkspace() {
   const s = K.loadState(root, "1").todos;
   assert.equal(s.T1.failure.kind, "empty"); assert.equal(s.T2.status, "done", "verifyOnly può non cambiare file");
 
-  step("contratto a specchio");
-  write(root, "customer-service/src/main/java/app/CustomerDto.java", 'class CustomerDto { private static final long V = 1L; @NotBlank(message = "Il codice (SAP) serve") private String sapCode; Integer age; List<String> tags; }');
-  write(root, "web-portal/src/features/customer/types.ts", "export interface Customer { sapCode?: string; age: string; tags: string[] }\nexport const customerSchema = z.object({ sapCode: z.string().min(1, 'a, b') });\n");
-  const c = K.runContractCheck(root, "1");
-  assert.equal(c.open, 1, JSON.stringify(c)); assert.equal(c.rows[0].diff, "obbligatorietà diversa"); assert.equal(c.rows[0].fe, "Customer.sapCode");
-  assert.equal(c.others, 1, "age differisce ma è fuori piano: contato a parte; tags non è annotato in Java: non è una differenza");
-  K.savePlan(root, { ...mini, template: { id: "obbligatorieta", params: { field: "tags" } } }); assert.deepEqual(K.runContractCheck(root, "1").rows.filter((x) => x.name === "tags").map((x) => [x.fe, x.diff]).sort(), [["Customer.tags", "obbligatorietà diversa"], ["customerSchema.tags", "manca nel frontend"]], "per il campo del piano conta anche se manca in Java"); K.savePlan(root, mini);
-  assert.match(K.formatContract(c), /BE string obbligatorio, FE string facoltativo/);
+  step("contratto a specchio: lo schema zod che legge la risposta, il form, gli assembler");
+  {
+    const J = "customer-service/src/main/java/app/", W = "web-portal/src/", head = "import app.dto.*;\nimport app.model.*;\n";
+    write(root, J + "dto/BaseDto.java", "package app.dto;\npublic abstract class BaseDto { private Long id; }\n");
+    write(root, J + "dto/Status.java", "package app.dto;\npublic enum Status { ACTIVE, CLOSED(\"x\"), SUSPENDED; private String s; }\n");
+    write(root, J + "dto/CustomerDto.java", `package app.dto;
+public class CustomerDto extends BaseDto {
+  private static final long serialVersionUID = 1L;
+  @Schema(description = "vedi http://a.b {x}") @NotBlank(message = "Il nome (completo) serve") private String name;
+  private String email; private String sapCode;
+  private LocalDate birthDate; private LocalDateTime lastOrder; private Status status;
+  private AddressDto address;
+  private List<String> tags = new ArrayList<>();
+  @JsonProperty("vat_code") private String vat;
+  @JsonIgnore private String secret;
+  public String getName() { return name; }
+}
+`);
+    write(root, J + "dto/AddressDto.java", "package app.dto;\npublic record AddressDto(@NotBlank String city, Integer zip) {}\n");
+    write(root, J + "dto/CustomerRequest.java", "package app.dto;\npublic class CustomerRequest { @NotBlank private String name; @NotNull private Integer age; private Status status; }\n");
+    write(root, J + "model/Customer.java", "package app.model;\npublic class Customer { private String name; private String email; private String sapCode; }\n");
+    write(root, J + "web/CustomerController.java", "package app.web;\nimport app.dto.*;\n@RestController @RequestMapping(\"/api/customers\")\npublic class CustomerController {\n  @GetMapping(\"/{id}\") public ResponseEntity<CustomerDto> get(@PathVariable Long id) { return null; }\n  @PostMapping public CustomerDto create(@RequestBody @Valid CustomerRequest body) { return null; }\n}\n");
+    write(root, J + "asm/CustomerAssembler.java", `package app.asm;\n${head}public class CustomerAssembler {
+  public CustomerDto toDto(Customer c) {
+    CustomerDto dto = new CustomerDto();
+    dto.setName(c.getName()); // dto.setEmail(
+    codes(dto, c);
+    return dto;
+  }
+  private void codes(CustomerDto dto, Customer c) { dto.setSapCode(c.getSapCode()); }
+  Row toRow(CustomerDto dto) { Row r = new Row(); r.setA(dto.getName()); r.setB(dto.getEmail()); return r; }
+}
+`);
+    write(root, J + "asm/SearchAssembler.java", `package app.asm;\n${head}public class SearchAssembler { public CustomerDto toRow(Customer c) { return CustomerDto.builder().name(c.getName()).build(); } }\n`);
+    write(root, J + "asm/CustomerMapper.java", `package app.asm;\nimport org.mapstruct.*;\n${head}@Mapper(componentModel = "spring", uses = { A.class })\npublic interface CustomerMapper {\n  CustomerDto toDto(Customer c);\n  @Mapping(target = "sapCode", ignore = true)\n  CustomerDto slim(Customer c);\n}\n`);
+    write(root, J + "asm/SearchService.java", "package app.asm;\npublic class SearchService { private final SearchAssembler assembler; }\n");
+    write(root, J + "other/CustomerDto.java", "package app.other;\npublic class CustomerDto { private String x; static CustomerDto of() { return new CustomerDto(); } }\n");
+    write(root, W + "schemas/common.ts", "import { z } from 'zod';\nexport const addressSchema = z.object({ city: z.string(), zip: z.string().nullish() });\nexport const STATUSES = ['ACTIVE', 'CLOSED'] as const;\nexport const pageOf = <T extends z.ZodTypeAny>(item: T) => z.object({ content: z.array(item) });\nexport const baseShape = { id: z.number().nullable() };\n");
+    write(root, W + "schemas/index.ts", "export * from './common';\n");
+    write(root, W + "schemas/cliente.ts", `import { z } from 'zod';
+import { addressSchema, STATUSES, baseShape } from '.';
+const base = z.object({ ...baseShape, name: z.string().min(1) });
+export const clienteSchema = base.extend({
+  email: z.string().optional(), // null
+  sapCode: z.string(),
+  birthDate: z.date().nullable(),
+  lastOrder: z.string().datetime().nullish(),
+  status: z.enum(STATUSES).nullable(),
+  address: addressSchema.nullable(),
+  tags: z.array(z.string()),
+  vat_code: z.string().nullable().transform((v) => v ?? ''),
+  level: z.string(),
+});
+`);
+    write(root, W + "api/customers.ts", "import axios from 'axios';\nimport { pageOf } from '../schemas';\nimport { clienteSchema } from '../schemas/cliente';\nconst URL = '/api/customers';\nexport const getCustomer = async (id: string) => clienteSchema.parse((await axios.get(`${URL}/${id}`)).data);\n");
+    write(root, W + "features/customer/CustomerForm.tsx", "import { zodResolver } from '@hookform/resolvers/zod';\nimport { z } from 'zod';\nexport function CustomerForm() {\n  const schema = z.object({ name: z.string(), age: z.number().optional(), status: z.enum(['ACTIVE', 'NEW']) });\n  useForm({ resolver: zodResolver(schema) });\n  return null;\n}\n");
+    K.savePlan(root, { ...mini, contracts: [{ id: "C1", kind: "api", body: "sapCode: string" }], template: { id: "campo", params: { field: "sapCode", entity: "Customer" } }, todos: [{ ...mini.todos[0], allowedFiles: ["src/main/java/app/dto/**"] }, { ...mini.todos[1], allowedFiles: ["src/schemas/**"] }] });
+    const c = await K.runContractCheck(root, "1"), by = Object.fromEntries(c.rows.map((x) => [`${x.dir}.${x.fe.replace(/^.*?\.(?!tsx)/, "")}`, x]));
+    assert.deepEqual(K.loadState(root, "1").contractCheck.open, c.open, "il risultato resta nel piano");
+    assert.deepEqual(c.seen.find((x) => x.be === "CustomerDto" && x.fe === "clienteSchema")?.call, "GET /api/customers/{id}", "nomi diversi: li abbina l'indirizzo che lo schema legge");
+    assert.equal(c.open, 1, JSON.stringify(c.rows.map((x) => [x.fe, x.diff, x.planned])));
+    assert.equal(by["risposta.sapCode"].diff, "CustomerMapper.slim e SearchAssembler.toRow non lo riempiono: arriva null, e lo schema lo rifiuta"); assert.ok(by["risposta.sapCode"].planned);
+    assert.match(by["risposta.email"].diff, /null.*optional\(\) non lo accetta/); assert.match(by["risposta.email"].fix, /\.nullish\(\)/);
+    assert.equal(by["risposta.birthDate"].fix, "z.coerce.date()"); assert.equal(by["risposta.lastOrder"].fix, ".datetime({ local: true })");
+    assert.match(by["risposta.status"].diff, /SUSPENDED/); assert.match((by["risposta.address.zip"] ?? by["risposta.zip"]).diff, /un numero, lo schema vuole un testo/); assert.match(by["risposta.level"].diff, /non lo manda/);
+    for (const ok of ["name", "id", "tags", "vat_code", "address.city", "secret"]) assert.equal(by[`risposta.${ok}`]?.diff ?? null, null, `${ok}: nessuna differenza`);
+    assert.match(by["invio.name"].diff, /testo vuoto/); assert.match(by["invio.age"].diff, /lo lascia vuoto/); assert.match(by["invio.status"].diff, /NEW/);
+    assert.match(K.formatContract(c), /clienteSchema \(legge la risposta, GET \/api\/customers\/\{id\}\)/);
+
+    K.savePlan(root, { ...K.loadPlan(root, "1"), template: { id: "obbligatorieta", params: { field: "name", entity: "Customer" } } });
+    assert.match((await K.runContractCheck(root, "1")).rows.find((x) => x.fe === "clienteSchema.name")?.diff ?? "", /già salvato può averlo vuoto/, "@NotBlank ferma chi salva, non i record vecchi"); K.savePlan(root, { ...K.loadPlan(root, "1"), template: { id: "campo", params: { field: "sapCode", entity: "Customer" } } });
+
+    step("assembler: chi riempie il campo nuovo, chi no, e chi li usa");
+    const pts = Object.fromEntries((await K.blastPlan(root, "1")).targets.find((t) => t.name === "CustomerDto").points.map((p) => [p.name, p]));
+    assert.deepEqual([pts["SearchAssembler.toRow"].status, pts["SearchAssembler.toRow"].by], ["out", ["SearchService"]]); assert.match(pts["SearchAssembler.toRow"].use, /senza sapCode/);
+    assert.equal(pts["CustomerMapper.slim"].status, "out"); assert.equal(pts["CustomerMapper.toDto"].status, "same", "MapStruct lo copia per nome");
+    assert.equal(pts["CustomerAssembler.toDto"].status, "same", "lo riempie un metodo a parte"); assert.match(pts["CustomerAssembler.toRow"].use, /non sapCode/); assert.equal(pts["CustomerDto.of"], undefined, "un'altra classe con lo stesso nome");
+
+    step("contratto a specchio: null non mandati, tipo TypeScript senza schema");
+    write(root, "customer-service/src/main/resources/application.yml", "spring:\n  jackson:\n    default-property-inclusion: non_null\n");
+    const q = (await K.runContractCheck(root, "1")).rows; assert.equal(q.find((x) => x.fe === "clienteSchema.email")?.diff ?? null, null, "senza null .optional() basta"); assert.match(q.find((x) => x.fe === "clienteSchema.sapCode").diff, /non arriva/);
+    for (const f of ["schemas/cliente.ts", "api/customers.ts"]) fs.unlinkSync(path.join(root, W, f));
+    write(root, W + "types/customer.ts", "export interface Customer { name?: string; email: number }\n");
+    const ts = (await K.runContractCheck(root, "1")).rows.filter((x) => x.dir === "tipo"); assert.match(ts.find((x) => x.name === "name").diff, /facoltativo nel tipo/); assert.match(ts.find((x) => x.name === "email").diff, /un testo, il tipo dice un numero/);
+    for (const d of ["dto", "model", "web", "asm", "other"]) fs.rmSync(path.join(root, J, d), { recursive: true }); for (const d of ["schemas", "api", "types"]) fs.rmSync(path.join(root, W, d), { recursive: true, force: true });
+    K.savePlan(root, mini);
+  }
 
   step("regole di business dal codice: proposte, confermate, nel prompt");
   write(root, "customer-service/src/main/java/app/CustomerService.java", "class CustomerService {\n  void close(Customer c) {\n    if (c.status == 3) throw new IllegalStateException(\"fatture aperte\");\n  }\n}\n");

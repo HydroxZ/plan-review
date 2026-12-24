@@ -800,14 +800,19 @@ function changeMap() {
 function mirror() {
   const c = S().contractCheck;
   if (!c && !LIVE) return null;
-  const side = (x) => x ? `${x.type} · ${x.required ? "obbligatorio" : "facoltativo"}` : "manca";
+  const side = (x, none) => (x ? x.text || `${x.type} · ${x.required ? "obbligatorio" : "facoltativo"}` : none), where = (x) => { if (!x?.line) return null; const i = x.file.indexOf("/"); return openIn(x.file.slice(0, i), x.file.slice(i + 1), x.line, true); };
+  const table = (rows) => h("div", { class: "scroll" }, h("table", { class: "t", style: "min-width:680px" }, h("thead", null, h("tr", null, ["Campo", "Backend", "Frontend", "Esito"].map((x, i) => h("th", { scope: "col", style: `width:${[22, 20, 20, 38][i]}%` }, x)))),
+    h("tbody", null, rows.map((r) => { const hot = r.diff && r.planned ? "background:#FFF6E5" : ""; return h("tr", null, h("td", null, h("strong", null, r.name), h("div", { class: "small faint" }, r.dir === "invio" ? "nel form" : r.dir === "tipo" ? "nel tipo" : "nella risposta"), h("div", { class: "small faint mono wrap" }, r.fe.split(".")[0] === r.fe ? r.fe : r.fe.slice(0, r.fe.lastIndexOf(".")))),
+      h("td", { style: hot }, side(r.left, "non lo manda"), " ", where(r.left)), h("td", { style: hot }, side(r.right, "manca"), " ", where(r.right)), h("td", { class: r.diff ? "" : "ok" }, r.diff ? [h("b", null, r.diff), r.fix ? h("div", { class: "small muted" }, `Correzione: ${r.fix}`) : null] : "✓ passa")); }))));
+  const own = c?.rows.filter((r) => r.planned) || [], old = c?.rows.filter((r) => !r.planned) || [];
   return h("section", null, h("div", { class: "actions", style: "justify-content:space-between" }, h("h2", null, "Contratto a specchio"),
-    h("button", { class: "sm", onclick: () => act(() => api("/contract").then((r) => { toast(r.pairs ? `${plural(r.open, "differenza", "differenze")} sui campi del piano` : "Nessuna coppia DTO/tipo riconosciuta"); refresh(); }), `${CLI} contract ${ID}`) }, "▶ Confronta ora")),
-    !c ? h("p", { class: "muted", style: "margin:0" }, "Confronta i DTO Java con tipi TypeScript e schemi zod. Parte da solo a fine esecuzione.")
-      : !c.pairs ? h("p", { class: "muted", style: "margin:0" }, "Nessuna coppia DTO/tipo riconosciuta: qui il controllo non dice nulla, verifica a mano.")
-        : h("div", { class: "scroll" }, h("table", { class: "t", style: "min-width:620px" }, h("thead", null, h("tr", null, ["Campo", "Backend", "Frontend", "Esito"].map((x) => h("th", { scope: "col" }, x)))),
-          h("tbody", null, c.rows.map((r) => h("tr", null, h("td", null, h("strong", null, r.name), r.planned ? null : h("span", { class: "small faint" }, " fuori piano"), h("div", { class: "small faint mono" }, `${r.be} ↔ ${r.fe}`)),
-            h("td", { style: r.diff && r.planned ? "background:#F6C26B" : "" }, side(r.left)), h("td", { style: r.diff && r.planned ? "background:#F6C26B" : "" }, side(r.right)), h("td", { class: r.diff ? "warn" : "ok" }, r.diff || "uguali")))))));
+    h("button", { class: "sm", onclick: () => act(() => api("/contract").then((r) => { toast(!r ? "Ci sto ancora lavorando: compare qui appena finisce" : r.pairs ? `${plural(r.open, "differenza", "differenze")} sui campi del piano` : "Nessuno schema trovato per questi DTO"); refresh(); }), `${CLI} contract ${ID}`) }, "▶ Confronta ora")),
+    h("p", { class: "muted", style: "margin:0" }, "Lo schema zod che legge la risposta è il riferimento: guardo se quello che manda Java passa, e se il form manda quello che Java accetta.", !c ? " Parte da solo a fine lavoro." : ""),
+    !c ? null : !c.pairs ? h("p", { style: "margin:0" }, `Non trovo schemi zod né tipi per ${c.alone?.length ? c.alone.join(", ") : "i DTO del piano"}: qui il controllo non dice nulla, verifica a mano.`) : [
+      c.seen?.length ? h("ul", { class: "small", style: "margin:0;padding-left:20px" }, c.seen.map((x) => h("li", null, h("b", null, x.fe), ` ${x.for}${x.call ? ` di ${x.call}` : ""} · ${x.be}`)), c.alone?.length ? h("li", { class: "muted" }, `Senza schema: ${c.alone.join(", ")}`) : null) : null,
+      own.length ? table(own) : h("p", { class: "ok", style: "margin:0" }, "✓ Nessuna differenza sui campi del piano"),
+      old.length ? foldable("", "specchio-altre", false, h("b", null, `Altre differenze, che c'erano già: ${old.length}`), h("div", { style: "margin-top:6px" }, table(old))) : null,
+      c.partial ? h("p", { class: "small warn", style: "margin:0" }, "Non ho finito di leggere i repo: riprova tra poco per il quadro completo.") : null]);
 }
 
 function proofGrid() {
@@ -1050,7 +1055,7 @@ function targetLine(t) {
 const okPoint = (keys, ok = true) => act(() => api("/blast/ok", { keys, ok }).then(refresh), `opencode: /plan ${ID}`);
 function pointRow(t, p, ok) {
   const k = pointKey(t, p), seen = ok.has(k);
-  return h("div", { class: "spot" }, h("div", { class: "txt" }, h("b", null, p.name), ` · ${p.use}${p.n > 1 ? ` (${p.n} volte)` : ""}`, p.pages?.length ? h("span", { class: "muted" }, ` · in ${p.pages.slice(0, 3).join(", ")}`) : null, h("div", null, h("code", null, `${p.repo}/${p.file}:${p.line}`))),
+  return h("div", { class: "spot" }, h("div", { class: "txt" }, h("b", null, p.name), ` · ${p.use}${p.n > 1 ? ` (${p.n} volte)` : ""}`, p.pages?.length ? h("span", { class: "muted" }, ` · in ${p.pages.slice(0, 3).join(", ")}`) : null, p.by?.length ? h("span", { class: "muted" }, ` · usato da ${p.by.slice(0, 3).join(", ")}${p.by.length > 3 ? " e altri" : ""}`) : null, h("div", null, h("code", null, `${p.repo}/${p.file}:${p.line}`))),
     h("div", { class: "acts" }, openIn(p.repo, p.file, p.line), ["out", "check"].includes(p.status) ? h("button", { class: "sm", onclick: () => okPoint([k], !seen) }, seen ? "✓ Va bene così" : "Va bene così") : null));
 }
 const partialNote = (b) => (b.partial || b.notes.length ? h("details", null, h("summary", { class: b.partial ? "warn" : "muted" }, b.partial ? "La ricerca non è completa" : "Cosa non ho guardato"), h("ul", { class: "small", style: "margin:6px 0 0;padding-left:20px" }, b.notes.map((x) => h("li", null, x)), b.partial ? h("li", null, "Finché non è completa non posso dire che il resto non è toccato.") : null)) : null);

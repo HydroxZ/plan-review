@@ -245,7 +245,7 @@ async function execute({ root, id, executor, parallel = 3, only, maxAttempts = 3
     const testsGreen = (plan.tests ?? []).filter((t) => t.run).every((t) => before.tests?.[t.id]?.status === "ok");
     if (acceptance && (touched.size || !testsGreen)) red = (await verifyAcceptance(root, id, { signal, onLog: log, onCheck: finalCheck("Prova") })).filter((a) => a.status === "fail").map((a) => a.id);
     if (red.length) log(`criteri non soddisfatti: ${red.join(", ")}`);
-    try { const c = runContractCheck(root, id); if (c.open) log(`contratto BE/FE · ${c.open} differenze sui campi del piano`); } catch (err) { log(`contratto BE/FE non controllato: ${clip(err.message, 120)}`); }
+    try { const c = await runContractCheck(root, id, { wait: 20_000 }); if (c?.open) log(`contratto BE/FE · ${c.open === 1 ? "una differenza" : `${c.open} differenze`} sui campi del piano`); } catch (err) { log(`contratto BE/FE non controllato: ${clip(err.message, 120)}`); }
   }
 
   // Reconciliation: what changed in each repo against what the plan allowed.

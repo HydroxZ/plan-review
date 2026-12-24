@@ -212,7 +212,7 @@ export function startServer({ root, port = 7420, token = randomBytes(12).toStrin
           writeOutcome(root, id);
           return json(res, 200, { ok: true });
         case "contract":
-          return json(res, 200, runContractCheck(root, id));
+          return json(res, 200, await runContractCheck(root, id, { wait: 25_000 }));
         case "business": {
           const r = setBusinessRule(root, rest[1], body.status);
           bus.emit("change", { id });

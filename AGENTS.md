@@ -33,7 +33,9 @@ opencode/plugins/plan-kit/
     journey.mjs                   a che punto è un piano, passi fermi, archivio, col senno di poi
     publish.mjs                   l'unico punto che scrive su Azure (push, PR in bozza, commento)
     route.mjs                     cosa chiede il testo di /plan
-    contract.mjs, insight.mjs     DTO contro tipi TS; schermate, rischio, regole legacy, idee di template
+    contract.mjs, zod.mjs         DTO Java contro gli schemi zod (risposte e form), nel processo a parte; zod.mjs li legge dal testo
+    assembler.mjs                 chi costruisce e chi legge un DTO in Java, e quali campi riempie (setter, builder, MapStruct…)
+    insight.mjs                   schermate, rischio, regole legacy, idee di template
     checks.mjs, rules.mjs, drift.mjs   prove, regole Semgrep, controllo drift
   playbooks/*.md                  istruzioni che plan_go dà all'agente, una per caso (nuovo, modifica, calibra…)
   templates/*.json                template campo, obbligatorieta, alert, modale + esempi di stack e team
