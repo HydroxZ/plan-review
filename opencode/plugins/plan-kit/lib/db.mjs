@@ -25,12 +25,12 @@ const CHANGES = /(^|[_-])(write|create|update|delete|insert|ddl|dml|alter|drop|t
 export const isDbTool = (name) => RUNS_SQL.test(String(name)) && !CHANGES.test(String(name)) && !/dql|dynatrace/i.test(String(name));
 const LOOKS_SQL = /^\(*\s*(select\b[\s\S]*\bfrom\b|with\b[\s\S]*\bas\s*\(|insert\s+into|update\s+\S+\s+(as\s+\w+\s+|\w+\s+)?set\b|delete\s+from|merge\s+into|truncate\s|(drop|alter|create)\s+(or\s+replace\s+)?(table|view|index|schema|function|procedure|trigger|sequence|alias)\b|(grant|revoke)\s+\w+)/i;
 // A tool call of one of plan-kit's agents, before it leaves → why it is refused, or null
-export function sqlCallProblem({ tool = "", input, info } = {}) {
+export function sqlCallProblem({ tool = "", input, info } = {}, { maxGB } = {}) {
   if (!input || typeof input !== "object" || /^plan_/.test(tool)) return null;
   const db = isDbTool(tool) || isLogTool(tool) || /\bsql\b/i.test(info?.description ?? ""), given = KEYS.filter((k) => typeof input[k] === "string" || Array.isArray(input[k]));
   for (const k of given) for (const text of [].concat(input[k])) {
     if (typeof text !== "string" || !(db || /sql|statement/i.test(k) || LOOKS_SQL.test(text.replace(/--[^\n]*|\/\*[\s\S]*?\*\//g, " ").trim()))) continue;
-    if (isLogTool(tool) || LOOKS_DQL.test(text)) { const bad = dqlProblem(text); if (bad) return `plan-kit: ${bad}`; continue; }
+    if (isLogTool(tool) || LOOKS_DQL.test(text)) { const bad = dqlProblem(text, { maxGB }); if (bad) return `plan-kit: ${bad}`; continue; }
     const no = readOnlyProblem(text); if (no) return `plan-kit: agents only read a database (${no}). To change data describe the rules in the plan's "data": a person runs the scripts.`;
   }
   return (isDbTool(tool) || isLogTool(tool)) && !given.length ? "plan-kit: I cannot see the query in this call, so I cannot let it go." : null;

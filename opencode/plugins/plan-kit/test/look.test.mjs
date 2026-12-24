@@ -84,10 +84,11 @@ step("excel: zeri davanti, formule come testo, date del fuso di qui");
 
 step("log: solo lettura, con un tetto ai GB; persone coperte; errori uguali contati una volta");
 {
-  for (const q of ["fetch logs", "fetch logs, from:now()-2h", "fetch logs, from:now()-2h, scanLimitGBytes:900", "delete logs", ""]) assert.ok(K.dqlProblem(q), q);
-  for (const q of [K.errorsQuery({ text: 'a "b"', service: "billing" }), K.errorsQuery({ front: true, text: "x" }), K.errorsQuery({ hours: 9999, maxGB: 999 })]) assert.equal(K.dqlProblem(q), null, q);
+  for (const q of ["fetch logs", "fetch logs, from:now()-2h", "fetch logs, from:now()-2h, scanLimitGBytes:2", "fetch logs, from:now()-2h, scanLimitGBytes:1.5", "fetch logs, from:now()-2h, scanLimitGBytes:1 | append [fetch logs, from:now()-1d, scanLimitGBytes:1]", "delete logs", ""]) assert.ok(K.dqlProblem(q), q);
+  for (const q of [K.errorsQuery({ text: 'a "b"', service: "billing" }), K.errorsQuery({ front: true, text: "x" }), K.errorsQuery({ hours: 0.5 })]) { assert.equal(K.dqlProblem(q), null, q); assert.match(q, /scanLimitGBytes:1\b/, "di base un GB"); }
+  assert.match(K.errorsQuery({ hours: 0.5 }), /now\(\)-30m/); assert.deepEqual([undefined, 0, "x", 1, 7.9, 999].map(K.capGB), [1, 1, 1, 1, 7, 50]); assert.equal(K.dqlProblem(K.errorsQuery({ hours: 9999, maxGB: 999 }), { maxGB: 50 }), null);
   assert.match(K.errorsQuery({ text: 'x" | delete', service: "a" }), /x\\"/, "le virgolette del testo non chiudono la query");
-  assert.equal(K.sqlCallProblem({ tool: "dynatrace_execute_dql", input: { dqlStatement: "fetch logs, from:now()-2h, scanLimitGBytes:5 | limit 3" } }), null); assert.ok(K.sqlCallProblem({ tool: "dynatrace_execute_dql", input: { dqlStatement: "fetch logs" } }));
+  assert.equal(K.sqlCallProblem({ tool: "dynatrace_execute_dql", input: { dqlStatement: "fetch logs, from:now()-2h, scanLimitGBytes:1 | limit 3" } }), null); assert.match(K.sqlCallProblem({ tool: "dynatrace_execute_dql", input: { dqlStatement: "fetch logs, from:now()-2h, scanLimitGBytes:5" } }), /at most 1 /); assert.equal(K.sqlCallProblem({ tool: "dynatrace_execute_dql", input: { dqlStatement: "fetch logs, from:now()-2h, scanLimitGBytes:5" } }, { maxGB: 7 }), null); assert.ok(K.sqlCallProblem({ tool: "dynatrace_execute_dql", input: { dqlStatement: "fetch logs" } }));
   const t = K.tidy("mario.rossi@acme.it 123456789 Bearer abcdefghijkl password=segreta RSSMRA80A01H501U timeout 30000 ms"); assert.doesNotMatch(t, /mario|123456789|abcdefgh|segreta|RSSMRA/); assert.match(t, /30000 ms/);
   const p = K.parseStack(STACK); assert.equal(p.name, "java.lang.NullPointerException"); assert.deepEqual([p.frames[0].line, p.frames[1].line], [13, 17]);
   const c = K.parseStack("it.acme.X: a\n\tat it.acme.A.b(A.java:1)\nCaused by: java.sql.SQLException: b\n\tat it.acme.C.d(C.java:9)"); assert.equal(c.name, "java.sql.SQLException", "conta la causa, non l'involucro"); assert.equal(c.frames[0].line, 9);
@@ -152,7 +153,12 @@ step("errore: dai log alla riga, con l'ultima modifica");
 {
   await T("plan_write", { plan: { id: "5002", title: "Errore", repos: { "customer-service": "customer-service" }, look: { kind: "errore", question: "Perché non si salva?" } } });
   const t = await T("plan_look", { plan: "5002", what: "errors", args: { service: "customer", hours: 24 } }); assert.match(t, /5 log lines, 2 different errors, last 24 h, 1\.84 GB/); assert.match(t, /3 times/); assert.match(t, /CustomerService\.java:13 in save · last change .*«Email presa da SAP/); assert.match(t, /30000 ms/); assert.doesNotMatch(t, /persona\d/);
-  const q = asked.at(-1); assert.equal(K.dqlProblem(q), null); assert.match(q, /scanLimitGBytes:\s*7\b/, "il tetto è quello delle impostazioni");
+  assert.doesNotMatch(t, /stopped at the cap/); const q = asked.at(-1); assert.equal(K.dqlProblem(q, { maxGB: 7 }), null); assert.match(q, /scanLimitGBytes:\s*7\b/, "il tetto è quello delle impostazioni");
+  // An agent that writes its own query meets the same cap; a search that reaches it says it saw only a part
+  const byHand = (gb) => hooks["tool.execute.before"]({ id: "c", sessionID: "s", agent: "plan-architect", tool: "dynatrace_execute_dql", input: { dqlStatement: `fetch logs, from:now()-2h, scanLimitGBytes:${gb}` } }); byHand(7); assert.throws(() => byHand(8), /at most 7/);
+  const small = await K.findErrors(root, { service: "customer", hours: 24 }, { tools: [dt] }); assert.equal(small.cut, true); assert.match(K.formatLogs(small), /stopped at the cap of 1 GB.*fewer hours/);
+  const empty = { ...dt, execute: async () => ({ content: [{ type: "text", text: "- **Scanned Bytes:** 1.00 GB\n\n**Query Results**: (0 records)" }] }) }, none = K.formatLogs(await K.findErrors(root, { hours: 24 }, { tools: [empty] })); assert.match(none, /only a part/); assert.doesNotMatch(none, /No errors found/, "non dire che non c'è niente se ne ha letto un pezzo");
+  const said = { ...dt, execute: async () => ({ content: [{ type: "text", text: "Warning: the scan limit was reached, results are partial\n```json\n[]\n```" }] }) }; assert.equal((await K.findErrors(root, {}, { tools: [said] })).cut, true, "anche se il server non dice i GB");
   const g = K.loadState(root, "5002").look.errors.groups[0]; assert.equal(g.places[0].code.find((c) => c.l === 13).t, "    customer.setEmail(dto.getEmail().trim());", "il codice tiene i rientri"); assert.doesNotMatch(onDisk(), /persona\d@/);
   assert.match(await T("plan_look", { plan: "5002", what: "errors", args: { stack: STACK } }), /CustomerController\.java:17 in put/);
   await T("plan_history", {}); assert.match(await T("plan_similar", { plan: "5002" }), /#4702/, "il lavoro già fatto sugli stessi file"); assert.ok(K.loadSimilar(root, "5002").cases.length);

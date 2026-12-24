@@ -7,7 +7,9 @@ coinvolti…}, "look": { "kind": "errore", "question": "…" } }. Nessun todo, n
 2. plan_look errors con plan. Se c'è uno stack trace nel testo, passalo intero in { stack }. Altrimenti cerca in Dynatrace con
    { text: "parole dell'errore", service: "nome", hours: 24 }; per errori della pagina nel browser { front: true }. Il codice
    raggruppa gli errori uguali e trova la riga nei repo con l'ultima modifica: la pagina li mostra, non riscriverli.
-   Nessun risultato: allarga hours o cambia parole, al massimo due volte. I log costano: niente query a mano se bastano queste.
+   I log si pagano a GB e ogni ricerca ha un tetto basso: chiedi le ore che servono, non di più. Se l'utente dice quando è successo, parti
+   da lì (hours accetta 0.5). Se la ricerca si ferma al tetto, accorcia il periodo; se è completa e non trova niente, allarga hours o
+   cambia parole. Al massimo due volte in tutto. Niente query a mano se bastano queste.
 3. Leggi solo le righe indicate e il metodo che le contiene. Con plan_similar guarda se è già successo e come è stato risolto.
 4. plan_patch: look.answer (cosa succede e a chi), look.cause (perché, con la riga in look.rules), look.open (cosa non è certo),
    look.next (la correzione proposta, in una frase). Se l'ultima modifica di quella riga spiega l'errore, dillo.

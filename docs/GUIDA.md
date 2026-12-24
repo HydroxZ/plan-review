@@ -112,7 +112,8 @@ Nel secondo foglio c'è cosa contiene, i filtri, quando è stato letto e la quer
 di lettura non c'è, perché chiederlo scrive in una tabella: si vedono righe e indici. L'indice proposto è un'ipotesi da misurare in collaudo.
 
 **Log.** Serve il server MCP di Dynatrace in opencode; senza, incolla lo stack trace. Le ricerche si pagano a GB letti: plan-kit mette
-sempre un periodo e un tetto (vedi CONFIGURAZIONE), e la pagina scrive quanti GB ha letto.
+sempre un periodo e un tetto, **1 GB a ricerca** (si cambia, vedi CONFIGURAZIONE), e la pagina scrive quanti GB ha letto. Se il tetto ferma la
+ricerca a metà la pagina lo dice: più preciso sei sull'orario, meno log deve leggere.
 
 ## Bootstrap sui vostri repo (`/plan calibra`)
 

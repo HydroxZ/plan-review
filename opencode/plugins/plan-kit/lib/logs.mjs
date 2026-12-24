@@ -11,14 +11,17 @@ import { clip } from "./util.mjs";
 export const LOOKS_DQL = /^\s*(fetch\s+[\w.]+|timeseries\s|describe\s+[\w.]+)/i;
 export const isLogTool = (name) => /(^|[_.:/-])(execute|exec|run)[_-]?dql([_-]|$)|dynatrace\w*[_.:/-]\w*(execute|exec|run)[_-]?(dql|query)([_-]|$)|(^|[_.:/-])dynatrace[_.:/-]query$/i.test(String(name));
 const STEPS = /^(filter|filterOut|search|dedup|sort|limit|fields|fieldsAdd|fieldsKeep|fieldsRemove|fieldsRename|fieldsFlatten|fieldsSnapshot|fieldsSummary|parse|summarize|makeTimeseries|lookup|join|joinNested|append|expand|traverse)$/;
-export const MAX_GB = 50;
+export const MAX_GB = 50; // the most the settings may allow
+export const DEFAULT_GB = 1; // what one search may read, when the settings do not say
+export const capGB = (n) => Math.min(Math.max(1, Math.floor(Number(n)) || DEFAULT_GB), MAX_GB);
 // A query of an agent on the logs → null, else what to change. Only commands that read, a time window, a limit on what is scanned.
-export function dqlProblem(dql, { maxGB = MAX_GB } = {}) {
+export function dqlProblem(dql, { maxGB = DEFAULT_GB } = {}) {
   const bare = String(dql ?? "").replace(/"(?:[^"\\]|\\.)*"/g, '""').replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, " ").trim(); if (!bare) return "the query is empty";
   if (!/^(fetch|timeseries|data|describe|metrics|smartscape\w*)\b/i.test(bare)) return "only queries that read: fetch, timeseries, data, describe";
   const odd = [...bare.matchAll(/\|\s*([A-Za-z]\w*)/g)].map((m) => m[1]).find((x) => !STEPS.test(x)); if (odd) return `"${odd}" is not a command that only reads`;
   const fetches = [...bare.matchAll(/\bfetch\s+[^|\]]*/gi)].map((m) => m[0]).filter((f) => !/^fetch\s+dt\.entity/i.test(f));
-  for (const f of fetches) { if (!/\b(from|timeframe)\s*:/.test(f)) return "logs are paid by the gigabyte: add a window, for example fetch logs, from:now()-24h, scanLimitGBytes:20"; const gb = Number(f.match(/\bscanLimitGBytes\s*:\s*(\d+)/)?.[1]); if (!gb || gb > maxGB) return `logs are paid by the gigabyte: add scanLimitGBytes:20 (at most ${maxGB})`; }
+  let sum = 0; // every fetch of a query has its own limit: together they stay under the cap
+  for (const f of fetches) { if (!/\b(from|timeframe)\s*:/.test(f)) return `logs are paid by the gigabyte: add a window, for example fetch logs, from:now()-2h, scanLimitGBytes:${maxGB}`; const gb = Number(f.match(/\bscanLimitGBytes\s*:\s*(\d+)(?![\d.])/)?.[1]); if (!gb || (sum += gb) > maxGB) return `logs are paid by the gigabyte: add scanLimitGBytes, at most ${maxGB} in the whole query${fetches.length > 1 ? ": one fetch per query" : ""}`; }
   return null;
 }
 
@@ -56,8 +59,10 @@ export async function locate(root, frames, { max = 3 } = {}) {
 
 // ---------- Dynatrace
 const str = (s) => `"${String(s).replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/[\r\n]+/g, " ")}"`;
-export function errorsQuery({ text, service, hours = 24, maxGB = 20, front = false, limit = 200 } = {}) {
-  const from = `from:now()-${Math.min(Math.max(1, Math.round(hours)), 24 * 14)}h, scanLimitGBytes:${Math.min(maxGB, MAX_GB)}`;
+// 24 → 24h, 0.5 → 30m
+const windowOf = (hours) => { const h = Number(hours) > 0 ? Math.min(Number(hours), 24 * 14) : 24; return Number.isInteger(h) ? `${h}h` : `${Math.max(1, Math.round(h * 60))}m`; };
+export function errorsQuery({ text, service, hours = 24, maxGB = DEFAULT_GB, front = false, limit = 200 } = {}) {
+  const from = `from:now()-${windowOf(hours)}, scanLimitGBytes:${capGB(maxGB)}`;
   if (front) return [`fetch user.events, ${from}`, "| filter isNotNull(exception.message)", ...(text ? [`| filter contains(exception.message, ${str(text)}, caseSensitive:false)`] : []), "| fields timestamp = start_time, content = exception.message, stack = exception.stack_trace, service = dt.rum.application.entity", "| sort timestamp desc", `| limit ${limit}`].join("\n");
   return [`fetch logs, ${from}`, `| filter ${["ERROR", "SEVERE", "FATAL", "CRITICAL"].map((l) => `loglevel == "${l}"`).join(" or ")}`,
     ...(text ? [`| filter contains(content, ${str(text)}, caseSensitive:false) or contains(exception.message, ${str(text)}, caseSensitive:false)`] : []),
@@ -68,14 +73,16 @@ export function logTools(tools, prefer) {
   const all = (tools ?? []).filter((t) => isLogTool(t.id ?? t.name) || (prefer && String(t.id ?? t.name).toLowerCase().includes(String(prefer).toLowerCase()))).map((t) => { const p = t.input?.properties ?? {}; return { tool: t, id: String(t.id ?? t.name), key: ["dqlStatement", "dqlQuery", "dqlQueryString", "dql", "query", "statement"].find((k) => p[k]) ?? Object.keys(p).find((k) => /dql|query/i.test(k)) ?? "dqlStatement", limit: p.recordLimit ? "recordLimit" : p.maxResultRecords ? "maxResultRecords" : null }; });
   const named = prefer && all.filter((x) => x.id.toLowerCase().includes(String(prefer).toLowerCase())); return named?.length ? named : all;
 }
-export async function readLogs(one, dql, context, { limit = 200, timeoutMs = 120_000 } = {}) {
-  const no = dqlProblem(dql); if (no) throw new Error(no);
+// cut: the search stopped at the cap, so what it found is only a part. The server says it, or the bytes read do.
+export async function readLogs(one, dql, context, { limit = 200, timeoutMs = 120_000, maxGB = DEFAULT_GB } = {}) {
+  const no = dqlProblem(dql, { maxGB }); if (no) throw new Error(no);
   let timer; const late = new Promise((_, bad) => { timer = setTimeout(() => bad(new Error(`${one.id} non ha risposto in ${Math.round(timeoutMs / 1000)} secondi. Se opencode ti sta chiedendo un permesso, rispondi lì e riprova.`)), timeoutMs); });
   try {
     const r = await Promise.race([one.tool.execute({ [one.key]: dql, ...(one.limit ? { [one.limit]: limit } : {}) }, context), late]), said = [].concat(r?.content ?? r ?? []).map((c) => (typeof c === "string" ? c : c?.text ?? "")).join("\n");
     if (r?.isError) throw new Error(clip(said, 300)); const gb = Number(said.match(/Scanned Bytes:\**\s*([\d.,]+)\s*GB/i)?.[1]?.replace(",", ".")) || undefined;
-    if (/\(0 records\)|no records|No Data/i.test(said) && !/```json/.test(said)) return { rows: [], gb };
-    return { rows: tableOf(r).rows, gb };
+    const cut = gb >= maxGB * 0.95 || /scan[\s_-]?limit[^\n]{0,80}(reach|exceed|hit|stop)|(reach|exceed|hit|stop)[^\n]{0,80}scan[\s_-]?limit/i.test(said.replace(/```json[\s\S]*?```/g, "")) || undefined;
+    if (/\(0 records\)|no records|No Data/i.test(said) && !/```json/.test(said)) return { rows: [], gb, cut };
+    return { rows: tableOf(r).rows, gb, cut };
   } finally { clearTimeout(timer); }
 }
 // The same error counts once: same exception at the same line of ours, or the same words
@@ -96,14 +103,15 @@ export async function findErrors(root, { stack, text, service, hours, front, via
   if (stack) { const s = parseStack(stack); return { pasted: true, groups: [{ name: s.name, message: tidy(clip(s.message, 240)), outer: s.outer, n: 1, services: [], places: await locate(root, s.frames) }] }; }
   const list = logTools(tools, prefer); if (!list.length) return { none: "Dynatrace" };
   const one = via ? list.find((x) => x.id === via) : list.length === 1 ? list[0] : null; if (!one) return { choose: list.map((x) => x.id) };
-  const dql = errorsQuery({ text, service, hours, front, maxGB }), { rows, gb } = await readLogs(one, dql, context, { timeoutMs }), all = groupErrors(rows), groups = [];
+  const dql = errorsQuery({ text, service, hours, front, maxGB }), { rows, gb, cut } = await readLogs(one, dql, context, { timeoutMs, maxGB: capGB(maxGB) }), all = groupErrors(rows), groups = [];
   for (const g of all.slice(0, 8)) { const { frames, ...x } = g; groups.push({ ...x, places: await locate(root, frames, { max: 2 }) }); }
-  return { groups, more: Math.max(0, all.length - groups.length), read: rows.length, full: rows.length >= 200 || undefined, dql, via: one.id, gb, hours: hours ?? 24 };
+  return { groups, more: Math.max(0, all.length - groups.length), read: rows.length, full: rows.length >= 200 || undefined, dql, via: one.id, gb, cut, maxGB: capGB(maxGB), hours: Number(hours) > 0 ? Number(hours) : 24 };
 }
 export function formatLogs(r) {
   if (r.none) return "No Dynatrace MCP server in opencode: ask the user to paste the stack trace.";
   if (r.choose) return `More than one connection: ${r.choose.join(", ")}. Ask the user which one, then call again with via.`;
-  if (!r.groups.length) return `No errors found in the last ${r.hours} hours. Widen hours, or change text or service.`;
-  return [r.pasted ? "Pasted stack trace:" : `${r.read} log lines, ${r.groups.length + r.more} different errors, last ${r.hours} h${r.full ? " (only the latest 200 lines: narrow it)" : ""}${r.gb ? `, ${r.gb} GB read` : ""}`,
+  const cut = r.cut ? `The search stopped at the cap of ${r.maxGB} GB: this is only a part of the last ${r.hours} hours. Ask for fewer hours (0.5 is half an hour) around the moment of the error, do not widen, and say it in look.open.` : "";
+  if (!r.groups.length) return cut || `No errors found in the last ${r.hours} hours. Widen hours, or change text or service.`;
+  return [r.pasted ? "Pasted stack trace:" : `${r.read} log lines, ${r.groups.length + r.more} different errors, last ${r.hours} h${r.full ? " (only the latest 200 lines: narrow it)" : ""}${r.gb ? `, ${r.gb} GB read` : ""}`, ...(cut ? [cut] : []),
     ...r.groups.map((g, i) => [`${i + 1}. ${g.name ?? "error"}: ${g.message}${r.pasted ? "" : ` · ${g.n} times, last ${g.last}${g.services.length ? ` · ${g.services.join(", ")}` : ""}`}`, ...g.places.map((p) => `   ${p.repo}/${p.file}:${p.line} in ${p.method}${p.moved ? " (the line moved since that version)" : ""}${p.last ? ` · last change ${p.last.date} ${p.last.sha} «${p.last.subject}»` : ""}`), ...(g.places.length ? [] : ["   no line of these repos in the trace"])].join("\n"))].join("\n");
 }

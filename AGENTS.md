@@ -91,7 +91,7 @@ docs/                             configurazione, prompt, guida
   tengono i conteggi e la forma degli esempi (`cover`), mai i valori.
 - **Una domanda non è un piano.** `plan.look` non ha passi e non si approva: `plan_look` dà all'agente i fatti trovati dal codice, lui scrive
   la risposta. I valori veri e le righe degli elenchi vanno solo alla pagina (`page: true`), mai all'agente e mai su disco.
-- **Dynatrace si paga a GB:** ogni query passa da `dqlProblem` (sola lettura, periodo, `scanLimitGBytes`). Quello che arriva dai log passa da `tidy`
+- **Dynatrace si paga a GB:** ogni query passa da `dqlProblem` (sola lettura, periodo, `scanLimitGBytes` sotto il tetto di `logs.maxGB`, di base 1). Una ricerca fermata dal tetto (`cut`) va detta, mai presentata come completa. Quello che arriva dai log passa da `tidy`
   prima di andare al modello o su disco.
 - **Ogni strumento nuovo pesa su tutte le sessioni.** In `index.js`, `NEEDS` dice quali vede ogni agente e `RARE` quelli dei comandi rari: se aggiungi
   uno strumento, mettilo al posto giusto. Le istruzioni lunghe stanno nei playbook o in `plan_format`, non nel file dell'agente.

@@ -46,7 +46,7 @@ export default {
       blast: o.blast === false ? false : { timeoutMs: (Number(o.blast?.timeout) || 90) * 1000 }, // seconds; it runs aside and nothing waits for it
       editor: o.editor,                   // default { be: "idea", fe: "vscode" }; or one for all: "vscode" | "vscode-insiders" | "cursor" | "idea"
       ideaPath: o.ideaPath,               // only when IntelliJ is not found by itself
-      logs: { via: o.logs?.via, maxGB: Math.min(Number(o.logs?.maxGB) || 20, K.MAX_GB) }, // Dynatrace: which MCP tool, and how many GB one search may read
+      logs: { via: o.logs?.via, maxGB: K.capGB(o.logs?.maxGB) }, // Dynatrace: which MCP tool, and how many GB one search may read
       tools: o.tools !== "all",           // every agent sees only the plan_* tools it needs: fewer tokens in every request
       database: o.database ?? {},         // { postgres, db2 }: name of the MCP tool or server that counts, when there is more than one
       sketches: o.sketches !== false,     // a small drawing of every step before the yes; false: only with the button
@@ -387,7 +387,7 @@ export default {
     // ---------- tool activity → live log in the HTML (no extra tokens)
     await ctx.tool.hook("execute.before", (e) => {
       // A query to a database is read before it leaves. Throwing refuses that call alone.
-      const why = tracked.has(e.sessionID) || String(e.agent ?? "").startsWith("plan-") ? K.sqlCallProblem(e) : null; if (why) throw new Error(why);
+      const why = tracked.has(e.sessionID) || String(e.agent ?? "").startsWith("plan-") ? K.sqlCallProblem(e, { maxGB: opts.logs.maxGB }) : null; if (why) throw new Error(why);
       try { const t = tracked.get(e.sessionID); t?.unit?.saw({ ...e, status: "running" }); t?.feed?.tool(e, "running"); } catch { /* the page must never stop the work */ }
     });
     await ctx.tool.hook("execute.after", (e) => {

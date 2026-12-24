@@ -165,9 +165,13 @@ Altre opzioni:
 - `database`: quale server MCP usare per leggere il database (bonifiche, valori, elenchi, query lente), se ne avete più d'uno o se plan-kit non lo riconosce dal
   nome. Per esempio `{ "postgres": "pg_collaudo", "db2": "db2_read" }`: basta una parte del nome dello strumento. Senza, li trova da
   solo e se sono più di uno chiede. Meglio indicare il collaudo.
-- `logs`: gli errori da Dynatrace. Per esempio `{ "via": "dynatrace", "maxGB": 20 }`.
-  - `maxGB` è il tetto di dati letti per ogni ricerca (di base 20, al massimo 50). Dynatrace fa pagare le ricerche nei log a GB letti: ogni query
-    senza un periodo o senza tetto viene rifiutata, anche se la scrive un agente.
+- `logs`: gli errori da Dynatrace. Per esempio `{ "via": "dynatrace", "maxGB": 1 }`.
+  - `maxGB` è il tetto di dati letti per ogni ricerca: **di base 1 GB**, solo numeri interi, al massimo 50. Dynatrace fa pagare le ricerche nei
+    log a GB letti. Una query senza un periodo o sopra il tetto viene rifiutata, anche se la scrive un agente di plan-kit.
+  - Con 1 GB, su log grandi, la ricerca può fermarsi prima di aver letto tutto il periodo: la pagina lo scrive. Di solito basta un periodo più
+    corto («errore sul salvataggio verso le 9 di stamattina»); altrimenti alza `maxGB`.
+  - Il tetto vale per ogni ricerca, non per tutta la giornata, e solo per gli agenti di plan-kit. Per limitare anche le altre chat, con il server
+    locale c'è la variabile `DT_GRAIL_QUERY_BUDGET_GB` (GB per sessione, di base 1000).
   - `via` serve solo se avete più collegamenti o se lo strumento ha un nome insolito. Di base plan-kit cerca `execute_dql`. Se non lo trova,
     guarda il nome nell'elenco degli strumenti MCP di opencode e scrivilo qui.
   - Il server locale `@dynatrace-oss/dynatrace-mcp-server` è segnato come superato dagli autori, che indicano quello remoto di Dynatrace. Date al
