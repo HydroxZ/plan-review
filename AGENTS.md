@@ -22,6 +22,7 @@ opencode/plugins/plan-kit/
     render.mjs, server.mjs        pagina HTML (template/plan.html) e server locale con SSE
     approval.mjs, outcome.mjs     ok dell'utente; criteri, misure, outcome.json, testi di chiusura
     questions.mjs                 domande in parole semplici; la risposta ricostruisce il piano dal template
+    ask.mjs                       la richiesta: cosa ha scritto l'utente e cosa ha letto l'agente prima che il piano ci fosse
     activity.mjs                  cosa fa ogni agente, passo per passo, per la pagina
     safety.mjs                    cosa gli agenti non possono fare mai (MCP che scrive, comandi che escono dal PC)
     codeindex.mjs, blast.mjs      indice dei sorgenti e ricerca di chi usa cosa (blast radius)
@@ -51,6 +52,7 @@ opencode/plugins/plan-kit/
   bin/plan.mjs                    CLI senza AI (validate, status, render, scan, history, similar…)
   test/e2e.test.mjs               test end-to-end con repo git finti, az finto e MCP finto
   test/look.test.mjs              domande, errori, elenchi, query lente e i template con una tabella (lo lancia anche e2e)
+  test/page.test.mjs              richieste scritte nella pagina, testi e link di chiusura (lo lancia anche e2e)
   test/dml-postgres.mjs           gli script di bonifica su un PostgreSQL vero (serve PGlite, non fa parte del plugin)
 docs/                             configurazione, prompt, guida
 ```
@@ -102,8 +104,12 @@ docs/                             configurazione, prompt, guida
   possono ricostruire.
 
 - **Solo l'utente approva un piano, risponde alle domande e scrive su Azure.** Nessuno strumento `plan_*` deve poterlo fare.
-- **La pagina mostra una cosa per volta**, in parole semplici: niente id (`T2`, `D1`), niente gergo. Quello che serve a
-  chi scrive codice sta in «Vedi tutti i dettagli».
+- **La pagina è una conversazione e un foglio.** A sinistra quello che si dice e quello che aspetta l'utente, sempre in fondo e con un solo bottone
+  principale; a destra al massimo tre schede (Piano, Codice, Task e PR). Niente menu, niente guide, niente finestre sopra. Parole semplici: niente id
+  (`T2`, `D1`), niente gergo; quello che serve a chi scrive codice sta nelle tre righe in fondo al foglio (`DEEP`).
+- **Una riga della conversazione si ridisegna solo se cambia** (`sync`, con la sua firma): quello che l'utente sta scrivendo o leggendo non si muove. Un
+  bottone riceve una funzione, mai il risultato di `act(...)`: altrimenti parte da solo quando la pagina si disegna.
+- **La chiusura dice cosa scrivere e dove, non lo scrive.** I link ad Azure (`publishPreview`) aprono una pagina già compilata e basta.
 
 ## Verifica
 

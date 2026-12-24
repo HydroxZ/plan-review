@@ -497,7 +497,7 @@ function fakeAgent(sessions) {
   const st = (t) => K.loadState(root, "1").todos[t]?.status ?? "pending", seen = [], work = { T1: () => write(dir, "src/a.txt", "uno\nDUE\ntre\n"), T2: () => write(dir, "src/b.txt", "b\n"), T3: () => write(dir, "src/a.txt", "uno\nDUE\nTRE\n") };
   let during = () => {}; const executor = { work: async ({ unit }) => { for (let r = ""; !/Stop now/.test(r);) { const t = unit.currentId; seen.push(t); work[t](); during(t); r = await unit.report({ todo: t, status: "done", summary: "s" }); } } };
   step("un passo alla volta, poi pausa a richiesta");
-  let out = await K.runPlan({ root, id: "1", executor, step: true }); assert.equal(out.status, "paused"); assert.deepEqual(seen, ["T1"]); assert.equal(K.loadState(root, "1").execution.pause, undefined); assert.match((await K.archive(root))[0].text, /In pausa: 1 passi su 3/);
+  let out = await K.runPlan({ root, id: "1", executor, step: true }); assert.equal(out.status, "paused"); assert.deepEqual(seen, ["T1"]); assert.equal(K.loadState(root, "1").execution.pause, undefined); assert.match((await K.archive(root))[0].text, /In pausa: 1 passo su 3/);
   during = (t) => { if (t === "T2") K.updateState(root, "1", (s) => { s.execution.pause = true; }); };
   out = await K.runPlan({ root, id: "1", executor }); assert.equal(out.status, "paused"); assert.deepEqual(seen, ["T1", "T2"]); assert.equal(K.loadState(root, "1").execution.final && Object.keys(K.loadState(root, "1").execution.final).length, 0);
   out = await K.runPlan({ root, id: "1", executor }); assert.equal(out.status, "done");
@@ -1033,7 +1033,7 @@ export const clienteSchema = base.extend({
   K.setManual(root, "500", "AC1", true);
   await assert.rejects(K.publishPlan(root, "500", { client, expect: pre.hash }), /I testi sono cambiati/); assert.equal(calls.length, 0, "niente parte prima dei controlli");
   pre = await K.publishPreview(root, "500");
-  await assert.rejects(K.publishPlan(root, "500", { client: null, expect: pre.hash }), /Copia il testo/);
+  await assert.rejects(K.publishPlan(root, "500", { client: null, expect: pre.hash }), /copia i testi da questa pagina/);
   await assert.rejects(K.publishPlan(root, "500", { client, expect: pre.hash }), /commento non scritto.*TF401027/);
   assert.equal(prs.length, 2); assert.ok(prs.every((p) => p.isDraft)); assert.match(K.loadState(root, "500").published.error, /TF401027/); assert.equal(K.loadOutcome(root, "500").closedAt, undefined);
   assert.match(git(remotes["web-portal"], "log", "--format=%s", "feature/500"), /\[plan 500\] T2/);
@@ -1314,4 +1314,5 @@ export const clienteSchema = base.extend({
   console.log("✓ plugin");
 }
 await import("./look.test.mjs");
+await import("./page.test.mjs");
 console.log("TUTTO OK");

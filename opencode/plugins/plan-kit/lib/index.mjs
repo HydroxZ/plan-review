@@ -33,6 +33,7 @@ export * from "./publish.mjs";
 export * from "./route.mjs";
 export * from "./comments.mjs";
 export * from "./activity.mjs";
+export * from "./ask.mjs";
 export * from "./safety.mjs";
 export * from "./hub.mjs";
 export * from "./steps.mjs";

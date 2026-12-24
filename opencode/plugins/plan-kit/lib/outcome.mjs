@@ -134,6 +134,8 @@ export function closingTexts(root, id, { prs: made = {} } = {}) {
   const acc = acceptanceStatus(plan, state), ticket = workItemOf(plan);
   const decisions = (plan.decisions ?? []).filter((d) => d.status === "approved");
   const open = (plan.assumptions ?? []).filter((a) => a.kind === "check" && !a.checked);
+  // A choice still written as a question reads with the answer the user gave.
+  const answerOf = (d) => { const q = /\?\s*$/.test(d.title) && (plan.questions ?? []).find((x) => x.decision === d.id && x.answer !== undefined), o = q && q.options?.[q.answer]; return o ? `${o.label}${o.effect ? `: ${o.effect}` : ""}` : ""; };
   const accLines = acc.map((a) => `- ${MARK[a.status]} ${a.text}${a.status === "manual" ? " (da provare)" : a.status === "fail" ? " (test rosso)" : a.byHand ? " (provato a mano)" : " (test)"}`);
   const prs = {};
   for (const repo of Object.keys(plan.repos ?? {})) {
@@ -146,7 +148,7 @@ export function closingTexts(root, id, { prs: made = {} } = {}) {
     const parts = [
       ...(ticket ? [`Ticket #${ticket}`] : []), ...(plan.why ? [plan.why] : []),
       ...part("Cosa cambia", todos.map((t) => `- ${t.text}`)),
-      ...part("Perché così", decisions.filter((d) => refs.has(d.id)).map((d) => `- **${d.title}**${d.why ? `: ${words(d.why)}` : ""}`)),
+      ...part("Perché così", decisions.filter((d) => refs.has(d.id)).map((d) => `- **${d.title}**${answerOf(d) ? ` ${answerOf(d)}` : d.why ? `: ${words(d.why)}` : ""}`)),
       ...part("Come è stato provato", [...accLines, ...[...new Set(todos.flatMap((t) => state.todos[t.id].proof ?? []))].map((x) => `- ${x}`)]),
       ...part("Da guardare in review", open.map((a) => `- [ ] ${a.text}`)),
       ...part("Accordi", cs.map((c) => `**${c.title ?? c.id}**\n\`\`\`\n${c.body}\n\`\`\``)),
@@ -156,9 +158,9 @@ export function closingTexts(root, id, { prs: made = {} } = {}) {
     while (parts.join("\n\n").length > 3900 && parts.length > 1) { parts.pop(); cut = true; }
     prs[repo] = { name: names[repo], title: `${plan.title}${Object.keys(plan.repos).length > 1 ? ` · ${names[repo]}` : ""}`.slice(0, 390), branch: info.branch ?? null, steps: todos.length, cut, text: parts.join("\n\n").slice(0, 3950) + "\n" };
   }
-  const where = Object.entries(prs).map(([r, p]) => `- ${p.name}: ${made[r]?.url ? `[PR ${made[r].id}](${made[r].url})` : "PR in bozza"}, ${p.steps} ${p.steps === 1 ? "passo" : "passi"}`);
+  const where = Object.entries(prs).map(([r, p]) => `- ${p.name}: ${made[r]?.url ? `[PR ${made[r].id}](${made[r].url})` : p.branch ? `branch ${p.branch}` : r}`);
   const block = (title, lines) => (lines.length ? [`**${title}**\n${lines.join("\n")}`] : []);
-  const workItem = [`**${plan.title}: ${acc.every((a) => a.status === "ok") ? "fatto" : "da completare"}**`, ...block("Cosa funziona", accLines), ...block("Script sui dati", dataView(root, plan, state).map((b) => `- ${b.title}: ${b.counts ? `${b.counts.found} righe da correggere` : "righe ancora da contare"} in ${b.table}. I valori di prima restano in ${b.sql?.copia ?? "una tabella a parte"}`)), ...block("Cosa abbiamo deciso", decisions.filter((d) => d.approvedBy !== "template").map((d) => `- ${d.title}`)), ...block("Dove", where)].join("\n\n") + "\n";
+  const workItem = [`**${plan.title}: ${acc.every((a) => a.status === "ok") ? "fatto" : "da completare"}**`, ...block("Cosa funziona", accLines), ...block("Script sui dati", dataView(root, plan, state).map((b) => `- ${b.title}: ${b.counts ? `${b.counts.found} righe da correggere` : "righe ancora da contare"} in ${b.table}. I valori di prima restano in ${b.sql?.copia ?? "una tabella a parte"}`)), ...block("Cosa abbiamo deciso", decisions.filter((d) => d.approvedBy !== "template").map((d) => `- ${d.title}${answerOf(d) ? ` ${answerOf(d)}` : ""}`)), ...block("Dove", where)].join("\n\n") + "\n";
   return { ticket, prs, workItem };
 }
 export function writeClosing(root, id) {

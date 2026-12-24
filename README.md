@@ -16,7 +16,7 @@ pagina HTML: rispondi a due domande, APPROVI ──► il lavoro parte
    customer-service ◄── un agente, sul posto ──┼── un agente, sul posto ──► web-portal
      "T1 fatta" → controllo → ✓ commit          │
                             ✗ → solo l'errore   ▼
-                              branch feature/4821, un commit per voce ──► rileggi, e i testi per ticket e PR sono pronti
+                              branch feature/4821, un commit per voce ──► cosa scrivere nel task e nelle PR, pronto da copiare
 ```
 
 ## Avvio rapido
@@ -48,14 +48,14 @@ Preferisci farlo fare a un agente? Incolla in opencode il prompt di [docs/PROMPT
 
 ## Un comando
 
-Il comando è uno solo. Da solo mostra tutti i piani; il resto lo capisce da quello che scrivi.
+Il comando è uno solo. Da solo apre la prima pagina; il resto lo capisce da quello che scrivi.
 
 | Scrivi | Cosa succede |
 |---|---|
 | `/plan #4821 aggiungi il codice SAP…` | Crea il piano (template o da zero) e ti dà l'indirizzo della pagina |
 | `/plan perché il cliente 125 ha l'email vuota?` | Ti risponde, senza cambiare niente (anche errori nei log, elenchi in Excel, query lente) |
 | `/plan 4821` | Lo riapre, dal punto in cui è |
-| `/plan` | Tutti i piani: cosa tocca a te, cosa è fatto, cosa è da rivedere |
+| `/plan` | La prima pagina: scrivi lì cosa ti serve, e trovi tutti i piani |
 | `/plan 4821 <modifica a parole>` | Cambia il piano |
 | `/plan calibra` | Una volta all'inizio: legge i repo e impara come lavora il team |
 

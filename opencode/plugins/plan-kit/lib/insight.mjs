@@ -8,7 +8,7 @@ import { loadStack, findRepos, walk, read } from "./stack.mjs";
 import { readJson, writeJson, matchesAny, clip, now, hash } from "./util.mjs";
 
 // ---------------- before / after sketches
-// plan.screens: [{ id, title, items: [{ kind: field|button|alert|modal|text, label, state: same|new|changed|removed, note }] }]
+// plan.screens: [{ id, title, items: [{ kind: field|button|alert|modal|text, label, was, state: same|new|changed|removed, note }] }]
 export function screensOf(plan) {
   if (plan.screens?.length) return plan.screens;
   const p = plan.template?.params;
@@ -23,8 +23,8 @@ export function screensOf(plan) {
       return p.placement === "in cima alla pagina" ? one(a, rest) : one(rest, a);
     }
     case "modale": return one(rest, { kind: "button", label: p.trigger, state: "same" }, { kind: "modal", label: p.title, state: "new", note: [p.body, p.confirmLabel].filter(Boolean).join(" · ") });
-    case "stato": return p.screen ? one(rest, { kind: "field", label: `${p.label} · c'è anche «${p.valueLabel}»`, state: "changed" }, { kind: "button", label: "Salva", state: "same" }) : [];
-    case "colonna": return one(...(p.what !== "colonna" ? [{ kind: "field", label: `Filtro: ${p.label}`, state: "new" }] : []), { kind: "list", label: p.screen, state: "same", columns: [{ label: "…" }, { label: "…" }, ...(p.what !== "filtro" ? [{ label: p.label, state: "new" }] : []), { label: "…" }] }, ...(p.inExport === "sì" ? [{ kind: "button", label: `Esporta, con «${p.label}»`, state: "changed" }] : []));
+    case "stato": return p.screen ? one(rest, { kind: "field", label: `${p.label} · c'è anche «${p.valueLabel}»`, was: p.label, state: "changed" }, { kind: "button", label: "Salva", state: "same" }) : [];
+    case "colonna": return one(...(p.what !== "colonna" ? [{ kind: "field", label: `Filtro: ${p.label}`, state: "new" }] : []), { kind: "list", label: p.screen, state: "same", columns: [{ label: "…" }, { label: "…" }, ...(p.what !== "filtro" ? [{ label: p.label, state: "new" }] : []), { label: "…" }] }, ...(p.inExport === "sì" ? [{ kind: "button", label: `Esporta, con «${p.label}»`, was: "Esporta", state: "changed" }] : []));
     default: return [];
   }
 }

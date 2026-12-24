@@ -83,6 +83,17 @@ export default {
       };
     }
 
+    // The story of a request, before and after its plan exists: what was read, and the words when it started from the page.
+    const askFeed = (a) => {
+      const parts = new Map();
+      return {
+        say({ assistantMessageID: m, ordinal = 0, delta, text: whole }) { const k = `w-${m}-${ordinal}`, t = whole ?? (parts.get(k) ?? "") + delta; parts.set(k, t); if (t.trim() && a.page) K.putAsk(root, a, { id: k, kind: "say", text: K.clip(t, 4000) }); },
+        tool(e, status) { const entry = K.toolEntry({ id: e.id ?? `${e.tool}-${Date.now()}`, tool: String(e.tool), input: e.input, status, dir: root }); if (entry) K.putAsk(root, a, entry); },
+      };
+    };
+    const asked = (sessionID, text) => { const a = K.newAsk({ text }); a.feed = askFeed(a); hub.asks.set(sessionID, a); return a; };
+    const born = (id, context) => { const t = tracked.get(context?.sessionID), a = t?.ask ?? hub.asks.get(context?.sessionID); if (!K.bornAsk(root, a, id)) return; if (t) { t.planId = id; K.rememberSession(root, context.sessionID, { planId: id, kind: "plan" }); } };
+
     // ---------- sessions
     async function openSession({ agent, title, cwd, prompt, permissions, model, info }) {
       const s = await ctx.session.create({ agent, title, location: { directory: cwd }, permissions, model: parseModel(model) });
@@ -244,6 +255,7 @@ export default {
             for await (const e of ctx.event.subscribe({ types: ["session.text.delta", "session.text.ended"], signal: ac.signal })) {
               const { live, feed } = tracked.get(e.data?.sessionID) ?? {};
               feed?.say(e.data);
+              if (!feed) hub.asks.get(e.data?.sessionID)?.feed.say(e.data);
               if (e.type === "session.text.ended") heard(e.data?.sessionID, true);
               if (!live) continue;
               const { assistantMessageID: m, ordinal = 0, delta, text: whole } = e.data;
@@ -291,6 +303,27 @@ export default {
         K.bus.emit("note", { id, comment: cid, text: answer, status });
       }
     };
+    // A request written in the page: a session of its own, with the same instructions /plan gives. It becomes a plan, an answer, or a question back.
+    const running = async (a, sid) => { try { await waitFor(sid); await new Promise((r) => setTimeout(r, 120)); K.endAsk(root, a, a.stopped ? "stopped" : "ok"); } catch (err) { K.endAsk(root, a, "failed", err.message); } if (a.plan) K.writeStatic(root, a.plan); };
+    agentApi.ask = async ({ text }) => {
+      const r = K.routePlan(root, text);
+      if (r.kind === "archive") throw new Error("Scrivi cosa ti serve");
+      if (r.id && !(r.kind === "revise" && r.text)) return { plan: r.id };
+      const a = K.newAsk({ text, page: true }); a.feed = askFeed(a);
+      const sid = await openSession({ agent: "plan-architect", title: `richiesta · ${K.clip(a.text, 60)}`, cwd: root, model: opts.models.architect, info: { kind: "plan", planId: r.id, feed: a.feed, ask: a },
+        prompt: `Chiama plan_go con text uguale a questo, senza cambiarlo:\n\n${a.text}\n\nPoi fai solo quello che ti risponde. L'utente ti legge da una pagina, non da opencode: se ti manca qualcosa, chiudi con una domanda sola, in parole semplici.` });
+      a.sid = sid; hub.asks.set(sid, a); running(a, sid);
+      return { key: a.key };
+    };
+    const askOf = (key) => [...hub.asks.values()].find((a) => a.key === key);
+    agentApi.askView = (key) => { const a = askOf(key); return a?.page ? K.askView(a) : null; };
+    agentApi.asks = () => [...hub.asks.values()].filter((a) => a.page && !a.plan && a.status !== "stopped").map((a) => ({ key: a.key, text: a.text, at: a.at, status: a.status })).reverse();
+    agentApi.reask = async ({ key, text }) => {
+      const a = askOf(key); if (!a?.page) throw new Error("Questa richiesta non c'è più: scrivila di nuovo"); if (a.status === "running") throw new Error("Sta ancora lavorando");
+      Object.assign(a, { status: "running", stopped: false, reply: "" }); K.putAsk(root, a, { kind: "you", text: K.clip(text, 4000) });
+      await continueSession(a.sid, text, {}); running(a, a.sid);
+    };
+    agentApi.stopAsk = async ({ key }) => { const a = askOf(key); if (!a?.page) return; a.stopped = true; await ctx.session.interrupt({ sessionID: a.sid }).catch(() => {}); };
     agentApi.stopComment = async ({ cid }) => {
       const job = answering.get(cid);
       if (!job) return;
@@ -352,6 +385,7 @@ export default {
     const ensureServer = async () => {
       listen();
       if (!hub.server) {
+        K.settlePlanning(root);
         const mine = hub.server = K.startServer({ root, port: opts.port, token: K.pageKey(root), agent: agentApi, azureWrite: opts.azureWrite, blast: opts.blast, editor: opts.editor, ideaPath: opts.ideaPath, sketches: opts.sketches, checkpoint: opts.checkpoint, onError: () => {} });
         try { ownServer = await mine; } catch (err) { if (hub.server === mine) hub.server = null; throw err; }
       }
@@ -388,11 +422,11 @@ export default {
     await ctx.tool.hook("execute.before", (e) => {
       // A query to a database is read before it leaves. Throwing refuses that call alone.
       const why = tracked.has(e.sessionID) || String(e.agent ?? "").startsWith("plan-") ? K.sqlCallProblem(e, { maxGB: opts.logs.maxGB }) : null; if (why) throw new Error(why);
-      try { const t = tracked.get(e.sessionID); t?.unit?.saw({ ...e, status: "running" }); t?.feed?.tool(e, "running"); } catch { /* the page must never stop the work */ }
+      try { const t = tracked.get(e.sessionID); t?.unit?.saw({ ...e, status: "running" }); (t?.feed ?? hub.asks.get(e.sessionID)?.feed)?.tool(e, "running"); } catch { /* the page must never stop the work */ }
     });
     await ctx.tool.hook("execute.after", (e) => {
       const t = tracked.get(e.sessionID); if (!t) heard(e.sessionID);
-      try { t?.unit?.saw(e); t?.feed?.tool(e, e.status === "error" ? "error" : "ok"); } catch { /* idem */ }
+      try { t?.unit?.saw(e); (t?.feed ?? hub.asks.get(e.sessionID)?.feed)?.tool(e, e.status === "error" ? "error" : "ok"); } catch { /* idem */ }
       t?.live?.step(e);
       if (t?.onLog && !String(e.tool).startsWith("plan_")) t.onLog(describeCall(e));
     });
@@ -449,6 +483,7 @@ export default {
         async ({ text: t }, context) => {
           const r = K.routePlan(root, t), s = await ensureServer(), url = s.url(r.id);
           if (context?.sessionID && !tracked.has(context.sessionID)) hub.meter.begin(context.sessionID, r.kind === "new" ? null : r.id ?? null, await usageOf(context.sessionID));
+          if (["new", "ask"].includes(r.kind) && context?.sessionID && !tracked.has(context.sessionID)) asked(context.sessionID, t);
           if (["calibra", "impara", "legacy", "drift"].includes(r.kind)) (hub.used ??= new Map()).set(context?.sessionID, "all");
           const done = (x) => `${x}\n\nRiporta questo all'utente così com'è e fermati.`;
           switch (r.kind) {
@@ -487,7 +522,7 @@ export default {
 
       add("plan_write", "Create a new plan (version 1). The full plan JSON as described in the plan-architect instructions. Returns validation errors to fix, if any.",
         { plan: { type: "object", description: "The whole plan object" } }, ["plan"],
-        ({ plan }) => {
+        ({ plan }, context) => {
           plan.version = 1;
           delete plan.approval; // only the user approves
           plan.status ??= "draft";
@@ -500,7 +535,7 @@ export default {
           try { existing = K.loadPlan(root, plan.id); } catch {}
           if (existing && (existing.history?.length || existing.version > 1)) return `Il piano ${plan.id} esiste già con modifiche: usa plan_patch.`;
           plan.history = [{ version: 1, at: K.now(), by: "plan-architect", reason: "prima stesura", ops: [] }];
-          K.savePlan(root, plan);
+          K.savePlan(root, plan); born(plan.id, context);
           const sql = K.writeData(root, plan.id).length;
           K.writeStatic(root, plan.id);
           return `✓ piano ${plan.id} v1 salvato${sql ? ` · ${sql} script in .plans/${plan.id}/dati: li lancia l'utente, dalla pagina` : ""}${v.warnings.length ? `\n${K.formatErrors(v)}` : ""}`;
@@ -569,7 +604,7 @@ export default {
           if (existing && (existing.version > 1 || existing.history?.length > 1)) return `Il piano ${r.plan.id} esiste già con modifiche: usa plan_patch.`;
           const v = K.validatePlan(r.plan);
           if (!v.ok) return `Template non valido con questi parametri:\n${K.formatErrors(v)}`;
-          K.savePlan(root, r.plan);
+          K.savePlan(root, r.plan); born(r.plan.id, context);
           K.writeStatic(root, r.plan.id);
           const open = r.plan.decisions.filter((d) => d.status === "proposed").map((d) => `${d.id}: ${d.title}`);
           const gaps = [...r.plan.contracts, ...r.plan.todos].filter((x) => JSON.stringify(x).includes("⟨")).map((x) => x.id);
@@ -718,7 +753,11 @@ export default {
         ({ repo }) => K.decisionRegistry(root, { repo }).map((d) => `${d.plan}/${d.id} [${d.status}] ${d.title} (${d.repos.join(", ")})`).join("\n") || "nessuna decisione registrata");
 
       add("plan_open", "Open the interactive HTML of a plan: returns its local URL.", planProp, ["plan"],
-        async ({ plan }) => { const s = await ensureServer(); K.writeStatic(root, plan); return `Apri: ${s.url(plan)}`; });
+        async ({ plan }, context) => {
+          const s = await ensureServer(), sid = context?.sessionID;
+          if (!hub.asks.get(sid)?.page) hub.asks.delete(sid); // written in opencode: the story of the request ends when the page opens
+          K.writeStatic(root, plan); return `Apri: ${s.url(plan)}`;
+        });
 
       add("plan_run", "Start executing an approved plan (one isolated worker per todo, automatic gate and merge). Returns at once; progress is in the HTML.",
         { ...planProp, only: { type: "array", items: { type: "string" } } }, ["plan"],

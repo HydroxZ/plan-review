@@ -19,10 +19,11 @@ export function findRoot(dir) {
   }
 }
 
+// asks: sessionID → what the user asked in it (ask.mjs)
 // tracked: sessionID → what it works on · executions: planId → AbortController · server, api: of the first copy that needs them
 export function hubOf(root) {
   const key = process.platform === "win32" ? path.resolve(root).toLowerCase() : path.resolve(root);
-  if (!HUBS.has(key)) HUBS.set(key, { tracked: new Map(), calls: new Map(), executions: new Map(), again: new Set(), adopted: new Map(), server: null, api: null, listening: null, meter: new Meter(root), kin: new Map(), sketching: new Set() });
+  if (!HUBS.has(key)) HUBS.set(key, { tracked: new Map(), calls: new Map(), executions: new Map(), again: new Set(), adopted: new Map(), server: null, api: null, listening: null, meter: new Meter(root), kin: new Map(), sketching: new Set(), asks: new Map() });
   return HUBS.get(key);
 }
 

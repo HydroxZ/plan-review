@@ -13,7 +13,14 @@ export async function publishPreview(root, id) {
   const plan = loadPlan(root, id), state = loadState(root, id), c = closingTexts(root, id);
   const targets = {};
   for (const repo of Object.keys(c.prs)) targets[repo] = await targetBranch(repoDir(root, plan, repo), state.execution?.repos?.[repo]);
-  return { ...c, targets, hash: hash({ prs: c.prs, workItem: c.workItem, targets }) };
+  // For who does it by hand: the command, the page of the PR with the branches already chosen (it only opens), and whether the branch is up there.
+  const cfgs = azureConfigs(root), links = {}, web = (x) => (x?.url && x.project ? `${x.url}/${encodeURIComponent(x.project)}` : null);
+  for (const [repo, p] of Object.entries(c.prs)) {
+    const cfg = cfgs[repo], dir = repoDir(root, plan, repo), at = async (ref) => (p.branch ? (await git(dir, ["rev-parse", "--verify", "--quiet", ref])).out : ""), [here, there] = [await at(`refs/heads/${p.branch}`), await at(`refs/remotes/origin/${p.branch}`)];
+    links[repo] = { push: p.branch && p.branch !== targets[repo] ? `git push -u origin ${p.branch}` : null, pushed: !!here && here === there, create: web(cfg) && p.branch && p.branch !== targets[repo] ? `${web(cfg)}/_git/${encodeURIComponent(cfg.repo)}/pullrequestcreate?sourceRef=${encodeURIComponent(p.branch)}&targetRef=${encodeURIComponent(targets[repo])}` : null };
+  }
+  const home = Object.keys(c.prs).map((r) => web(cfgs[r])).find(Boolean) ?? web(Object.values(cfgs)[0]);
+  return { ...c, targets, links, ticketUrl: c.ticket && home ? `${home}/_workitems/edit/${c.ticket}` : null, hash: hash({ prs: c.prs, workItem: c.workItem, targets }) };
 }
 
 const running = new Set();
@@ -31,7 +38,7 @@ async function run(root, id, { client, expect, onLog }) {
   if (missing.length) throw new Error(`Manca ancora una prova: ${missing.map((a) => a.text).join(" · ")}`);
   const p = await publishPreview(root, id);
   if (!expect || expect !== p.hash) throw new Error("I testi sono cambiati: rileggili prima di inviare");
-  if (!client?.canWrite) throw new Error("L'MCP Azure DevOps di opencode non può scrivere e az non è collegato: usa «Copia il testo»");
+  if (!client?.canWrite) throw new Error("L'MCP Azure DevOps di opencode non può scrivere e az non è collegato: copia i testi da questa pagina");
   const cfgs = azureConfigs(root), repos = Object.keys(p.prs);
   if (!repos.length) throw new Error("Nessun repo con passi finiti");
 

@@ -35,7 +35,7 @@ Il comando è uno solo. Da solo mostra tutti i piani; il resto lo capisce da que
 | `/plan #4821 aggiungi il codice SAP…` | Crea il piano (template o da zero) e ti dà l'indirizzo della pagina |
 | `/plan perché il cliente 125 ha l'email vuota?` | Ti risponde, senza cambiare niente (vedi «Fare una domanda») |
 | `/plan 4821` | Lo riapre, dal punto in cui è |
-| `/plan` | Tutti i piani: cosa tocca a te, cosa è fatto, cosa è da rivedere |
+| `/plan` | La prima pagina: scrivi lì cosa ti serve, e trovi tutti i piani |
 | `/plan 4821 <modifica a parole>` | Cambia il piano |
 | `/plan calibra` | Una volta all'inizio: legge i repo e impara come lavora il team |
 
@@ -191,43 +191,46 @@ per correggerli: `repos.<nome>.overrides.azure = { "url": "...", "project": "...
   le vostre scelte passate (*"obbligatorio solo da ora 5/6"*): è un suggerimento, non una risposta automatica.
 - **Per `team.json`.** I commenti di review che tornano spesso sono regole non scritte: il bootstrap li propone.
 
-## La pagina: tre momenti
+## La pagina: a sinistra la conversazione, a destra il foglio
 
-La pagina mostra una cosa per volta, con un solo bottone principale. Passa da sola al momento giusto.
+**A sinistra** c'è tutto quello che vi siete detti: la tua richiesta, cosa ha letto l'agente, le sue parole, le domande per te, i
+passi mentre lavora. Quello che aspetta te sta sempre in fondo. Sotto c'è un campo solo: ci scrivi una domanda, una modifica, o una
+correzione mentre lavora. **A destra** c'è il foglio, con al massimo tre schede: **Piano**, **Codice**, **Task e PR**. Si apre da sola
+quella giusta. Su uno schermo stretto si vede un lato per volta.
 
-**1. Decidi.** Le scelte vere arrivano come domande in parole semplici («Nei dati già salvati il codice manca. Cosa
-facciamo?»), con l'effetto di ogni risposta. Se cambi risposta il piano si aggiorna da solo, senza AI, e tiene le
-modifiche fatte a mano; se una non può restare, compare tra le cose da ricontrollare. Poi il riepilogo e **«Approva e
-parti»**.
-Un piano a rischio basso (un solo repo, niente database, niente API, nessuna domanda) salta tutto questo: una
-schermata con prima e dopo, e un sì. In fondo al riepilogo trovi **Dove si sente questa modifica** (vedi sotto).
+**Si può partire da qui.** `/plan` senza altro apre la prima pagina, «Cosa ti serve oggi?»: scrivi la richiesta come la scriveresti in
+opencode. Parte una sessione nuova, vedi cosa legge, e quando il piano è pronto la pagina ci passa da sola. Se manca qualcosa te lo chiede
+lì. Sotto trovi i piani: quelli che aspettano te, quelli in corso, quelli già fatti. opencode deve restare aperto.
 
-**2. Segui.** A sinistra i passi, a destra cosa sta facendo l'agente adesso: scrive in parole semplici cosa fa e perché,
-poi i file letti (raccolti in una riga), ogni modifica con le righe aggiunte e tolte, i controlli uno per uno e il
-risultato. Clicca un passo per rivederne il racconto. Le righe arrivano da opencode, non costano token; costa solo la
-frase breve che l'agente scrive prima di agire. Il racconto resta sul tuo PC, in `activity/`. Se un passo si ferma, una scheda dice cosa è successo e cosa puoi rispondere: per
-esempio «deve toccare un file non previsto. Lo aggiungo?». Dopo la risposta riparte da solo.
+**1. Piano.** La schermata oggi e dopo, i passi numerati (ognuno si apre sul suo schizzo), quando sarà finito. Le scelte vere arrivano come
+domande nella conversazione («Nei dati già salvati il codice manca. Cosa facciamo?»), con l'effetto di ogni risposta: ne premi una ed è
+fatta. Se cambi risposta il piano si aggiorna da solo, senza AI, e tiene le modifiche fatte a mano; se una non può restare, compare tra le
+cose da ricontrollare. **«Approva e parti»** si accende quando non resta niente da rispondere.
+
+**2. Codice.** In alto i passi, sotto le modifiche del passo che scegli, riga per riga, mentre l'agente le scrive. Nella conversazione
+racconta in parole semplici cosa fa e perché, i file che legge e i controlli uno per uno. Queste righe arrivano da opencode e non costano token;
+costa solo la frase breve che l'agente scrive prima di agire. Il racconto resta sul tuo PC, in `activity/`. Se un passo si ferma, una scheda dice cosa
+è successo e cosa puoi rispondere: per esempio «deve toccare un file non previsto. Lo aggiungo?». Dopo la risposta riparte da solo.
 Mentre lavora puoi:
 - **scrivergli**: il messaggio arriva all'agente che sta scrivendo il codice, che lo segue dal passo successivo del suo
-  ragionamento. Su un passo non ancora partito resta come nota e la legge all'inizio. Non può allargare i file consentiti;
+  ragionamento. Non può allargare i file consentiti;
 - **«Fermati dopo questo passo»**, per guardare e poi riprendere, o andare avanti con **«Solo il prossimo passo»**. Con
-  più repo al lavoro, ognuno finisce il suo passo;
+  più repo al lavoro, ognuno finisce il suo passo. Il quadrato nel campo lo ferma subito;
 - farti **avvisare**: il titolo della scheda dice sempre se tocca a te; con «Avvisami quando tocca a me» arriva anche una
   notifica del browser (la pagina deve restare aperta).
 
-Su un passo finito: **«Codice cambiato»** mostra le differenze vere del commit, con un collegamento
-per aprire il file: i Java in IntelliJ, il frontend in VS Code.
+Su un passo finito vedi le differenze vere del commit, con un collegamento per aprire il file: i Java in IntelliJ, il frontend in VS Code.
 **«Annulla questo passo»** toglie le sue modifiche con un commit che le annulla, lo rimette in coda con una tua nota e segna
 da rifare quelli che si basano su di lui. Se un altro passo ha cambiato le stesse righe ti dice quale annullare prima.
 
 Se chiudi opencode la pagina lo dice e aspetta: quando lo riapri, se c'è un piano in corso, si ricollega da sola.
 
-**3. Chiudi.** Ogni criterio con chi l'ha provato; quelli senza test li provi tu, più le schermate che usano quello che è
-cambiato. Poi «Prepara ticket e PR».
+**3. Task e PR.** Cosa scrivere e dove, nell'ordine: vedi «Chiudere: task e PR». Quello che nessun test copre lo provi tu: nella conversazione c'è una
+scheda per cosa, con «Funziona» e «Non funziona».
 
-**Vedi tutti i dettagli** apre il resto, in quattro parti: **Piano** (obiettivo, scelte, accordi tra BE e FE, dati da correggere), **Lavoro**
-(passi, cosa riceve ogni agente, tempo, token, prove), **Impatto** (dove si sente, rischi, regole) e **Storia** (versioni,
-casi simili, commenti). Lì si modifica tutto. Alcune note:
+**In fondo al foglio** ci sono tre righe che si aprono: **Dove si sente** (chi usa quello che cambia, rischi, regole), **Per chi scrive
+codice** (scelte, accordi tra BE e FE, passi e cosa riceve ogni agente, prove, comandi) e **Storia e token** (versioni, casi simili, consumi). Lì si
+modifica tutto. Alcune note:
 - **Contratto a specchio**: lo schema zod che legge la risposta è il riferimento. Il controllo calcola cosa diventa in JSON
   ogni campo del DTO Java (tipi, enum, date, `@JsonProperty`, null) e dice se lo schema lo accetta, con la correzione da
   scrivere. Per i form guarda il contrario: se quello che lo schema lascia passare va bene al backend.
@@ -306,7 +309,7 @@ Senza pagina: `plan.mjs data <id>`, e `plan.mjs data <id> B1 risultato.txt` per 
 
 ## Cosa fa ogni passo, in dieci righe
 
-Prima dell'ok, sotto **Cosa fa ogni passo**, ogni passo ha una frase e uno schizzo: di solito un prima e dopo, oppure chi
+Nel piano ogni passo ha una frase e uno schizzo: di solito un prima e dopo, oppure chi
 chiama chi, o com'è fatto il componente. Lo stesso schizzo sta in cima al passo mentre l'agente lavora.
 
 Li disegna un agente solo, tutti in una volta e in sola lettura, quando apri un piano completo e non ancora approvato. Usa la
@@ -315,7 +318,7 @@ approvare senza aspettarlo. Se cambi un passo ridisegna solo quello. «Ridisegna
 
 ## Quanti token usa un piano
 
-In basso, accanto ai passi, c'è il totale. Aprendolo (o da **Vedi tutti i dettagli → Lavoro → Token usati**) vedi dove sono
+Il totale è sotto il campo dove scrivi. Premilo (o apri **Storia e token**) per vedere dove sono
 andati: scrivere il piano, fare i passi, verifiche, correzioni, commenti, schizzi. Il totale c'è anche nell'elenco dei piani e in
 `outcome.json`.
 
@@ -326,26 +329,40 @@ andati: scrivere il piano, fare i passi, verifiche, correzioni, commenti, schizz
 
 ## Commenti: chiedi o cambia, dove vuoi
 
-Premi **«Commenta»** (o il tasto `C`): il puntatore cambia e clicchi il punto che ti interessa, in qualsiasi vista. Per
-parlare di parole precise, selezionale con il puntatore. «Tutto il piano» se non riguarda un punto. Scrivi e invia:
-l'agente risponde lì, mentre scrive, e la conversazione continua nello stesso posto.
+Quello che scrivi nel campo riguarda tutto il piano. Per parlare di un punto preciso: **seleziona le parole** nel foglio e premi «Chiedi di
+questo», oppure premi **il mirino** accanto al campo (o il tasto `C`): il puntatore cambia e clicchi il punto. Scrivi e invia:
+l'agente risponde nella conversazione, mentre scrive. Sul foglio resta un numero: premilo per tornare a quella risposta e continuare da lì.
 
 - **Una domanda** («perché non per tutti?») riceve una risposta: l'agente conosce il punto cliccato e, se serve, legge
   il piano e il codice.
 - **Una modifica** («rendilo facoltativo», «aggiungi un controllo sulla lunghezza») arriva come proposta sotto la
   risposta. Cambia il piano solo se premi **«Applica»**, e diventa una nuova versione.
-- «Modifica» apre lo stesso punto nei dettagli, per cambiarlo a mano. «Risolto» lo toglie dalla pagina.
+- «Fatto, togli il segno dal foglio» leva il numero; le parole restano nella conversazione.
 
-Puoi aprirne più di uno insieme: ogni commento ha la sua conversazione. Funziona anche a lavoro in corso; su un piano
-chiuso l'agente spiega ma non propone modifiche. Tutti i commenti sono in «Vedi tutti i dettagli» → Commenti e in
+Puoi aprirne più di uno insieme: ognuno ricorda di cosa parlava. Funziona anche a lavoro in corso; su un piano
+chiuso l'agente spiega ma non propone modifiche. Tutto resta nella conversazione e in
 `comments.json` accanto al piano: committandolo li vedono anche i colleghi. La risposta usa il modello `guide`; se la
 versione di opencode non trasmette il testo mentre viene scritto, arriva intero alla fine. Serve la pagina aperta da
 opencode: senza, il commento si salva e la risposta la chiedi dopo.
 
-## Ticket e PR su Azure
+## Chiudere: task e PR
 
-**Di base plan-kit su Azure legge soltanto.** La pagina prepara i testi: li copi tu, fai tu push e PR, poi «Ho fatto,
-chiudi il piano». Quello che segue vale solo se il team mette `"azureWrite": true` in `.plans/config.json`.
+Finiti i passi si apre **Task e PR**. **Di base plan-kit su Azure legge soltanto**: ti dà tutto pronto, scrivi tu. Sono tre cose, nell'ordine:
+
+1. **Manda i branch su Azure.** Il comando da copiare per ogni repo. Quando il branch è arrivato la pagina se ne accorge e lo segna.
+2. **Apri le PR.** Per ogni repo il titolo e la descrizione, ognuno con il suo «Copia»: cosa cambia, perché così, come è stato provato, cosa guardare in
+   review, gli accordi tra backend e frontend. Ne vedi l'inizio, «Leggi tutto» lo apre; la copia prende sempre tutto. «Apri la pagina della PR» porta alla pagina di Azure con i due branch già scelti: incolli e crei tu.
+3. **Scrivi nel task.** Il commento da incollare e il link al task: cosa funziona, cosa avete deciso, dove si trova. Lo stato lo cambi tu.
+
+Le caselle «Fatta» servono a te e restano nel tuo browser. Sotto c'è cosa è stato controllato, cosa dire a chi fa la review e quali schermate
+riguardare. Se manca una prova i testi lo dicono («da provare»); quando la confermi si aggiornano. **«Ho fatto, chiudi»** chiude il piano, che
+resta come scheda, con questi testi. Per un piano che corregge solo dei dati ci sono gli script e il commento per il task.
+
+I link ad Azure nascono dal remote git; se organizzazione o progetto non sono quelli giusti, vedi `overrides.azure` in «Casi simili».
+
+### Se volete che scriva lui
+
+Vale solo se il team mette `"azureWrite": true` in `.plans/config.json`: allora in fondo compare «Scrivi su Azure».
 
 Prima di scrivere, la pagina mostra i testi: il commento per il ticket e una PR per repo, con branch di partenza e di
 arrivo. **«Scrivi su Azure»** poi, nell'ordine:
@@ -356,7 +373,7 @@ arrivo. **«Scrivi su Azure»** poi, nell'ordine:
 Non cambia lo stato del ticket, non pubblica e non unisce le PR. Parte solo dal tuo clic, con i testi che hai appena
 riletto: nessun agente può farlo. Se si ferma a metà ti dice cosa ha già fatto, e «Riprova» continua da lì.
 Se esiste già una PR aperta da quel branch usa quella. Azure accetta 4000 caratteri: gli ultimi paragrafi restano nel
-piano. Preferisci farlo a mano? «Copia il testo», poi «L'ho fatto a mano».
+piano. Preferisci farlo a mano? I testi si copiano lo stesso, poi «L'ho fatto a mano».
 
 ## Col senno di poi
 

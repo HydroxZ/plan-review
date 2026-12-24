@@ -51,7 +51,7 @@ If the tool says the stack is not calibrated, tell the user to run /plan calibra
 ## Details that matter
 - A todo that only checks and changes no file needs "verifyOnly": true. Every criterion should have a test with "run".
 - "screens" when you know the real screen: [{ "id": "S1", "title": "Scheda cliente", "items": [{ "kind":
-  "field|button|alert|modal|text|list", "label": "…", "state": "same|new|changed|removed", "columns": [{ label, state }] }] }].
+  "field|button|alert|modal|text|list", "label": "…", "was": "the label today, if it changes", "state": "same|new|changed|removed", "columns": [{ label, state }] }] }].
 - Old logic in an entity: plan_legacy_scan before deciding, and respect confirmed business rules.
 
 When done: plan_open, then give the user the URL and at most 5 lines: what the page asks them.

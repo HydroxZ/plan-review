@@ -3,7 +3,7 @@
 import http from "node:http";
 import { randomBytes } from "node:crypto";
 import { bus, planDir, loadPlan, loadState, updateState, todoState, loadRun, loadProposal, closeProposal } from "./store.mjs";
-import { planData, renderHtml, archiveHtml, writeFeedback, writeStatic } from "./render.mjs";
+import { planData, renderHtml, archiveHtml, askHtml, writeFeedback, writeStatic } from "./render.mjs";
 import { answerQuestion } from "./questions.mjs";
 import { archive, laterTouches, reviewPlan, followUp } from "./journey.mjs";
 import { publishPreview, publishPlan, closePlan, refreshPrs } from "./publish.mjs";
@@ -39,6 +39,7 @@ import { loadOutcome } from "./outcome.mjs";
  *   comment({ id, cid }) → void                    answers a comment, live · stopComment({ cid })
  *   run({ id, only }) → void                       starts the orchestrator
  *   stop({ id }) → void
+ *   ask({ text }) → { key } | { plan }             a request written in the page · reask, stopAsk, askView, asks
  *   say({ id, todo, text }) → true when the agent at work got it
  *   azure() → an azure.mjs client over opencode's MCP server, or null
  */
@@ -85,7 +86,7 @@ export function startServer({ root, port = 7420, token = randomBytes(12).toStrin
       const method = req.method;
 
       if (method === "GET" && parts.length === 0) {
-        return html(res, archiveHtml(await archive(root), { token }));
+        return html(res, archiveHtml(await archive(root), { token, asks: agent?.asks?.() ?? [], agents: !!agent?.ask }));
       }
       if (method === "GET" && parts[0] === "plans" && parts[1]) {
         look(parts[1], 50);
@@ -94,11 +95,24 @@ export function startServer({ root, port = 7420, token = randomBytes(12).toStrin
       if (method === "GET" && parts[0] === "api" && parts[1] === "events") {
         res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive" });
         const send = (type) => (data) => res.write(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`);
-        const on = ["change", "log", "toast", "note", "work", "blast"].map((type) => [type, send(type)]);
+        const on = ["change", "log", "toast", "note", "work", "blast", "ask"].map((type) => [type, send(type)]);
         for (const [type, fn] of on) bus.on(type, fn);
         const ping = setInterval(() => res.write(": ping\n\n"), 25_000);
         req.on("close", () => { clearInterval(ping); for (const [type, fn] of on) bus.off(type, fn); });
         return res.write(": ok\n\n");
+      }
+      if (parts[0] === "ask" && parts[1] && method === "GET") { // a request that has no plan yet
+        const a = agent?.askView?.(parts[1]); if (a && !a.plan) return html(res, askHtml(a, live));
+        res.writeHead(302, { location: `/${a?.plan ? `plans/${encodeURIComponent(a.plan)}` : ""}?t=${token}` }); return res.end();
+      }
+      if (parts[0] === "api" && parts[1] === "ask") {
+        if (!agent?.ask) return json(res, 501, { error: "Per iniziare da qui serve opencode aperto. Altrimenti scrivi /plan e la richiesta in opencode" });
+        if (method === "GET") { const a = agent.askView(parts[2]); return json(res, a ? 200 : 404, a ?? { error: "richiesta non trovata" }); }
+        const body = await readBody(req), text = String(body.text ?? "").trim();
+        if (parts[3] === "stop") { await agent.stopAsk({ key: parts[2] }); return json(res, 200, { ok: true }); }
+        if (!text) return json(res, 400, { error: "Scrivi cosa ti serve" });
+        if (!parts[2]) return json(res, 202, await agent.ask({ text }));
+        await agent.reask({ key: parts[2], text }); return json(res, 202, { ok: true });
       }
       if (parts[0] !== "api" || parts[1] !== "plans" || !parts[2]) return json(res, 404, { error: "non trovato" });
       const id = parts[2];

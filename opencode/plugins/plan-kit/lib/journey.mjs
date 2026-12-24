@@ -35,12 +35,12 @@ export function stopsOf(root, plan, state) {
     const prop = (state.proposals ?? []).find((p) => p.status === "open" && p.target === t.id);
     if (!["failed", "blocked"].includes(ts.status)) continue;
     const base = { todo: t.id, proposal: prop?.id, output: f?.excerpt }, fresh = ts.saved ? ["fresh"] : [];
-    if (prop) out.push({ ...base, title: `“${t.text}”: c'è una correzione pronta`, text: prop.title, choices: ["apply", "skip"] });
-    else if (ts.status === "blocked") out.push({ ...base, title: `“${t.text}” aspetta una tua decisione`, text: ts.blocked?.reason, choices: ["fix", "retry", ...fresh, "skip"] });
-    else if (["incomplete", "error"].includes(f?.kind)) out.push({ ...base, title: `“${t.text}” si è interrotto`, text: `${f.kind === "error" ? "La sessione dell'agente è caduta." : "L'agente si è fermato senza chiudere il passo."}${ts.saved ? " Il lavoro fatto è al sicuro: riprendo da lì." : ""}`, choices: ["resume", ...fresh, "skip"] });
-    else if (f?.kind === "allowlist") out.push({ ...base, title: `“${t.text}” deve toccare ${f.files.length === 1 ? "un file non previsto" : `${f.files.length} file non previsti`}`, text: `${f.files.slice(0, 4).join(", ")}${f.files.length > 4 ? "…" : ""}. Lo aggiungo al piano?${ts.saved ? " Il lavoro fatto è al sicuro." : ""}`, choices: ["allow", "retry", ...fresh, "skip"] });
-    else if (f?.kind === "empty") out.push({ ...base, title: `“${t.text}”: l'agente dice fatto, ma non ha cambiato niente`, text: "Se il lavoro c'era già, salta il passo. Altrimenti riprova con una nota.", choices: ["retry", "skip"] });
-    else out.push({ ...base, title: `“${t.text}” non passa il controllo`, text: f?.command ? `Il comando «${(t.doneWhen ?? []).find((d) => d.run === f.command)?.label ?? clip(f.command, 80)}» fallisce dopo ${ts.attempts ?? 0} tentativi.` : f?.kind === "rules" ? "Il codice scritto viola una regola di dominio." : f?.excerpt ? clip(f.excerpt, 200) : "L'agente si è fermato prima di finire.", choices: ["fix", "retry", ...fresh, "skip"] });
+    if (prop) out.push({ ...base, title: `«${t.text}»: c'è una correzione pronta`, text: prop.title, choices: ["apply", "skip"] });
+    else if (ts.status === "blocked") out.push({ ...base, title: `«${t.text}» aspetta una tua decisione`, text: ts.blocked?.reason, choices: ["fix", "retry", ...fresh, "skip"] });
+    else if (["incomplete", "error"].includes(f?.kind)) out.push({ ...base, title: `«${t.text}» si è interrotto`, text: `${f.kind === "error" ? "La sessione dell'agente è caduta." : "L'agente si è fermato senza chiudere il passo."}${ts.saved ? " Il lavoro fatto è al sicuro: riprendo da lì." : ""}`, choices: ["resume", ...fresh, "skip"] });
+    else if (f?.kind === "allowlist") out.push({ ...base, title: `«${t.text}» deve toccare ${f.files.length === 1 ? "un file non previsto" : `${f.files.length} file non previsti`}`, text: `${f.files.slice(0, 4).join(", ")}${f.files.length > 4 ? "…" : ""}. Lo aggiungo al piano?${ts.saved ? " Il lavoro fatto è al sicuro." : ""}`, choices: ["allow", "retry", ...fresh, "skip"] });
+    else if (f?.kind === "empty") out.push({ ...base, title: `«${t.text}»: l'agente dice fatto, ma non ha cambiato niente`, text: "Se il lavoro c'era già, salta il passo. Altrimenti riprova con una nota.", choices: ["retry", "skip"] });
+    else out.push({ ...base, title: `«${t.text}» non passa il controllo`, text: f?.command ? `Il comando «${(t.doneWhen ?? []).find((d) => d.run === f.command)?.label ?? clip(f.command, 80)}» fallisce dopo ${ts.attempts ?? 0} tentativi.` : f?.kind === "rules" ? "Il codice scritto viola una regola di dominio." : f?.excerpt ? clip(f.excerpt, 200) : "L'agente si è fermato prima di finire.", choices: ["fix", "retry", ...fresh, "skip"] });
   }
   if (ex.status === "running") return out;
   if (ex.status === "interrupted" && !ex.problems?.length) out.push({ title: "Il lavoro si è interrotto a metà", text: "opencode è stato chiuso mentre gli agenti lavoravano. I passi finiti restano; quello a metà riprende da dove era.", choices: ["resume"] });
@@ -123,8 +123,8 @@ export async function archive(root) {
         const q = questionsOf(plan).filter((x) => x.open).length;
         chip = "Tocca a te"; text = q ? `Aspetta ${q === 1 ? "una risposta" : `${q} risposte`}` : plan.todos?.length || plan.data?.length ? "Aspetta il tuo ok" : "Da completare";
       } else if (m === "follow") {
-        const stops = stopsOf(root, plan, state).length, done = (plan.todos ?? []).filter((t) => ["done", "skipped"].includes(todoState(state, t.id).status)).length;
-        chip = stops ? "Tocca a te" : state.execution?.status === "running" ? "In corso" : "Fermo"; text = state.execution?.status === "paused" ? `In pausa: ${done} passi su ${(plan.todos ?? []).length}` : state.execution?.status === "interrupted" ? `Interrotto a metà: ${done} passi su ${(plan.todos ?? []).length}` : stops ? "Un passo aspetta una risposta" : `${done} passi su ${(plan.todos ?? []).length}`; at = state.execution?.startedAt ?? at;
+        const stops = stopsOf(root, plan, state).length, done = (plan.todos ?? []).filter((t) => ["done", "skipped"].includes(todoState(state, t.id).status)).length, steps = `${done} ${done === 1 ? "passo" : "passi"} su ${(plan.todos ?? []).length}`;
+        chip = stops ? "Tocca a te" : state.execution?.status === "running" ? "In corso" : "Fermo"; text = state.execution?.status === "paused" ? `In pausa: ${steps}` : state.execution?.status === "interrupted" ? `Interrotto a metà: ${steps}` : stops ? "Un passo aspetta una risposta" : steps; at = state.execution?.startedAt ?? at;
       } else if (m === "close") { chip = "Tocca a te"; text = "Finito: controlla il risultato"; at = state.execution?.finishedAt ?? at; }
       else {
         const late = (await laterTouches(root, id)).filter((t) => t.fresh); at = outcome.closedAt;
