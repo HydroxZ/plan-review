@@ -38,6 +38,7 @@ opencode/plugins/plan-kit/
     contract.mjs, zod.mjs         DTO Java contro gli schemi zod (risposte e form), nel processo a parte; zod.mjs li legge dal testo
     assembler.mjs                 chi costruisce e chi legge un DTO in Java, e quali campi riempie (setter, builder, MapStruct…)
     dml.mjs                       bonifica dei dati: dalle regole del piano agli script per PostgreSQL e Db2, e i conteggi incollati
+    db.mjs                        database via MCP, in sola lettura: controllo delle query, collegamenti, conteggio
     insight.mjs                   schermate, rischio, regole legacy, idee di template
     checks.mjs, rules.mjs, drift.mjs   prove, regole Semgrep, controllo drift
   playbooks/*.md                  istruzioni che plan_go dà all'agente, una per caso (nuovo, modifica, calibra…)
@@ -79,8 +80,9 @@ docs/                             configurazione, prompt, guida
   ogni modifica anche su un repo vero da migliaia di file.
 - **I token si contano, non si limitano.** Una sessione nuova di plan-kit passa da `openSession` e `waitFor`, che la contano. Dei
   totali di opencode si tiene l'ultimo valore per sessione: rileggerlo non deve contarlo due volte.
-- **Nessuno si collega a un database.** L'agente descrive le regole, `dml.mjs` scrive gli script, li lancia una persona. Uno script
-  nuovo salva prima i valori vecchi, ha un limite di righe, controlla alla fine e si può annullare. Dei risultati incollati si
+- **I database si leggono soltanto.** Le query degli agenti passano da `sqlCallProblem` prima di partire; il conteggio lo lancia `db.mjs`
+  dal server MCP, così le righe non vanno al modello. L'agente descrive le regole, `dml.mjs` scrive gli script, li lancia una persona. Uno script
+  nuovo salva prima i valori vecchi, ha un limite di righe, controlla alla fine e si può annullare. Dei risultati si
   tengono i conteggi e la forma degli esempi (`cover`), mai i valori.
 - **Ogni comando preso dal piano** passa da `commandProblem()` prima di partire ed è parte dell'ok dell'utente.
 - **Niente dati sensibili su disco:** niente token (la chiave della pagina locale sta fuori dai repo, vedi `pageKey`), niente URL con credenziali. Dai commenti di review

@@ -160,6 +160,9 @@ Altre opzioni:
   Valori: `idea`, `vscode`, `vscode-insiders`, `cursor`.
 - `ideaPath`: dov'è IntelliJ, solo se non viene trovato da solo (PATH, Toolbox, cartelle di installazione). Per esempio
   `"C:/Program Files/JetBrains/IntelliJ IDEA/bin/idea64.exe"`.
+- `database`: quale server MCP usare per contare le righe di una bonifica, se ne avete più d'uno o se plan-kit non lo riconosce dal
+  nome. Per esempio `{ "postgres": "pg_collaudo", "db2": "db2_read" }`: basta una parte del nome dello strumento. Senza, li trova da
+  solo e se sono più di uno chiede. Meglio indicare il collaudo.
 - `blast`: la ricerca «Dove si sente». `false` la spegne; `{ "timeout": 180 }` cambia il tempo massimo in secondi (90).
 
 Le stesse opzioni si possono passare come `options` del plugin in `opencode.json`. Se ci sono entrambe, vince
@@ -178,7 +181,8 @@ Sono già nei file in `.opencode\agents\`:
 
 In più, il plugin controlla ogni richiesta di permesso dei propri agenti e rifiuta, qualunque cosa dica il prompt:
 - gli strumenti MCP che scrivono (Azure DevOps o altri);
-- i programmi che aprono un database (`psql`, `db2`, `clpplus`, `sqlplus`…) e gli strumenti MCP che eseguono SQL;
+- i programmi che aprono un database (`psql`, `db2`, `clpplus`, `sqlplus`…) e ogni query di un server MCP che non sia di sola lettura
+  (`SELECT`, `WITH`, `EXPLAIN`…), compresi `SELECT … INTO`, `FOR UPDATE` e le funzioni che cambiano qualcosa;
 - i comandi che escono dal PC: `az`, `gh`, `curl`, `git push`, `npm publish`, `mvn deploy` e simili.
 
 Lo stesso blocco vale per i comandi scritti nel piano (controlli, test, prove), che lancia plan-kit: un piano che ne
@@ -186,8 +190,9 @@ contiene uno vietato viene rifiutato. Prima del tuo ok partono da soli solo i co
 L'elenco completo è nella pagina, sopra «Approva»: se un agente cambia un comando dopo, serve un nuovo ok. I piani
 approvati con una versione precedente restano validi finché non li riapprovi.
 
-**Database:** per le bonifiche plan-kit scrive gli script e basta, li lancia una persona (vedi GUIDA). Se avete un server MCP per
-PostgreSQL o Db2, dategli comunque un utente di sola lettura.
+**Database:** per le bonifiche plan-kit scrive gli script e basta, li lancia una persona (vedi GUIDA). Dal server MCP del
+database plan-kit e i suoi agenti leggono soltanto. Il controllo guarda il testo della query e ferma gli errori, ma la garanzia vera è
+**un utente di sola lettura** sul server MCP. Vale solo per gli agenti di plan-kit: gli altri di opencode restano come li avete.
 
 È una protezione dagli errori, non una sandbox: `plan-worker` lancia build e test, e uno script del repo può fare quello
 che può fare il tuo utente. Per una garanzia vera date all'MCP un login Azure DevOps **di sola lettura**.

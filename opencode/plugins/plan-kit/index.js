@@ -46,6 +46,7 @@ export default {
       blast: o.blast === false ? false : { timeoutMs: (Number(o.blast?.timeout) || 90) * 1000 }, // seconds; it runs aside and nothing waits for it
       editor: o.editor,                   // default { be: "idea", fe: "vscode" }; or one for all: "vscode" | "vscode-insiders" | "cursor" | "idea"
       ideaPath: o.ideaPath,               // only when IntelliJ is not found by itself
+      database: o.database ?? {},         // { postgres, db2 }: name of the MCP tool or server that counts, when there is more than one
       sketches: o.sketches !== false,     // a small drawing of every step before the yes; false: only with the button
       models: o.models ?? {}, // { worker, escalate, checker, fixer, guide, sketch } as "provider/model"
     };
@@ -131,8 +132,16 @@ export default {
       try { const list = await ctx.tool.list?.(); return list?.length ? K.mcpAzure(list, context) : null; } catch { return null; }
     };
 
+    // The search of a clean-up, run by this code through the database's MCP server: no tokens, and the rows stay out of the model.
+    const countData = async ({ id, bid, via, remember }, context = lastContext) => {
+      const r = await K.countData(root, id, bid, { tools: (await ctx.tool.list?.()) ?? [], context, via, remember, prefer: opts.database });
+      if (r.via) { K.writeStatic(root, id); K.bus.emit("change", { id }); }
+      return r;
+    };
+
     // ---------- agent actions behind the HTML buttons
     const agentApi = {
+      count: countData,
       async start({ id, kind, target, text: note, touches }) {
         const plan = K.loadPlan(root, id);
         const LABEL = { check: "Verifica", fix: "Correzione del piano", alt: "Alternativa a", update: "Aggiornamento dal piano", cover: "Punti fuori dal piano" };
@@ -349,7 +358,11 @@ export default {
     });
 
     // ---------- tool activity → live log in the HTML (no extra tokens)
-    await ctx.tool.hook("execute.before", (e) => { try { const t = tracked.get(e.sessionID); t?.unit?.saw({ ...e, status: "running" }); t?.feed?.tool(e, "running"); } catch { /* the page must never stop the work */ } });
+    await ctx.tool.hook("execute.before", (e) => {
+      // A query to a database is read before it leaves. Throwing refuses that call alone.
+      const why = tracked.has(e.sessionID) || String(e.agent ?? "").startsWith("plan-") ? K.sqlCallProblem(e) : null; if (why) throw new Error(why);
+      try { const t = tracked.get(e.sessionID); t?.unit?.saw({ ...e, status: "running" }); t?.feed?.tool(e, "running"); } catch { /* the page must never stop the work */ }
+    });
     await ctx.tool.hook("execute.after", (e) => {
       const t = tracked.get(e.sessionID); if (!t) heard(e.sessionID);
       try { t?.unit?.saw(e); t?.feed?.tool(e, e.status === "error" ? "error" : "ok"); } catch { /* idem */ }
@@ -681,6 +694,17 @@ export default {
 
       add("plan_contract", "Check that what the Java DTOs of the plan become in JSON passes the zod schemas that parse it, and that forms send what the backend takes (no AI). Each difference comes with its fix.", planProp, ["plan"],
         async ({ plan }) => K.formatContract(await K.runContractCheck(root, plan, { wait: 25_000 })));
+
+      add("plan_count", "Run the search of the plan's data clean-ups (\"data\") on the team's database, through its MCP server: how many rows each rule finds. No AI, read only, values covered. via: which connection, only when it asks.", { ...planProp, via: { type: "string" } }, ["plan"],
+        async ({ plan, via }, context) => {
+          const list = K.loadPlan(root, plan).data ?? []; if (!list.length) return "This plan has no data to clean.";
+          for (const b of list) {
+            const r = await countData({ id: plan, bid: b.id, via, remember: true }, context);
+            if (r.none) return `No MCP connection for ${r.none} in opencode: the user counts by hand from the page. Go on.`;
+            if (r.choose) return `More than one connection for ${b.db}: ${r.choose.join(", ")}. Ask the user which one (a test database rather than production), then call again with via.`;
+          }
+          return K.formatCounts(root, plan);
+        });
 
       add("plan_blast", "Who uses what a plan changes (no AI): from Java DTO and endpoint to the React calls, components and pages, and which of those places the plan leaves out. Give plan; or ask about one thing: dto (+field), endpoint (\"GET /customers/{id}\"), or repo+file+symbol. Works on big repos; if it takes long it goes on aside.",
         { plan: { type: "string" }, dto: { type: "string" }, field: { type: "string" }, endpoint: { type: "string" }, repo: { type: "string" }, file: { type: "string" }, symbol: { type: "string" } }, [],

@@ -1,6 +1,6 @@
 // Cleaning data in a database. The plan says what is wrong and how it becomes right (trim, replace, empty…); the SQL is written
-// here, for PostgreSQL and for Db2, never by an agent. plan-kit never connects to a database: it prepares four files, the user
-// runs the search, pastes the counts in the page, and whoever does it as usual runs the fix.
+// here, for PostgreSQL and for Db2, never by an agent. plan-kit changes nothing in a database: it prepares four files, counts through
+// the team's MCP server (db.mjs) or reads the counts the user pastes, and whoever does it as usual runs the fix.
 //
 // "data": [{ "id": "B1", "db": "postgres" | "db2", "title": "…", "table": "crm.customer", "key": ["id"], "only": "status = 'A'",
 //   "rules": [{ "id": "R1", "text": "Spazi e maiuscole", "column": "email", "fix": ["trim", "lower"] }, …],
@@ -90,7 +90,7 @@ export function dataScripts(plan, b, { max = null } = {}) {
   const head = (what, more = []) => [`-- ${what}`, `-- Piano ${plan.id} · ${String(b.title ?? T).replace(/[\r\n;]+/g, " ")} · ${DBS[b.db]} · tabella ${T}`, ...more.map((x) => `-- ${x}`), ""].join("\n");
   const left = (b.leave ?? []).map((l) => ({ ...l, cond: `${only}(${l.where}) AND CASE WHEN ${rules.map((r) => r.where).join(" OR ")} THEN 1 ELSE 0 END = 0` }));
 
-  const search = [head("CERCA: conta e basta, non cambia niente", ["Incolla il risultato nella pagina del piano."]),
+  const search = [head("CERCA: conta e basta, non cambia niente", ["Se la lanci a mano, incolla il risultato nella pagina del piano."]),
     [...rules.map((r) => `SELECT '${r.id}' AS regola, COUNT(*) AS righe, ${pair(r)} AS esempio FROM ${T} WHERE ${only}${r.where}`),
       ...left.map((l) => `SELECT '${l.id}', COUNT(*), MIN('[' || ${text(l.column)} || ']') FROM ${T} WHERE ${l.cond}`),
       `SELECT 'DA_CORREGGERE', COUNT(*), CAST(NULL AS VARCHAR(200)) FROM ${T} WHERE ${where}`,
@@ -136,27 +136,36 @@ export function cover(b, r, v) {
   return known.includes(v) ? v : v.replace(/\p{Lu}/gu, "X").replace(/\p{L}/gu, (c) => (c === "X" ? "X" : "x")).replace(/\d/g, "0").slice(0, 60);
 }
 export function readCounts(b, text) {
-  const ids = [...(b.rules ?? []), ...(b.leave ?? [])].map((r) => r.id), want = [...ids, "DA_CORREGGERE", "IN_TABELLA"], rows = {};
+  const got = [];
   for (const line of String(text ?? "").split(/\r?\n/)) {
     const m = line.match(/^[\s|"']*([A-Za-z_]\w*)["']?\s*[\t|,; ]\s*["']?(\d[\d.' ]*?)["']?\s*(?:[\t|,; ]\s*(.*?))?[\s|]*$/); if (!m) continue;
-    const id = want.find((x) => x.toLowerCase() === m[1].toLowerCase()); if (!id) continue;
-    const ex = (m[3] ?? "").trim().replace(/^"(.*)"$/s, "$1").replace(/""/g, '"').match(/^\[(.*?)\](?: -> \[(.*)\])?$/s);
+    got.push([m[1], Number(m[2].replace(/\D/g, "")), (m[3] ?? "").trim().replace(/^"(.*)"$/s, "$1").replace(/""/g, '"')]);
+  }
+  return countsFrom(b, got);
+}
+// list: [rule, how many, example]
+export function countsFrom(b, list) {
+  const want = [...[...(b.rules ?? []), ...(b.leave ?? [])].map((r) => r.id), "DA_CORREGGERE", "IN_TABELLA"], rows = {};
+  for (const [name, n, example] of list) {
+    const id = want.find((x) => x.toLowerCase() === String(name).toLowerCase()); if (!id) continue;
+    const ex = String(example ?? "").match(/^\[(.*?)\](?: -> \[(.*)\])?$/s);
     const rule = [...(b.rules ?? []), ...(b.leave ?? [])].find((r) => r.id === id);
-    rows[id] = { n: Number(m[2].replace(/\D/g, "")), ...(ex ? { before: cover(b, rule, ex[1]), ...(ex[2] !== undefined ? { after: cover(b, rule, ex[2]) } : {}) } : {}) };
+    rows[id] = { n, ...(ex ? { before: cover(b, rule, ex[1]), ...(ex[2] !== undefined ? { after: cover(b, rule, ex[2]) } : {}) } : {}) };
   }
   const miss = want.filter((x) => !rows[x]); if (miss.length) throw new Error(miss.length === want.length ? "Non riconosco il risultato: incolla tutte le righe che dà la ricerca, colonne «regola», «righe» ed «esempio»." : `Mancano delle righe: ${miss.join(", ")}`);
   return { rows, found: rows.DA_CORREGGERE.n, total: rows.IN_TABELLA.n };
 }
-export function saveCounts(root, id, bid, text) {
+// counts: the pasted text, or what db.mjs already read; via: the connection that counted
+export function saveCounts(root, id, bid, counts, { via } = {}) {
   const plan = loadPlan(root, id), b = (plan.data ?? []).find((x) => x.id === bid); if (!b) throw new Error(`bonifica ${bid} sconosciuta`);
-  const res = { ...readCounts(b, text), at: now(), for: JSON.stringify([b.db, b.table, b.only, b.rules, b.leave]) };
+  const res = { ...(typeof counts === "string" ? readCounts(b, counts) : counts), ...(via ? { via } : {}), at: now(), for: JSON.stringify([b.db, b.table, b.only, b.rules, b.leave]) };
   updateState(root, id, (s) => { s.data = { ...s.data, [bid]: res }; }); writeData(root, id); return res;
 }
 const countsOf = (state, b) => { const c = state.data?.[b.id]; return c && c.for === JSON.stringify([b.db, b.table, b.only, b.rules, b.leave]) ? c : null; }; // counted with other rules: count again
 const PARTS = ["cerca", "correggi", "verifica", "torna-indietro"], fileName = (b, part) => `${b.id}-${PARTS.indexOf(part) + 1}-${part}.sql`;
 export const dataDir = (root, id) => path.join(planDir(root, id), "dati");
 export function dataView(root, plan, state) {
-  return (plan.data ?? []).map((b) => { const c = countsOf(state, b); let sql = null; try { sql = dataScripts(plan, b, { max: c ? c.found : null }); } catch { /* the plan says what is wrong */ } return { id: b.id, title: b.title ?? b.table, db: DBS[b.db], table: b.table, rules: (b.rules ?? []).map((r) => ({ id: r.id, text: r.text })), leave: (b.leave ?? []).map((l) => ({ id: l.id, text: l.text })), counts: c ? { rows: c.rows, found: c.found, total: c.total, at: c.at } : null, sql }; });
+  return (plan.data ?? []).map((b) => { const c = countsOf(state, b); let sql = null; try { sql = dataScripts(plan, b, { max: c ? c.found : null }); } catch { /* the plan says what is wrong */ } return { id: b.id, title: b.title ?? b.table, db: DBS[b.db], table: b.table, rules: (b.rules ?? []).map((r) => ({ id: r.id, text: r.text })), leave: (b.leave ?? []).map((l) => ({ id: l.id, text: l.text })), counts: c ? { rows: c.rows, found: c.found, total: c.total, at: c.at, via: c.via } : null, sql }; });
 }
 // The files, beside the plan. Written again when the counts change.
 export function writeData(root, id) {

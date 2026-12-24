@@ -2,6 +2,7 @@ export * from "./util.mjs";
 export * from "./store.mjs";
 export * from "./validate.mjs";
 export * from "./dml.mjs";
+export * from "./db.mjs";
 export * from "./packet.mjs";
 export * from "./patch.mjs";
 export * from "./git.mjs";

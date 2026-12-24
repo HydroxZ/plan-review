@@ -5,6 +5,7 @@ import path from "node:path";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import { dataProblems, dataScripts, readCounts } from "../lib/dml.mjs";
+import { readOnlyProblem, rowsOf } from "../lib/db.mjs";
 
 const { PGlite } = await import(pathToFileURL(createRequire(path.resolve(process.argv[2] ?? ".", "x.js")).resolve("@electric-sql/pglite")).href);
 const db = new PGlite(), run = (sql) => db.exec(sql), rows = async (sql) => (await db.query(sql)).rows;
@@ -12,7 +13,10 @@ await run(`CREATE SCHEMA crm; CREATE TABLE crm.customer (id bigint PRIMARY KEY, 
 INSERT INTO crm.customer VALUES (1,' Mario@ACME.it','A','IT','it'), (2,'info@bianchi,it','A','IT','it'), (3,'n/a','A','IT','it'), (4,'ok@ok.it','A','IT','it'), (5,'senza','A','IT','it'),
   (6,' X@Y.it ','X','IT','it'), (7,'a@b.it ','A','Italia',NULL), (8,NULL,'A','Francia','fr'), (9,' O''Neil,x@A.it','A','IT','it')`);
 const all = () => rows("SELECT id, email, country, lang FROM crm.customer ORDER BY id"), before = await all();
-const count = async (plan, b) => readCounts(b, (await run(dataScripts(plan, b).cerca)).at(-1).rows.map((r) => `${r.regola}\t${r.righe}\t${r.esempio ?? ""}`).join("\n"));
+const count = async (plan, b) => {
+  const sql = dataScripts(plan, b).cerca, list = (await run(sql)).at(-1).rows, pasted = readCounts(b, list.map((r) => `${r.regola}\t${r.righe}\t${r.esempio ?? ""}`).join("\n"));
+  assert.equal(readOnlyProblem(sql.replace(/^SET.*$/m, "")), null); assert.deepEqual(rowsOf(b, { output: list }), pasted, "incollato o letto dal database, è lo stesso conteggio"); return pasted;
+};
 const b = { id: "B1", db: "postgres", table: "crm.customer", key: ["id"], only: "status <> 'X'", rules: [
   { id: "R1", text: "spazi e maiuscole", column: "email", fix: ["trim", "lower"] }, { id: "R2", text: "virgola", column: "email", fix: "replace", from: ",", to: "." },
   { id: "R3", text: "finti", column: "email", fix: "clear", values: ["n/a", "-"] }, { id: "R4", text: "paese", column: "country", fix: "map", values: { Italia: "IT", Francia: "FR" } },

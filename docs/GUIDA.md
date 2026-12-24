@@ -228,12 +228,15 @@ perdere, e sotto c'è scritto quali classi lo usano. Dove il codice non basta pe
 ## Correggere i dati nel database (bonifiche)
 
 Scrivi per esempio `/plan bonifica le email dei clienti: spazi, maiuscole, virgole al posto del punto, valori finti come n/a`. L'agente
-descrive **cosa non va e come si corregge**; gli script li scrive il codice, per **PostgreSQL** o per **Db2**. plan-kit non si collega
-al database e gli agenti non possono farlo: li lancia una persona.
+descrive **cosa non va e come si corregge**; gli script li scrive il codice, per **PostgreSQL** o per **Db2**. Se in opencode avete
+un server MCP per il database, l'agente può guardare i dati con delle SELECT mentre analizza. Tutto il resto viene rifiutato: gli
+script che correggono li lancia una persona.
 
-1. **Conta.** Dalla pagina copi la ricerca e la lanci nel tuo programma (DBeaver, psql, CLP…). Non cambia niente.
-2. **Incolla il risultato.** Vedi quante righe per ogni regola, un esempio prima e dopo, e quelle che non si sanno correggere. Degli
-   esempi resta solo la forma (`Xxxxx@XXXX.xx`): nel piano non finiscono dati delle persone.
+1. **Conta.** Lo fa già l'agente quando scrive il piano; dalla pagina si rifà con «Conta adesso». La ricerca parte dal vostro MCP ma la
+   legge il codice, non il modello: zero token, e le righe non escono. Se avete più collegamenti (collaudo e produzione) ti chiede
+   quale. Senza MCP copi la ricerca, la lanci nel tuo programma e incolli il risultato.
+2. **Guarda.** Quante righe per ogni regola, un esempio prima e dopo, e quelle che non si sanno correggere. Degli esempi resta solo
+   la forma (`Xxxxx@XXXX.xx`): nel piano non finiscono dati delle persone.
 3. **Approva.** Vale per queste regole: se un agente ne cambia una servono un nuovo ok e un nuovo conteggio.
 4. **Lancia gli script**, in `.plans/<id>/dati`: `correggi`, poi `verifica`. Se serve, `torna-indietro`.
 
@@ -243,7 +246,10 @@ Lanciato due volte, la seconda si ferma perché la tabella c'è già. `torna-ind
 
 - **Db2**: lancialo senza commit automatico, come scritto in cima al file. Se si ferma, il comando subito dopo deve essere
   `db2 rollback`: qualunque altro, con il commit automatico acceso, confermerebbe quello che è rimasto a metà.
-- **Il conteggio vale per un database.** Per collaudo e produzione rifai la ricerca: il limite di righe cambia.
+- **Il conteggio vale per un database.** Per collaudo e produzione rifai la ricerca: il limite di righe cambia. La pagina scrive con
+  quale collegamento ha contato.
+- **Quello che l'agente legge con le sue SELECT va al modello**, come con ogni strumento MCP. Ha l'ordine di contare e raggruppare invece
+  di leggere righe e dati personali, ma è un'istruzione, non un blocco. Se non deve vedere certi dati, toglieteli all'utente dell'MCP.
 - La ricerca legge tutta la tabella una volta per regola: su tabelle molto grandi lanciala quando dà meno fastidio.
 - Gli script per PostgreSQL sono provati su un PostgreSQL vero (`test/dml-postgres.mjs`). Quelli per Db2 seguono la documentazione IBM
   ma non sono mai stati eseguiti: **la prima volta provali in collaudo**, compreso `torna-indietro`.

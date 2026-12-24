@@ -224,8 +224,9 @@ export function startServer({ root, port = 7420, token = randomBytes(12).toStrin
           return json(res, 202, { ok: true });
         case "contract":
           return json(res, 200, await runContractCheck(root, id, { wait: 25_000 }));
-        case "counts": { // what the search found, pasted by the user
-          const r = saveCounts(root, id, rest[1], body.text);
+        case "counts": { // what the search found: run through the MCP server, or pasted by the user
+          if (rest[2] === "run") return agent?.count ? json(res, 200, await agent.count({ id, bid: rest[1], via: body.via })) : json(res, 409, { error: "il conteggio automatico c'è solo con opencode aperto" });
+          const r = saveCounts(root, id, rest[1], String(body.text ?? ""));
           return json(res, 200, { found: r.found, total: r.total });
         }
         case "business": {
