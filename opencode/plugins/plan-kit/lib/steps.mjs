@@ -27,6 +27,8 @@ async function commitsOf(dir, id, tid, base) {
   }
   return out;
 }
+// A line of code as it is, indentation included (clip() would trim it).
+const row = (l) => { const s = l.replace(/\r$/, ""); return s.length > 400 ? s.slice(0, 399) + "…" : s; };
 export function parseDiff(text) {
   const files = [];
   for (const part of text.split(/^diff --git /m).slice(1)) {
@@ -41,7 +43,7 @@ export function parseDiff(text) {
       if (h) { inside = true; n = Number(h[1]); f.at ??= n; if (f.lines.length < MAX_LINES) f.lines.push(["@", n, clip(h[2], 100)]); continue; }
       if (!inside || !/^[-+ ]/.test(l)) continue;
       if (l[0] === "+") f.add++; else if (l[0] === "-") f.del++;
-      if (f.lines.length < MAX_LINES) f.lines.push([l[0], l[0] === "-" ? null : n, clip(l.slice(1), 400)]); else f.more++;
+      if (f.lines.length < MAX_LINES) f.lines.push([l[0], l[0] === "-" ? null : n, row(l.slice(1))]); else f.more++;
       if (l[0] !== "-") n++;
     }
     f.path ||= lines[0].match(/ b\/(.*)$/)?.[1] ?? "";

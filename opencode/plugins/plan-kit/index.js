@@ -43,7 +43,8 @@ export default {
       azureWrite: o.azureWrite === true,  // off unless the team turns it on: then the page's button may push, open draft PRs and comment
       port: o.port ?? 7420,
       blast: o.blast === false ? false : { timeoutMs: (Number(o.blast?.timeout) || 90) * 1000 }, // seconds; it runs aside and nothing waits for it
-      editor: o.editor ?? "vscode",       // "vscode" | "vscode-insiders" | "cursor" | "idea"
+      editor: o.editor,                   // default { be: "idea", fe: "vscode" }; or one for all: "vscode" | "vscode-insiders" | "cursor" | "idea"
+      ideaPath: o.ideaPath,               // only when IntelliJ is not found by itself
       models: o.models ?? {}, // { worker, escalate, checker, fixer, guide } as "provider/model"
     };
 
@@ -275,7 +276,7 @@ export default {
     const ensureServer = async () => {
       listen();
       if (!hub.server) {
-        const mine = hub.server = K.startServer({ root, port: opts.port, token: K.pageKey(root), agent: agentApi, azureWrite: opts.azureWrite, blast: opts.blast, editor: opts.editor, checkpoint: opts.checkpoint, onError: () => {} });
+        const mine = hub.server = K.startServer({ root, port: opts.port, token: K.pageKey(root), agent: agentApi, azureWrite: opts.azureWrite, blast: opts.blast, editor: opts.editor, ideaPath: opts.ideaPath, checkpoint: opts.checkpoint, onError: () => {} });
         try { ownServer = await mine; } catch (err) { if (hub.server === mine) hub.server = null; throw err; }
       }
       return await hub.server;

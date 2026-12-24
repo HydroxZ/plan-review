@@ -25,6 +25,7 @@ import { loadTeam, teamForUnit } from "./bootstrap.mjs";
 import { similarForPlan, lessonsFor } from "./history.mjs";
 import { repoDir } from "./store.mjs";
 import { stepDiff, undoStep } from "./steps.mjs";
+import { editorsOf, openInIdea } from "./editor.mjs";
 import { refreshBlast, stopBlast } from "./blast-run.mjs";
 import { loadStack } from "./stack.mjs";
 
@@ -37,7 +38,7 @@ import { loadStack } from "./stack.mjs";
  *   say({ id, todo, text }) → true when the agent at work got it
  *   azure() → an azure.mjs client over opencode's MCP server, or null
  */
-export function startServer({ root, port = 7420, token = randomBytes(12).toString("hex"), agent = null, azureWrite = false, blast = true, editor = "vscode", checkpoint = "commit", onError = console.error }) {
+export function startServer({ root, port = 7420, token = randomBytes(12).toString("hex"), agent = null, azureWrite = false, blast = true, editor, ideaPath, checkpoint = "commit", onError = console.error }) {
   const json = (res, code, body) => { res.writeHead(code, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }); res.end(JSON.stringify(body)); };
   const html = (res, body) => { res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" }); res.end(body); };
   const readBody = (req) => new Promise((resolve, reject) => {
@@ -47,7 +48,7 @@ export function startServer({ root, port = 7420, token = randomBytes(12).toStrin
   });
   const background = (p) => p.catch((err) => { onError(err); bus.emit("toast", { level: "error", text: err.message }); });
 
-  const live = { live: true, token, api: "", agents: !!agent, azureWrite, editor };
+  const live = { live: true, token, api: "", agents: !!agent, azureWrite, editor: editorsOf(editor) };
   // The MCP server of opencode when it can write, else the Azure CLI when someone is logged in.
   const azureClient = async ({ write = false } = {}) => {
     const mcp = await agent?.azure?.();
@@ -248,6 +249,9 @@ export function startServer({ root, port = 7420, token = randomBytes(12).toStrin
           if (!agent) return json(res, 501, { error: "L'esecuzione parte solo dal runner avviato da opencode" });
           background(agent.run({ id, only: body.only, step: !!body.step }));
           return json(res, 202, { ok: true });
+        case "open": // Java files: the page cannot start IntelliJ, this process can
+          await openInIdea(root, body, { ideaPath, repos: loadPlan(root, id).repos });
+          return json(res, 200, { ok: true });
         case "pause":
           if (loadState(root, id).execution.status !== "running") return json(res, 409, { error: "Adesso non sta lavorando" });
           updateState(root, id, (s) => { s.execution.pause = body.on === false ? undefined : true; });

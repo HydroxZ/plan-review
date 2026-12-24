@@ -404,6 +404,31 @@ function fakeAgent(sessions) {
   console.log("✓ blast radius");
 }
 
+// ======================= 1c-bis. Java in IntelliJ, frontend in VS Code
+{
+  step("editor: Java in IntelliJ, frontend in VS Code, il resto segue il repo");
+  assert.deepEqual(K.editorsOf(), { be: "idea", fe: "vscode" }); assert.deepEqual(K.editorsOf("cursor"), { be: "cursor", fe: "cursor" }); assert.deepEqual(K.editorsOf({ fe: "cursor", be: "calc.exe" }), { be: "idea", fe: "cursor" });
+  assert.deepEqual(["a/B.java", "pom.xml", "build.gradle.kts", "x.tsx", "x.scss", "db/1.yaml", "README.md"].map((f) => K.sideOf(f, "be")), ["be", "be", "be", "fe", "fe", "be", "be"]); assert.equal(K.sideOf("x.json", "fe"), "fe");
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "plan-kit-ide-")), dir = repo(root, "customer service", { "pom.xml": "<x/>", "src/A.java": "class A {}\n" }); repo(root, "web-portal", { "package.json": "{}" });
+  assert.deepEqual(K.sidesOf(root, K.findRepos(root)), { "customer service": "be", "web-portal": "fe" });
+  // Windows: PATH, then the Toolbox (its script says where the program is), then the usual folders, the newest version
+  const home = path.join(root, "home"), L = path.join(home, "AppData", "Local"), exe = (...p) => { write(home, path.join(...p), "x"); return path.join(home, ...p); }, win = (env = {}) => K.findIdea({ platform: "win32", home, env: { LOCALAPPDATA: L, ProgramFiles: path.join(home, "PF"), PATH: "", ...env } });
+  assert.equal(win(), null);
+  exe("PF", "JetBrains", "IntelliJ IDEA 2025.3", "bin", "idea64.exe"); const newer = exe("PF", "JetBrains", "IntelliJ IDEA 2026.2", "bin", "idea64.exe"); assert.equal(win(), newer);
+  const box = exe("box", "bin", "idea64.exe"); write(L, "JetBrains/Toolbox/scripts/idea.cmd", `@echo off\r\nstart "" "${box}" %*\r\n`); assert.equal(win(), box);
+  const inPath = exe("bin", "idea64.exe"); assert.equal(win({ PATH: `x;${path.dirname(inPath)}` }), inPath);
+  assert.equal(K.findIdea({ configured: exe("altro", "calc.exe"), platform: "win32", home, env: { LOCALAPPDATA: path.join(home, "no"), PATH: "" } }), null, "ideaPath può essere solo IntelliJ");
+  if (process.platform !== "win32") {
+    const fake = path.join(home, "idea"), log = path.join(home, "args"); fs.writeFileSync(fake, `#!/bin/sh\nprintf '%s\\n' "$@" > '${log}.tmp' && mv '${log}.tmp' '${log}'\n`, { mode: 0o755 });
+    const open = async (x) => { fs.rmSync(log, { force: true }); await K.openInIdea(root, { repo: "customer service", ...x }, { find: () => fake }); for (let i = 0; i < 100 && !fs.existsSync(log); i++) await new Promise((r) => setTimeout(r, 20)); return fs.readFileSync(log, "utf8").trim().split("\n"); }, real = fs.realpathSync(dir);
+    assert.deepEqual(await open({ file: "src/A.java", line: 7 }), ["--line", "7", path.join(real, "src/A.java")]);
+    fs.mkdirSync(path.join(dir, ".idea")); assert.deepEqual(await open({ file: "src/A.java" }), [real, path.join(real, "src/A.java")], "dentro il suo progetto");
+    for (const file of ["../web-portal/package.json", "src", "nope.java", "/etc/passwd"]) await assert.rejects(open({ file }), /fuori dal repo|non c'è più/, file);
+  }
+  await assert.rejects(K.openInIdea(root, { repo: "customer service", file: "pom.xml" }, { find: () => null }), /Non trovo IntelliJ[\s\S]*ideaPath/); await assert.rejects(K.openInIdea(root, { repo: "x", file: "pom.xml" }), /Repo sconosciuto/);
+  console.log("✓ editor");
+}
+
 // ======================= 1d. diff and undo of a step, pause, one step at a time
 {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "plan-kit-steps-")), dir = repo(root, "app", { "src/a.txt": "uno\ndue\ntre\n", "altro.txt": "x\n" });
@@ -419,6 +444,11 @@ function fakeAgent(sessions) {
   step("diff vero del passo");
   const d = await K.stepDiff(root, "1", "T1"); assert.deepEqual(d.files.map((f) => [f.path, f.add, f.del]), [["src/a.txt", 1, 1]]); assert.deepEqual(d.files[0].lines.map((l) => l.slice(0, 2).join("")), ["@1", " 1", "-", "+2", " 3"]);
   assert.equal((await K.stepDiff(root, "1", "T2")).files[0].kind, "new");
+  assert.deepEqual(K.parseDiff("diff --git a/A.java b/A.java\n--- a/A.java\n+++ b/A.java\n@@ -1,2 +1,2 @@ class A {\n     int a;\r\n-\tint b;\r\n+    int c;\r\n")[0].lines, [["@", 1, "class A {"], [" ", 1, "    int a;"], ["-", null, "\tint b;"], ["+", 2, "    int c;"]], "il codice tiene l'indentazione, anche con i file di Windows");
+  step("la pagina ricorda solo cose che qualcuno scrive");
+  const page = fs.readFileSync(new URL("../template/plan.html", import.meta.url), "utf8"), init = [...page.match(/const ui = \{(.*)\};/)[1].matchAll(/(\w+):/g)].map((m) => m[1]);
+  const wrote = new Set([...init, ...[...page.matchAll(/\bui\.(\w+)\s*(?:\?\?=|\|\|=|=(?!=))(?!\s*null\b)/g)].map((m) => m[1])]);
+  assert.deepEqual([...new Set([...page.matchAll(/\bui\.(\w+)/g)].map((m) => m[1]))].filter((k) => !wrote.has(k)), []);
   step("annullare: chi ha cambiato le stesse righe viene prima, niente si perde");
   await assert.rejects(K.undoStep(root, "1", "T1"), /«passo T3» ha cambiato le stesse righe/); assert.equal(git(dir, "status", "--porcelain"), "", "il repo resta com'era"); assert.equal(st("T1"), "done");
   write(dir, "altro.txt", "mia\n"); git(dir, "add", "altro.txt");
@@ -750,7 +780,8 @@ function richWorkspace() {
   write(root, "web-portal/src/features/customer/types.ts", "export interface Customer { sapCode?: string; age: string; tags: string[] }\nexport const customerSchema = z.object({ sapCode: z.string().min(1, 'a, b') });\n");
   const c = K.runContractCheck(root, "1");
   assert.equal(c.open, 1, JSON.stringify(c)); assert.equal(c.rows[0].diff, "obbligatorietà diversa"); assert.equal(c.rows[0].fe, "Customer.sapCode");
-  assert.equal(c.others, 2, "age e tags differiscono, ma sono fuori piano: contati a parte");
+  assert.equal(c.others, 1, "age differisce ma è fuori piano: contato a parte; tags non è annotato in Java: non è una differenza");
+  K.savePlan(root, { ...mini, template: { id: "obbligatorieta", params: { field: "tags" } } }); assert.deepEqual(K.runContractCheck(root, "1").rows.filter((x) => x.name === "tags").map((x) => [x.fe, x.diff]).sort(), [["Customer.tags", "obbligatorietà diversa"], ["customerSchema.tags", "manca nel frontend"]], "per il campo del piano conta anche se manca in Java"); K.savePlan(root, mini);
   assert.match(K.formatContract(c), /BE string obbligatorio, FE string facoltativo/);
 
   step("regole di business dal codice: proposte, confermate, nel prompt");

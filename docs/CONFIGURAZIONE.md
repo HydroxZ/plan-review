@@ -151,7 +151,11 @@ Altre opzioni:
 - `checkpoint`: `commit` (un commit per voce) oppure `stage` (solo `git add`).
 - `acceptance`: `true` lancia i test del piano a fine esecuzione, `false` li lascia al bottone.
 - `port`: porta della pagina HTML live.
-- `editor`: dove si aprono i file dalla pagina: `vscode` (predefinito), `vscode-insiders`, `cursor` o `idea` (IntelliJ).
+- `editor`: dove si aprono i file dalla pagina. Di base **Java in IntelliJ e frontend in VS Code**: decide il tipo di file, e
+  per gli altri (yaml, sql, json…) il repo. Si cambia con `{ "be": "idea", "fe": "vscode" }`, oppure un nome solo per tutto.
+  Valori: `idea`, `vscode`, `vscode-insiders`, `cursor`.
+- `ideaPath`: dov'è IntelliJ, solo se non viene trovato da solo (PATH, Toolbox, cartelle di installazione). Per esempio
+  `"C:/Program Files/JetBrains/IntelliJ IDEA/bin/idea64.exe"`.
 - `blast`: la ricerca «Dove si sente». `false` la spegne; `{ "timeout": 180 }` cambia il tempo massimo in secondi (90).
 
 Le stesse opzioni si possono passare come `options` del plugin in `opencode.json`. Se ci sono entrambe, vince
@@ -235,7 +239,8 @@ committarli.
 | "ci sono modifiche tue in file che il piano deve toccare" | il repo ha file modificati | scegli nella pagina: metterle da parte o tenerle nel lavoro |
 | "Il lavoro si è interrotto a metà" | opencode è stato chiuso mentre gli agenti lavoravano | «Riprendi da dove era», oppure `/plan <id> riprendi` |
 | «Dove si sente» dice "La ricerca non è completa" | repo molto grandi al primo giro, o un repo non leggibile | continua da sola; il motivo è scritto lì sotto. Per dare più tempo: `"blast": { "timeout": 300 }` |
-| «Apri» non apre il file | un altro editor, o il browser ha bloccato il collegamento | imposta `editor` in `.plans\config.json` e conferma la richiesta del browser |
+| «Non trovo IntelliJ su questo PC» | installato in una cartella insolita | scrivi `ideaPath` in `.plans\config.json` e riavvia opencode |
+| «Apri in VS Code» non fa niente | il browser ha bloccato il collegamento | conferma la richiesta del browser, spuntando «consenti sempre» |
 | "Questa pagina è vecchia" | la chiave è scaduta o cancellata | `/plan <id>` |
 | "è già in lavorazione in un'altra finestra" | lo stesso piano gira in un altro opencode | usa quella finestra; se è stata chiusa di forza, riprova dopo un minuto |
 | `plan_report` risponde "nessuna attività plan-kit collegata a questa sessione" | versione vecchia del plugin: opencode ne carica una copia per ogni repo e le copie non si parlavano | aggiorna (`git pull`, `node installa.mjs …`) e riavvia opencode |

@@ -10,6 +10,7 @@ import { screensOf, riskMap, businessRulesFor } from "./insight.mjs";
 import { commentsView } from "./comments.mjs";
 import { loadBlast } from "./blast.mjs";
 import { findRepos } from "./stack.mjs";
+import { sidesOf } from "./editor.mjs";
 import { blastJob } from "./blast-run.mjs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -50,6 +51,7 @@ export function planData(root, id) {
     screens: screensOf(plan),
     risk: riskMap(root, plan),
     blast: loadBlast(root, id), blastJob: blastJob(root, id),
+    sides: sidesOf(root, { ...findRepos(root), ...plan.repos }),
     dirs: Object.fromEntries(Object.entries({ ...findRepos(root), ...plan.repos }).map(([n, rel]) => [n, path.resolve(root, rel).replace(/\\/g, "/")])),
     businessRules: businessRulesFor(root, plan),
     closing: (plan.todos ?? []).some((t) => state.todos?.[t.id]?.status === "done") ? closingTexts(root, id) : null,
@@ -68,7 +70,7 @@ export function renderHtml(data, { live = false, token = "", api = "", ...rest }
 // Static copy next to the plan: opens without the runner (buttons then copy commands).
 export function writeStatic(root, id) {
   const file = path.join(planDir(root, id), "plan.html");
-  fs.writeFileSync(file, renderHtml({ ...planData(root, id), dirs: undefined, blastJob: undefined }, { live: false })); // no paths of this PC in a file people pass around
+  fs.writeFileSync(file, renderHtml({ ...planData(root, id), dirs: undefined, sides: undefined, blastJob: undefined }, { live: false })); // no paths of this PC in a file people pass around
   return file;
 }
 

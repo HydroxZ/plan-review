@@ -167,7 +167,8 @@ Mentre lavora puoi:
 - farti **avvisare**: il titolo della scheda dice sempre se tocca a te; con «Avvisami quando tocca a me» arriva anche una
   notifica del browser (la pagina deve restare aperta).
 
-Su un passo finito: **«Codice cambiato»** mostra le differenze vere del commit, con «Apri» per aprire il file nell'editor.
+Su un passo finito: **«Codice cambiato»** mostra le differenze vere del commit, con un collegamento
+per aprire il file: i Java in IntelliJ, il frontend in VS Code.
 **«Annulla questo passo»** toglie le sue modifiche con un commit che le annulla, lo rimette in coda con una tua nota e segna
 da rifare quelli che si basano su di lui. Se un altro passo ha cambiato le stesse righe ti dice quale annullare prima.
 

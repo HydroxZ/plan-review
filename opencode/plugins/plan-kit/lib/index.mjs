@@ -29,5 +29,6 @@ export * from "./activity.mjs";
 export * from "./safety.mjs";
 export * from "./hub.mjs";
 export * from "./steps.mjs";
+export * from "./editor.mjs";
 export * from "./blast.mjs";
 export * from "./blast-run.mjs";

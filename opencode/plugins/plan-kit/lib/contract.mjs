@@ -110,11 +110,11 @@ export function contractCheck(root, plan) {
   for (const b of be) for (const f of fe.filter((x) => key(x.name) === key(b.name))) {
     for (const bf of b.fields) {
       const ff = f.fields.find((x) => x.name === bf.name);
-      const p = planned(bf.name);
+      const p = planned(bf.name), own = plan.template?.params?.field === bf.name; // a Java field without @NotNull says nothing: it counts only for the field this plan is about
       if (!ff && !p) continue;
       const diff = !ff ? "manca nel frontend"
         : bf.type !== ff.type && bf.type !== "other" && ff.type !== "other" ? "tipo diverso"
-          : bf.required !== ff.required ? "obbligatorietà diversa" : null;
+          : (bf.required && !ff.required) || (own && ff.required && !bf.required) ? "obbligatorietà diversa" : null;
       rows.push({ be: `${b.name}.${bf.name}`, fe: `${f.name}.${bf.name}`, feKind: f.kind, name: bf.name, planned: p, diff,
         left: { type: bf.type, required: bf.required, file: `${b.repo}/${b.file}` }, right: ff ? { type: ff.type, required: ff.required, file: `${f.repo}/${f.file}` } : null });
     }

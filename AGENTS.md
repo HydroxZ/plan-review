@@ -27,6 +27,7 @@ opencode/plugins/plan-kit/
     codeindex.mjs, blast.mjs      indice dei sorgenti e ricerca di chi usa cosa (blast radius)
     blast-run.mjs, blast-worker.mjs   la stessa ricerca in un processo a parte, con tempo massimo
     steps.mjs                     differenze e annullamento di un passo
+    editor.mjs                    Java in IntelliJ (lo avvia plan-kit), frontend in VS Code (un link)
     hub.mjs                       memoria comune alle copie del plugin, sessioni e lock su disco, interruzioni
     comments.mjs                  commenti sulla pagina: conversazioni, posizione, cosa legge l'agente
     journey.mjs                   a che punto è un piano, passi fermi, archivio, col senno di poi
