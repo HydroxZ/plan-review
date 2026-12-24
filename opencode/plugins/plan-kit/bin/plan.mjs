@@ -50,6 +50,7 @@ const HELP = `plan-kit · comandi senza AI
   answer <id> <domanda> <n> [--value x]   risponde a una domanda del piano
   approve <id>                     approva il piano (come il bottone nella pagina)
   manual <id> <criterio> [--undo]  segna un criterio come provato a mano
+  data <id> [B1 file]              script per bonificare i dati; con un file, legge i conteggi della ricerca
   contract <id>                    confronta DTO Java e tipi TypeScript
   close <id>                       scrive i testi per PR e work item
   metrics <id> | ideas | legacy <Entità>   misure, idee di template, righe con regole di business
@@ -115,6 +116,10 @@ try {
     case "test": out(await K.runTest(root, K.loadPlan(root, id), arg)); break;
     case "answer": { const r = K.answerQuestion(root, id, arg, Number(pos[3]) - 1, { value: flags.value }); K.writeStatic(root, id); out(`✓ v${r.plan.version}`); break; }
     case "approve": { const p = K.approvePlan(root, id, { problems: K.readiness(K.loadPlan(root, id), { approval: false }) }); K.writeStatic(root, id); out(`✓ piano ${id} v${p.version} approvato`); break; }
+    case "data": {
+      if (arg && pos[3]) { const r = K.saveCounts(root, id, arg, fs.readFileSync(pos[3], "utf8")); out(`${r.found} righe da correggere su ${r.total}`); }
+      out(K.writeData(root, id).join("\n") || "Questo piano non bonifica dati"); break;
+    }
     case "contract": out(K.formatContract(await K.runContractCheck(root, id, { timeoutMs: 300_000 }))); break;
     case "close": out(K.writeClosing(root, id).files.join("\n")); break;
     case "metrics": out(K.metricsOf(K.loadPlan(root, id), K.loadState(root, id))); break;

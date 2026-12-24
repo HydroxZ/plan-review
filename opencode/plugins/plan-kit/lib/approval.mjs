@@ -1,5 +1,5 @@
 // The user's explicit "yes" to a plan. It covers what the user decides on (goal, criteria, constraints,
-// decisions, contracts, scope of each todo) and every command plan-kit will run: an agent that changes one needs a new yes.
+// decisions, contracts, scope of each todo, data to clean) and every command plan-kit will run: an agent that changes one needs a new yes.
 import { loadPlan, savePlan } from "./store.mjs";
 import { planCommands } from "./validate.mjs";
 import { hash, now } from "./util.mjs";
@@ -15,6 +15,7 @@ export function approvalHash(plan, v = 2) {
     contracts: pick(plan.contracts, ["id", "body"]),
     todos: pick(plan.todos, ["id", "repo", "text", "allowedFiles", "verifyOnly"]),
     ...(v >= 2 ? { commands: planCommands(plan) } : {}),
+    ...(plan.data?.length ? { data: plan.data } : {}), // what will be written in a database
   });
 }
 

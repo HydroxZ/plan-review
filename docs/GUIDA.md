@@ -177,7 +177,7 @@ Se chiudi opencode la pagina lo dice e aspetta: quando lo riapri, se c'è un pia
 **3. Chiudi.** Ogni criterio con chi l'ha provato; quelli senza test li provi tu, più le schermate che usano quello che è
 cambiato. Poi «Prepara ticket e PR».
 
-**Vedi tutti i dettagli** apre il resto, in quattro parti: **Piano** (obiettivo, scelte, accordi tra BE e FE), **Lavoro**
+**Vedi tutti i dettagli** apre il resto, in quattro parti: **Piano** (obiettivo, scelte, accordi tra BE e FE, dati da correggere), **Lavoro**
 (passi, cosa riceve ogni agente, tempo, token, prove), **Impatto** (dove si sente, rischi, regole) e **Storia** (versioni,
 casi simili, commenti). Lì si modifica tutto. Alcune note:
 - **Contratto a specchio**: lo schema zod che legge la risposta è il riferimento. Il controllo calcola cosa diventa in JSON
@@ -224,6 +224,31 @@ Senza pagina: `plan.mjs blast <id>`. In opencode: chiedi «chi usa CustomerDto.e
 MapStruct, copie per nome, query con `new …Dto(…)`) e chi ne legge i valori. Per ogni punto dice se il campo che cambia
 viene riempito. Un assembler che non riempie un campo nuovo compila e passa i test, ma manda `null`: è il caso da non
 perdere, e sotto c'è scritto quali classi lo usano. Dove il codice non basta per saperlo, il punto è «Da controllare».
+
+## Correggere i dati nel database (bonifiche)
+
+Scrivi per esempio `/plan bonifica le email dei clienti: spazi, maiuscole, virgole al posto del punto, valori finti come n/a`. L'agente
+descrive **cosa non va e come si corregge**; gli script li scrive il codice, per **PostgreSQL** o per **Db2**. plan-kit non si collega
+al database e gli agenti non possono farlo: li lancia una persona.
+
+1. **Conta.** Dalla pagina copi la ricerca e la lanci nel tuo programma (DBeaver, psql, CLP…). Non cambia niente.
+2. **Incolla il risultato.** Vedi quante righe per ogni regola, un esempio prima e dopo, e quelle che non si sanno correggere. Degli
+   esempi resta solo la forma (`Xxxxx@XXXX.xx`): nel piano non finiscono dati delle persone.
+3. **Approva.** Vale per queste regole: se un agente ne cambia una servono un nuovo ok e un nuovo conteggio.
+4. **Lancia gli script**, in `.plans/<id>/dati`: `correggi`, poi `verifica`. Se serve, `torna-indietro`.
+
+Cosa fa `correggi` per non fare danni: copia prima le righe in una tabella `bonifica_<piano>_…` con i valori vecchi; tocca solo quelle;
+si ferma se sono più di quelle contate; alla fine ricontrolla e, se resta qualcosa di sbagliato, si ferma prima del commit.
+Lanciato due volte, la seconda si ferma perché la tabella c'è già. `torna-indietro` non tocca le righe cambiate da altri nel frattempo.
+
+- **Db2**: lancialo senza commit automatico, come scritto in cima al file. Se si ferma, il comando subito dopo deve essere
+  `db2 rollback`: qualunque altro, con il commit automatico acceso, confermerebbe quello che è rimasto a metà.
+- **Il conteggio vale per un database.** Per collaudo e produzione rifai la ricerca: il limite di righe cambia.
+- La ricerca legge tutta la tabella una volta per regola: su tabelle molto grandi lanciala quando dà meno fastidio.
+- Gli script per PostgreSQL sono provati su un PostgreSQL vero (`test/dml-postgres.mjs`). Quelli per Db2 seguono la documentazione IBM
+  ma non sono mai stati eseguiti: **la prima volta provali in collaudo**, compreso `torna-indietro`.
+
+Senza pagina: `plan.mjs data <id>`, e `plan.mjs data <id> B1 risultato.txt` per leggere il conteggio.
 
 ## Cosa fa ogni passo, in dieci righe
 
@@ -391,6 +416,7 @@ In `.plans/config.json` (oppure come `options` del plugin nella configurazione d
 .plans/team.json              convenzioni del team, glossario, decisioni già prese
 .plans/history.json           indice dei casi passati (cache, da non committare)
 .plans/<id>/outcome.json      esito e file toccati (da committare: serve al drift)
+.plans/<id>/dati/             script per correggere i dati (si riscrivono da soli)
 .plans/<id>/closing/          testi per PR e work item
 .plans/<id>/shots/            immagini dei test
 .plans/business-rules.json    regole di business trovate nel codice
@@ -420,7 +446,7 @@ node .opencode/plugins/plan-kit/bin/plan.mjs <comando>
   templates | new <template> <id> --param k=v … | scan [--save] | example <repo> <sha> | team [be|fe]
   history [--no-azure] | similar <id> | similar --text "…" [--kind campo] | stats <tipo>
   validate | status | render | packet <id> <voce> [--shared] | check | test <id> <test>
-  answer <id> <domanda> <n> [--value x] | approve <id> | patch <id> feedback.json | todo <id> <voce> retry|skip | rules-export | blast <id> | drift | registry | serve
+  answer <id> <domanda> <n> [--value x] | approve <id> | patch <id> feedback.json | todo <id> <voce> retry|skip | rules-export | blast <id> | data <id> [B1 file] | drift | registry | serve
 ```
 
 ## Cosa verificare alla prima prova

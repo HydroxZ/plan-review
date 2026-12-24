@@ -8,6 +8,7 @@ import { loadPlan, savePlan, updateState } from "./store.mjs";
 import { validatePlan, formatErrors } from "./validate.mjs";
 import { buildPacket, packetHash } from "./packet.mjs";
 import { now, clip } from "./util.mjs";
+import { writeData } from "./dml.mjs";
 import { isApproved, stamp } from "./approval.mjs";
 
 export function applyOps(plan, ops) {
@@ -101,6 +102,7 @@ export function commitPlan(root, plan, next, { by = "user", reason = "", byUser 
   if (byUser && isApproved(plan)) next.approval = stamp(next, by);
   savePlan(root, next);
   const effects = refreshAfterChange(root, next);
+  writeData(root, next.id);
   return { plan: next, effects };
 }
 

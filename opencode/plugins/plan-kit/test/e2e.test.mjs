@@ -320,6 +320,37 @@ function fakeAgent(sessions) {
     assert.equal(await st(), "fail,skipped,ok,skipped"); await assert.rejects(K.runTest(root, K.loadPlan(root, "1"), "E1"), /prima approva/);
     p.evidence.shift(); put(root, p); assert.equal(await st(), "ok,ok,ok"); assert.equal(git(bare, "for-each-ref"), "", "niente è uscito");
   }
+  step("bonifica dei dati: gli script per PostgreSQL e Db2 (eseguiti per davvero in dml-postgres.mjs)");
+  {
+    const { root } = make(); const b = { id: "B1", db: "db2", title: "Email dei clienti", table: "crm.customer", key: ["id"], only: "status = 'A'", rules: [{ id: "R1", text: "Spazi", column: "email", fix: ["trim", "lower"] }, { id: "R2", text: "Finti", column: "email", fix: "clear", values: ["n/a"] }, { id: "R3", text: "Lingua", column: "lang", fix: "fill", value: "it", where: "email LIKE '%.it'" }], leave: [{ id: "L1", text: "manca la chiocciola", column: "email", where: "email NOT LIKE '%@%'" }] };
+    const plan = (x = {}, r) => ({ ...small("1"), todos: [], data: [{ ...b, ...x, ...(r ? { rules: [{ ...b.rules[0], ...r }] } : {}) }] }), why = (x, r) => K.validatePlan(plan(x, r)).errors.map((e) => `${e.path} ${e.msg}`).join("\n");
+    assert.equal(why(), "", "un piano può solo bonificare, senza passi");
+    // what an agent could get wrong, or try
+    assert.match(why({ table: "customer; DROP TABLE x" }), /data\/B1\/table/); assert.match(why({ key: [] }), /servono a tornare indietro/); assert.match(why({ db: "oracle" }), /postgres \| db2/); assert.match(why({ only: "1=1" }), /tutte le righe/);
+    for (const [where, rx] of [["1 = 1", /tutte le righe/], ["x = 1; DELETE FROM y", /niente «;»/], ["x = 1 -- y", /commenti/], ["x IN (SELECT 1", /parentesi/], ["x = 'a", /apice/], ["EXISTS (DELETE FROM y)", /non un comando/], ["email <> TRIM(email)", /non contano nei confronti/], ["email ILIKE 'a'", /PostgreSQL/]]) assert.match(why({}, { fix: "custom", where, expr: "NULL" }), rx, where);
+    assert.equal(why({ db: "postgres" }, { fix: "custom", where: "email <> TRIM(email) AND nota <> 'delete; --'", expr: "TRIM(email)" }), "", "le parole dentro un testo vanno bene");
+    assert.match(why({}, { column: "id" }), /chiave non si corregge/); assert.match(why({}, { fix: "replace", from: ".", to: ".." }), /non finirebbe mai/); assert.match(why({}, { fix: ["trim", "clear"], values: ["x"] }), /insieme vanno solo/);
+    assert.match(why({ rules: [b.rules[0], { id: "R2", text: "x", column: "nome", fix: "custom", where: "nome IS NULL", expr: "email" }] }), /metti questa regola prima di R1/);
+    const db2 = K.dataScripts(plan(), b, { max: 312 }), pg = K.dataScripts(plan(), { ...b, db: "postgres" }, { max: 312 }), bare = (s) => s.replace(/^--.*$/gm, "");
+    assert.match(db2.cerca, /LENGTH\(email\) <> LENGTH\(TRIM\(email\)\)/, "in Db2 gli spazi in fondo si vedono solo dalla lunghezza"); assert.match(pg.cerca, /email <> TRIM\(email\)/); assert.ok(!/UPDATE|INSERT|DELETE|CREATE/.test(bare(db2.cerca) + bare(pg.cerca) + bare(db2.verifica)));
+    assert.match(db2.correggi, /WITH NO DATA;\nINSERT INTO/); assert.match(db2.correggi, /WHEN n > 312 THEN RAISE_ERROR\('75001'/); assert.match(db2.correggi, /db2 rollback/); assert.ok(!/DO \$\$|BEGIN/.test(bare(db2.correggi)));
+    assert.match(pg.correggi, /^BEGIN;$/m); assert.match(pg.correggi, /> 312 THEN RAISE EXCEPTION/); assert.ok(!/RAISE_ERROR/.test(pg.correggi)); assert.ok(!K.dataScripts(plan(), { ...b, title: "a;\nDROP TABLE x" }).correggi.includes("\nDROP"));
+    for (const s of [db2, pg]) for (const u of bare(s.correggi).split(";").filter((x) => /UPDATE crm\.customer/.test(x))) assert.match(u, /WHERE  EXISTS[\s\S]*COUNT\(\*\)[\s\S]*<= 312/, "ogni UPDATE ha il suo limite");
+    // the counts, from any client, without people's data
+    put(root, plan()); K.writeData(root, "1"); const sql = (n) => fs.readFileSync(path.join(root, ".plans/1/dati", n), "utf8"); assert.match(sql("B1-2-correggi.sql"), /n > 0 THEN/, "senza conteggio si ferma sempre");
+    const seen = [["R1", "201", "[ Mario.Rossi@ACME.it] -> [mario.rossi@acme.it]"], ["R2", "47", "[n/a] -> [NULL]"], ["R3", "0", ""], ["L1", "9", "[mario rossi 77]"], ["DA_CORREGGERE", "1.312", ""], ["IN_TABELLA", "48210", ""]];
+    for (const text of [seen.map((x) => x.join("\t")).join("\n"), "REGOLA,RIGHE,ESEMPIO\r\n" + seen.map((x) => x.map((y) => `"${y}"`).join(",")).join("\r\n"), " regola | righe | esempio\n---+---+---\n" + seen.map((x) => " " + x.join(" | ")).join("\n"), seen.map((x) => `${x[0].padEnd(14)} ${x[1].padStart(11)} ${x[2] || "-"}`).join("\n")]) {
+      const r = K.saveCounts(root, "1", "B1", text); assert.deepEqual([r.found, r.total, r.rows.R1.before, r.rows.R1.after, r.rows.R2.before, r.rows.R2.after, r.rows.L1.before], [1312, 48210, " Xxxxx.Xxxxx@XXXX.xx", "xxxxx.xxxxx@xxxx.xx", "n/a", "NULL", "xxxxx xxxxx 00"], text);
+    }
+    assert.ok(!/mario/i.test(JSON.stringify(K.loadState(root, "1")))); assert.match(sql("B1-2-correggi.sql"), /n > 1312 THEN/); assert.throws(() => K.saveCounts(root, "1", "B1", "R1\t3"), /Mancano delle righe/); assert.throws(() => K.saveCounts(root, "1", "B1", "ciao"), /Non riconosco/);
+    // the user's yes covers the rules; other rules, other counts
+    K.approvePlan(root, "1"); assert.deepEqual(K.readiness(K.loadPlan(root, "1")), []); assert.equal((await K.runPlan({ root, id: "1", executor: agent(() => assert.fail("nessun agente")) })).status, "done");
+    K.patchPlan(root, "1", [{ op: "set", path: "data/B1/rules/R2/values", value: ["n/a", "-"] }], { by: "agent" }); assert.equal(K.isApproved(K.loadPlan(root, "1")), false, "se un agente cambia una regola serve un nuovo sì"); assert.match(sql("B1-2-correggi.sql"), /n > 0 THEN/, "e un nuovo conteggio");
+    K.patchPlan(root, "1", [{ op: "remove", collection: "data", id: "B1" }, { op: "add", collection: "data", item: { ...b, id: "B2" } }], { by: "agent" }); assert.match(sql("B1-2-correggi.sql"), /^-- Questa bonifica non è più nel piano\n$/); assert.match(sql("B2-1-cerca.sql"), /SELECT/);
+    // nobody but a person opens a database
+    for (const c of ["psql -f x.sql", "cd a && db2 -tvf x.sql", "C:\\pg\\bin\\psql.exe -c x", "cmd /c db2cmd x"]) { assert.match(K.commandProblem(c) ?? "", /apre un database/, c); assert.ok(K.forbidden({ action: "shell", resources: [c] }), c); }
+    for (const c of ["cd db2 && mvn -q test", "npm run test -- psql", "node -e 0"]) assert.equal(K.commandProblem(c), null, c); assert.ok(K.forbidden({ action: "postgres_execute_sql" }));
+  }
   step("un timeout ferma anche i processi figli");
   { const t = Date.now(), r = await K.sh(`node -e "setTimeout(()=>{},8000)" && echo fine`, { timeoutMs: 500 }); assert.notEqual(r.code, 0); assert.ok(Date.now() - t < 4000, `${Date.now() - t} ms`); }
   console.log("✓ interruzioni e ripresa");

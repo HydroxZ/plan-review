@@ -3,6 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { bus, loadPlan, loadState, updateState, planDir, repoDir } from "./store.mjs";
+import { dataView } from "./dml.mjs";
 import { readJson, writeJson, now, clip } from "./util.mjs";
 import { changedFiles } from "./git.mjs";
 import { runTest } from "./checks.mjs";
@@ -157,7 +158,7 @@ export function closingTexts(root, id, { prs: made = {} } = {}) {
   }
   const where = Object.entries(prs).map(([r, p]) => `- ${p.name}: ${made[r]?.url ? `[PR ${made[r].id}](${made[r].url})` : "PR in bozza"}, ${p.steps} ${p.steps === 1 ? "passo" : "passi"}`);
   const block = (title, lines) => (lines.length ? [`**${title}**\n${lines.join("\n")}`] : []);
-  const workItem = [`**${plan.title}: ${acc.every((a) => a.status === "ok") ? "fatto" : "da completare"}**`, ...block("Cosa funziona", accLines), ...block("Cosa abbiamo deciso", decisions.filter((d) => d.approvedBy !== "template").map((d) => `- ${d.title}`)), ...block("Dove", where)].join("\n\n") + "\n";
+  const workItem = [`**${plan.title}: ${acc.every((a) => a.status === "ok") ? "fatto" : "da completare"}**`, ...block("Cosa funziona", accLines), ...block("Script sui dati", dataView(root, plan, state).map((b) => `- ${b.title}: ${b.counts ? `${b.counts.found} righe da correggere` : "righe ancora da contare"} in ${b.table}. I valori di prima restano in ${b.sql?.copia ?? "una tabella a parte"}`)), ...block("Cosa abbiamo deciso", decisions.filter((d) => d.approvedBy !== "template").map((d) => `- ${d.title}`)), ...block("Dove", where)].join("\n\n") + "\n";
   return { ticket, prs, workItem };
 }
 export function writeClosing(root, id) {

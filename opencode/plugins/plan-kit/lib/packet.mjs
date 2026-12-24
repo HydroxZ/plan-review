@@ -97,6 +97,7 @@ export function slicePlan(plan, { section, ids } = {}) {
       contracts: (plan.contracts ?? []).map((c) => `${c.id} (${c.kind}): ${c.title ?? ""}`),
       todos: (plan.todos ?? []).map((t) => `${t.id} [${t.repo}]: ${t.text}${t.dependsOn?.length ? ` ← ${t.dependsOn.join(",")}` : ""}`),
       tests: (plan.tests ?? []).map((t) => `${t.id}: ${t.text}`),
+      ...(plan.data?.length ? { data: plan.data.map((b) => `${b.id} [${b.db}] ${b.table}: ${(b.rules ?? []).map((r) => r.text).join("; ")}`) } : {}),
       rules: (plan.rules ?? []).map((r) => `${r.id} (${r.engine}) [${r.status ?? "proposed"}]`),
     };
   }

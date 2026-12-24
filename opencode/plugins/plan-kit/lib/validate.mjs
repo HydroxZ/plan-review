@@ -1,6 +1,7 @@
 // Checks a plan without any AI. Returns short messages, so an agent can fix them cheaply.
 import { commandProblem } from "./safety.mjs";
-const COLLECTIONS = ["acceptance", "constraints", "decisions", "contracts", "todos", "tests", "rules", "assumptions", "evidence", "questions"];
+import { dataProblems } from "./dml.mjs";
+const COLLECTIONS = ["acceptance", "constraints", "decisions", "contracts", "todos", "tests", "rules", "assumptions", "evidence", "questions", "data"];
 
 export function validatePlan(plan) {
   const errors = [];
@@ -48,7 +49,7 @@ export function validatePlan(plan) {
   }
 
   const todos = plan.todos ?? [];
-  if (!todos.length) warn("todos", "nessuna voce da eseguire");
+  if (!todos.length && !plan.data?.length) warn("todos", "nessuna voce da eseguire");
   for (const t of todos) {
     const p = `todos/${t.id}`;
     if (!t.text) err(p, "manca text");
@@ -81,6 +82,7 @@ export function validatePlan(plan) {
     if (e.type === "grep" && !e.pattern) err(`evidence/${e.id}`, "manca pattern");
     if (e.type === "cmd" && !e.run) err(`evidence/${e.id}`, "manca run");
   }
+  if (Array.isArray(plan.data)) for (const [p, m] of dataProblems(plan)) err(p, m);
   for (const c of planCommands(plan)) { const no = commandProblem(c.run); if (no) err(c.path, no); }
   for (const a of plan.acceptance ?? []) {
     const covered = todos.some((t) => t.refs?.includes(a.id)) || (plan.tests ?? []).some((t) => t.covers?.includes(a.id));

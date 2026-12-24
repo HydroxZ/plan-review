@@ -8,7 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import * as K from "./lib/index.mjs";
 
-const SECTIONS = ["summary", "acceptance", "constraints", "decisions", "contracts", "impact", "todos", "tests", "rules", "evidence", "assumptions", "anchors", "state"];
+const SECTIONS = ["summary", "acceptance", "constraints", "decisions", "contracts", "impact", "todos", "tests", "data", "rules", "evidence", "assumptions", "anchors", "state"];
 
 function parseModel(spec) {
   if (!spec || typeof spec !== "string" || !spec.includes("/")) return undefined;
@@ -445,8 +445,9 @@ export default {
           if (existing && (existing.history?.length || existing.version > 1)) return `Il piano ${plan.id} esiste già con modifiche: usa plan_patch.`;
           plan.history = [{ version: 1, at: K.now(), by: "plan-architect", reason: "prima stesura", ops: [] }];
           K.savePlan(root, plan);
+          const sql = K.writeData(root, plan.id).length;
           K.writeStatic(root, plan.id);
-          return `✓ piano ${plan.id} v1 salvato${v.warnings.length ? `\n${K.formatErrors(v)}` : ""}`;
+          return `✓ piano ${plan.id} v1 salvato${sql ? ` · ${sql} script in .plans/${plan.id}/dati: li lancia l'utente, dalla pagina` : ""}${v.warnings.length ? `\n${K.formatErrors(v)}` : ""}`;
         });
 
       add("plan_patch", "Change a plan with small operations; creates a new version. ops: {op:set|merge, path:'todos/T2/allowedFiles', value} | {op:add, collection, item} | {op:remove, collection, id}.",

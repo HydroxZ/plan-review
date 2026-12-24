@@ -178,12 +178,16 @@ Sono già nei file in `.opencode\agents\`:
 
 In più, il plugin controlla ogni richiesta di permesso dei propri agenti e rifiuta, qualunque cosa dica il prompt:
 - gli strumenti MCP che scrivono (Azure DevOps o altri);
+- i programmi che aprono un database (`psql`, `db2`, `clpplus`, `sqlplus`…) e gli strumenti MCP che eseguono SQL;
 - i comandi che escono dal PC: `az`, `gh`, `curl`, `git push`, `npm publish`, `mvn deploy` e simili.
 
 Lo stesso blocco vale per i comandi scritti nel piano (controlli, test, prove), che lancia plan-kit: un piano che ne
 contiene uno vietato viene rifiutato. Prima del tuo ok partono da soli solo i comandi che leggono (`git log`, `git show`…).
 L'elenco completo è nella pagina, sopra «Approva»: se un agente cambia un comando dopo, serve un nuovo ok. I piani
 approvati con una versione precedente restano validi finché non li riapprovi.
+
+**Database:** per le bonifiche plan-kit scrive gli script e basta, li lancia una persona (vedi GUIDA). Se avete un server MCP per
+PostgreSQL o Db2, dategli comunque un utente di sola lettura.
 
 È una protezione dagli errori, non una sandbox: `plan-worker` lancia build e test, e uno script del repo può fare quello
 che può fare il tuo utente. Per una garanzia vera date all'MCP un login Azure DevOps **di sola lettura**.

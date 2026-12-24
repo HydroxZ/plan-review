@@ -102,11 +102,27 @@ status "approved" and approvedBy "template". Titles, acceptance criteria and tod
     "model": "optional provider/model for this packet"
   }],
   "tests":   [{ "id": "E1", "repo": "web-portal", "text": "...", "type": "new|update", "covers": ["AC1"], "run": "npx playwright test -g E1" }],
+  "data":    [{ "id": "B1", "db": "postgres|db2", "title": "Email dei clienti", "table": "crm.customer", "key": ["id"], "only": "optional condition", "rules": [...], "leave": [...] }],  // see "Cleaning data"
   "rules":   [{ "id": "sap-code-only-via-service", "engine": "semgrep|eslint", "repo": "customer-service", "protects": ["D2"], "message": "...", "config": "- id: ...\n  languages: [java]\n  ..." }],
   "assumptions": [{ "id": "A1", "text": "..." }],
   "evidence": [{ "id": "EV1", "claim": "...", "type": "file|grep|cmd|workitem|none", "repo": "...", "path": "glob", "pattern": "regex", "run": "cmd", "workItem": 4821 }],
   "anchors": [{ "decision": "D2", "repo": "customer-service", "path": "src/**/CustomerController.java", "pattern": "sapCode" }]
 }
+
+## Cleaning data (bonifica, DML scripts)
+Never write INSERT, UPDATE or DELETE statements and never connect to a database, not even through an MCP server. Say what
+is wrong in "data" and code writes the scripts for that database: search, fix with a copy of the old values, check, undo.
+- db: read it from the JDBC url in application*.yml or from the driver in pom.xml. table and key: from the @Entity or the
+  changelog, with the schema when there is one. Never guess a column name.
+- rules: [{ "id": "R1", "text": "Spazi e maiuscole", "column": "email", "fix": "trim" }]. text is for the user: what is wrong, in
+  plain Italian. fix is one of: trim | lower | upper | replace (from, to) — these four may go together in a list — | clear
+  (values: ["n/a"] become NULL) | map (values: { "Italia": "IT" }) | fill (value or expr, for empty ones; "where" to narrow) |
+  custom (where + expr, only when nothing else fits). where and expr are SQL conditions or values, never statements.
+- Every rule must make its own condition false once applied, otherwise the script stops.
+- leave: [{ "id": "L1", "text": "manca la chiocciola", "column": "email", "where": "email NOT LIKE '%@%'" }]: what looks wrong but has
+  no safe fix. Do not invent a value for those: the user decides.
+- One entry per table. A plan that only cleans data has no todos. If new code or a new constraint needs clean data, say in a
+  decision that the clean-up runs first. If wrong data can come back, add the todo that stops it at the source.
 
 ## How to write a good plan
 - Contracts are EXACT. They are what lets workers run in parallel without seeing each other's code.

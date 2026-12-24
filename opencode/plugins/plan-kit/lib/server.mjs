@@ -15,6 +15,7 @@ import { todoAction, readiness } from "./run.mjs";
 import { approvePlan } from "./approval.mjs";
 import { setManual, writeOutcome } from "./outcome.mjs";
 import { runContractCheck } from "./contract.mjs";
+import { saveCounts } from "./dml.mjs";
 import { setBusinessRule, businessRulesFor } from "./insight.mjs";
 import fs from "node:fs";
 import path from "node:path";
@@ -223,6 +224,10 @@ export function startServer({ root, port = 7420, token = randomBytes(12).toStrin
           return json(res, 202, { ok: true });
         case "contract":
           return json(res, 200, await runContractCheck(root, id, { wait: 25_000 }));
+        case "counts": { // what the search found, pasted by the user
+          const r = saveCounts(root, id, rest[1], body.text);
+          return json(res, 200, { found: r.found, total: r.total });
+        }
         case "business": {
           const r = setBusinessRule(root, rest[1], body.status);
           bus.emit("change", { id });

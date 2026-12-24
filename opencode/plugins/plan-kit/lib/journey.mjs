@@ -20,7 +20,7 @@ export function momentOf(plan, state, outcome) {
 // Low risk, one repo, nothing to decide, no database and no API: one screen and one yes.
 export function isShort(plan) {
   return plan.risk === "low" && Object.keys(plan.repos ?? {}).length === 1 && (plan.todos ?? []).length <= 4 &&
-    !questionsOf(plan).some((q) => q.open) && !(plan.questions ?? []).length &&
+    !questionsOf(plan).some((q) => q.open) && !(plan.questions ?? []).length && !plan.data?.length &&
     !(plan.contracts ?? []).some((c) => ["db", "api", "event", "permission"].includes(c.kind) || c.breaking) &&
     !readiness(plan, { approval: false }).length;
 }
@@ -118,7 +118,7 @@ export async function archive(root) {
       let group = GROUP[m], chip, text, at = plan.history?.at(-1)?.at;
       if (m === "decide") {
         const q = questionsOf(plan).filter((x) => x.open).length;
-        chip = "Tocca a te"; text = q ? `Aspetta ${q === 1 ? "una risposta" : `${q} risposte`}` : plan.todos?.length ? "Aspetta il tuo ok" : "Da completare";
+        chip = "Tocca a te"; text = q ? `Aspetta ${q === 1 ? "una risposta" : `${q} risposte`}` : plan.todos?.length || plan.data?.length ? "Aspetta il tuo ok" : "Da completare";
       } else if (m === "follow") {
         const stops = stopsOf(root, plan, state).length, done = (plan.todos ?? []).filter((t) => ["done", "skipped"].includes(todoState(state, t.id).status)).length;
         chip = stops ? "Tocca a te" : state.execution?.status === "running" ? "In corso" : "Fermo"; text = state.execution?.status === "paused" ? `In pausa: ${done} passi su ${(plan.todos ?? []).length}` : state.execution?.status === "interrupted" ? `Interrotto a metà: ${done} passi su ${(plan.todos ?? []).length}` : stops ? "Un passo aspetta una risposta" : `${done} passi su ${(plan.todos ?? []).length}`; at = state.execution?.startedAt ?? at;

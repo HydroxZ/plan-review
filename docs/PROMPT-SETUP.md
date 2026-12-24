@@ -75,6 +75,12 @@ i dati esistenti restano come sono.
 "Annullare l'ordine {numero}? L'operazione non si può annullare." Pulsanti Annulla / Conferma.
 ```
 
+**Correggere dati già nel database** (gli script li scrive plan-kit, li lanci tu):
+```text
+/plan #4907 bonifica le email dei clienti attivi: spazi, maiuscole, virgole al posto del punto,
+valori finti come n/a. Quelle senza chiocciola lasciale stare e dimmi quante sono.
+```
+
 **Richiesta che non è un template**: scrivi obiettivo, vincoli e cosa non toccare.
 ```text
 /plan #4900 esporta in Excel l'elenco clienti filtrato.
