@@ -152,19 +152,33 @@ facciamo?»), con l'effetto di ogni risposta. Se cambi risposta il piano si aggi
 modifiche fatte a mano; se una non può restare, compare tra le cose da ricontrollare. Poi il riepilogo e **«Approva e
 parti»**.
 Un piano a rischio basso (un solo repo, niente database, niente API, nessuna domanda) salta tutto questo: una
-schermata con prima e dopo, e un sì.
+schermata con prima e dopo, e un sì. In fondo al riepilogo trovi **Dove si sente questa modifica** (vedi sotto).
 
 **2. Segui.** A sinistra i passi, a destra cosa sta facendo l'agente adesso: scrive in parole semplici cosa fa e perché,
 poi i file letti (raccolti in una riga), ogni modifica con le righe aggiunte e tolte, i controlli uno per uno e il
 risultato. Clicca un passo per rivederne il racconto. Le righe arrivano da opencode, non costano token; costa solo la
 frase breve che l'agente scrive prima di agire. Il racconto resta sul tuo PC, in `activity/`. Se un passo si ferma, una scheda dice cosa è successo e cosa puoi rispondere: per
 esempio «deve toccare un file non previsto. Lo aggiungo?». Dopo la risposta riparte da solo.
+Mentre lavora puoi:
+- **scrivergli**: il messaggio arriva all'agente che sta scrivendo il codice, che lo segue dal passo successivo del suo
+  ragionamento. Su un passo non ancora partito resta come nota e la legge all'inizio. Non può allargare i file consentiti;
+- **«Fermati dopo questo passo»**, per guardare e poi riprendere, o andare avanti con **«Solo il prossimo passo»**. Con
+  più repo al lavoro, ognuno finisce il suo passo;
+- farti **avvisare**: il titolo della scheda dice sempre se tocca a te; con «Avvisami quando tocca a me» arriva anche una
+  notifica del browser (la pagina deve restare aperta).
 
-**3. Chiudi.** Ogni criterio con chi l'ha provato; quelli senza test li provi tu. Poi «Prepara ticket e PR».
+Su un passo finito: **«Codice cambiato»** mostra le differenze vere del commit, con «Apri» per aprire il file nell'editor.
+**«Annulla questo passo»** toglie le sue modifiche con un commit che le annulla, lo rimette in coda con una tua nota e segna
+da rifare quelli che si basano su di lui. Se un altro passo ha cambiato le stesse righe ti dice quale annullare prima.
 
-**Vedi tutti i dettagli** apre il resto, un argomento per volta: obiettivo e scelte, passi (cosa riceve ogni agente,
-tempo, token), accordi tra BE e FE, cosa tocca, prove, casi simili, rischi e regole, versioni, commenti. Lì si
-modifica tutto. Alcune note:
+Se chiudi opencode la pagina lo dice e aspetta: quando lo riapri, se c'è un piano in corso, si ricollega da sola.
+
+**3. Chiudi.** Ogni criterio con chi l'ha provato; quelli senza test li provi tu, più le schermate che usano quello che è
+cambiato. Poi «Prepara ticket e PR».
+
+**Vedi tutti i dettagli** apre il resto, in quattro parti: **Piano** (obiettivo, scelte, accordi tra BE e FE), **Lavoro**
+(passi, cosa riceve ogni agente, tempo, token, prove), **Impatto** (dove si sente, rischi, regole) e **Storia** (versioni,
+casi simili, commenti). Lì si modifica tutto. Alcune note:
 - **Contratto a specchio**: DTO Java contro tipi TypeScript e schemi zod. Legge le forme comuni: quello che non
   riconosce non lo segnala. Non blocca, avvisa.
 - **Regole di business nel codice**: proposte da `/plan legacy`, arrivano agli agenti solo se le confermi.
@@ -172,6 +186,30 @@ modifica tutto. Alcune note:
 
 **L'ok.** Le tue modifiche dalla pagina lo mantengono. Se un agente cambia decisioni, contratti, criteri o perimetro,
 il piano va riapprovato. Senza pagina: `plan.mjs answer <id> <domanda> <n>` e `plan.mjs approve <id>`.
+
+## Dove si sente: chi usa quello che cambia
+
+Per ogni contratto, componente, hook o classe che il piano tocca, plan-kit cerca **chi lo usa** in tutti i repo della
+cartella, anche quelli fuori dal piano:
+- **dal Java alla pagina**: DTO (anche dentro `Page<>`, liste o altri DTO) → endpoint Spring o JAX-RS → chiamate nel
+  frontend (axios, fetch, RTK Query, client generati da OpenAPI) → hook → componenti → pagine con il loro indirizzo;
+- **altri microservizi** che chiamano lo stesso endpoint (Feign, indirizzi nel codice Java);
+- **un campo solo**: chi lo legge, chi lo scrive, dove sta in un form;
+- **un componente React**: usato in un posto solo, o anche altrove.
+
+Ogni punto è *nel piano*, *fuori dal piano*, *da controllare* (legame incerto) o *non cambia*. Per quelli fuori: «Va bene
+così», oppure «Fai aggiungere al piano quelli che servono» e un agente propone la modifica, che applichi tu. L'agente che
+scrive il piano fa già questo controllo da solo. I punti fuori avvisano, non bloccano l'ok.
+
+**Nei repo grandi non blocca niente.** Gira in un processo a parte, senza AI. La prima volta legge tutti i file (circa 12
+secondi per 17.500 file su due core), poi solo quelli cambiati (1-2 secondi). Ha un tempo massimo: se non basta mostra quello
+che ha trovato, scrive che la ricerca non è completa e continua da sola. Finiti i passi si rifà sui file cambiati davvero.
+
+**Limiti.** Legge il testo, non compila. Può non vedere indirizzi costruiti a pezzi, dati di tipo `any`, stato condiviso
+(Redux) letto senza passare dalla chiamata, nomi composti a runtime. Segue solo i file che git conosce, fino a 800 KB. «Nessun
+altro lo usa» lo dice solo se ha guardato tutto, ma resta un aiuto alla review, non una prova.
+
+Senza pagina: `plan.mjs blast <id>`. In opencode: chiedi «chi usa CustomerDto.email?» e l'agente usa `plan_blast`.
 
 ## Commenti: chiedi o cambia, dove vuoi
 
@@ -322,6 +360,8 @@ In `.plans/config.json` (oppure come `options` del plugin nella configurazione d
 .plans/<id>/closing/          testi per PR e work item
 .plans/<id>/shots/            immagini dei test
 .plans/business-rules.json    regole di business trovate nel codice
+.plans/<id>/blast.json        chi usa quello che cambia (si ricostruisce)
+.plans/cache/                 indice dei file dei repo per «Dove si sente» (si ricostruisce)
 .plans/<id>/similar.json      casi simili di un piano (pagina e agenti)
 .plans/templates/*.json       template del team (facoltativi)
 .plans/<id>/plan.json         piano corrente
@@ -346,7 +386,7 @@ node .opencode/plugins/plan-kit/bin/plan.mjs <comando>
   templates | new <template> <id> --param k=v … | scan [--save] | example <repo> <sha> | team [be|fe]
   history [--no-azure] | similar <id> | similar --text "…" [--kind campo] | stats <tipo>
   validate | status | render | packet <id> <voce> [--shared] | check | test <id> <test>
-  answer <id> <domanda> <n> [--value x] | approve <id> | patch <id> feedback.json | todo <id> <voce> retry|skip | rules-export | drift | registry | serve
+  answer <id> <domanda> <n> [--value x] | approve <id> | patch <id> feedback.json | todo <id> <voce> retry|skip | rules-export | blast <id> | drift | registry | serve
 ```
 
 ## Cosa verificare alla prima prova

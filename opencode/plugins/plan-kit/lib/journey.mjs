@@ -120,7 +120,7 @@ export async function archive(root) {
         chip = "Tocca a te"; text = q ? `Aspetta ${q === 1 ? "una risposta" : `${q} risposte`}` : plan.todos?.length ? "Aspetta il tuo ok" : "Da completare";
       } else if (m === "follow") {
         const stops = stopsOf(root, plan, state).length, done = (plan.todos ?? []).filter((t) => ["done", "skipped"].includes(todoState(state, t.id).status)).length;
-        chip = stops ? "Tocca a te" : state.execution?.status === "running" ? "In corso" : "Fermo"; text = state.execution?.status === "interrupted" ? `Interrotto a metà: ${done} passi su ${(plan.todos ?? []).length}` : stops ? "Un passo aspetta una risposta" : `${done} passi su ${(plan.todos ?? []).length}`; at = state.execution?.startedAt ?? at;
+        chip = stops ? "Tocca a te" : state.execution?.status === "running" ? "In corso" : "Fermo"; text = state.execution?.status === "paused" ? `In pausa: ${done} passi su ${(plan.todos ?? []).length}` : state.execution?.status === "interrupted" ? `Interrotto a metà: ${done} passi su ${(plan.todos ?? []).length}` : stops ? "Un passo aspetta una risposta" : `${done} passi su ${(plan.todos ?? []).length}`; at = state.execution?.startedAt ?? at;
       } else if (m === "close") { chip = "Tocca a te"; text = "Finito: controlla il risultato"; at = state.execution?.finishedAt ?? at; }
       else {
         const late = (await laterTouches(root, id)).filter((t) => t.fresh); at = outcome.closedAt;

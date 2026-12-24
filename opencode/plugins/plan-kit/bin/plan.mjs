@@ -57,6 +57,7 @@ const HELP = `plan-kit · comandi senza AI
   todo <id> <todo> retry|skip|unskip [--hint "nota"]
   rules-export <id>                scrive le regole approvate nei repo
   drift [--base origin/main] [--format md|json] [--fail-on-touch] [--repo nome=percorso]
+  blast <id> [--timeout 300]       chi usa quello che il piano cambia, e cosa resta fuori (senza AI)
   registry [--repo nome]           decisioni attive in tutti i piani
   serve [--port 7420]              HTML live senza agenti
 
@@ -109,6 +110,7 @@ try {
       break;
     }
     case "example": out((await K.exampleText(path.resolve(root, K.loadStack(root).repos?.[id]?.path ?? id), arg)) ?? "commit non trovato"); break;
+    case "blast": out(K.formatBlast(await K.blastPlan(root, id, { timeoutMs: (Number(flags.timeout) || 300) * 1000 }), { max: 200 })); break;
     case "check": out(await K.checkEvidence(root, K.loadPlan(root, id), { force: !!flags.force })); break;
     case "test": out(await K.runTest(root, K.loadPlan(root, id), arg)); break;
     case "answer": { const r = K.answerQuestion(root, id, arg, Number(pos[3]) - 1, { value: flags.value }); K.writeStatic(root, id); out(`✓ v${r.plan.version}`); break; }

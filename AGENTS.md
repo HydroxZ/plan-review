@@ -24,6 +24,9 @@ opencode/plugins/plan-kit/
     questions.mjs                 domande in parole semplici; la risposta ricostruisce il piano dal template
     activity.mjs                  cosa fa ogni agente, passo per passo, per la pagina
     safety.mjs                    cosa gli agenti non possono fare mai (MCP che scrive, comandi che escono dal PC)
+    codeindex.mjs, blast.mjs      indice dei sorgenti e ricerca di chi usa cosa (blast radius)
+    blast-run.mjs, blast-worker.mjs   la stessa ricerca in un processo a parte, con tempo massimo
+    steps.mjs                     differenze e annullamento di un passo
     hub.mjs                       memoria comune alle copie del plugin, sessioni e lock su disco, interruzioni
     comments.mjs                  commenti sulla pagina: conversazioni, posizione, cosa legge l'agente
     journey.mjs                   a che punto è un piano, passi fermi, archivio, col senno di poi
@@ -64,8 +67,11 @@ docs/                             configurazione, prompt, guida
   `index.js`. Lo stato comune sta in `hubOf(root)`, mai in variabili di `setup` o di modulo. La radice è `findRoot()`.
 - **Il lavoro non si perde e non si mescola:** ogni file cambiato ha un padrone (`Unit.mine`). Quello dell'agente va nel commit
   o in uno stash ricordato per sha; quello dell'utente non si tocca, non si committa e non si mette via senza una sua risposta.
+- **Il blast radius non blocca e non promette:** mai chiamare `analyse()` nel processo di opencode (usa `blast-run.mjs`), mai
+  aspettarlo per approvare o eseguire. Un'analisi parziale lo dice. Se cambi cosa salva l'indice, aumenta `VERSION`. Prova
+  ogni modifica anche su un repo vero da migliaia di file.
 - **Ogni comando preso dal piano** passa da `commandProblem()` prima di partire ed è parte dell'ok dell'utente.
-- **Niente dati sensibili su disco:** niente token, niente URL con credenziali. Dai commenti di review
+- **Niente dati sensibili su disco:** niente token (la chiave della pagina locale sta fuori dai repo, vedi `pageKey`), niente URL con credenziali. Dai commenti di review
   togliere menzioni e id.
 - `.plans/` appartiene all'utente: non cancellare nulla. Le cache (`history.json`, `similar.json`) si
   possono ricostruire.

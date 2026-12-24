@@ -24,6 +24,8 @@ import { buildPacket, unitPrompt, stepText } from "./packet.mjs";
 import { loadTeam, teamForUnit } from "./bootstrap.mjs";
 import { similarForPlan, lessonsFor } from "./history.mjs";
 import { repoDir } from "./store.mjs";
+import { stepDiff, undoStep } from "./steps.mjs";
+import { refreshBlast, stopBlast } from "./blast-run.mjs";
 import { loadStack } from "./stack.mjs";
 
 /**
@@ -32,9 +34,10 @@ import { loadStack } from "./stack.mjs";
  *   comment({ id, cid }) → void                    answers a comment, live · stopComment({ cid })
  *   run({ id, only }) → void                       starts the orchestrator
  *   stop({ id }) → void
+ *   say({ id, todo, text }) → true when the agent at work got it
  *   azure() → an azure.mjs client over opencode's MCP server, or null
  */
-export function startServer({ root, port = 7420, token = randomBytes(12).toString("hex"), agent = null, azureWrite = false, onError = console.error }) {
+export function startServer({ root, port = 7420, token = randomBytes(12).toString("hex"), agent = null, azureWrite = false, blast = true, editor = "vscode", checkpoint = "commit", onError = console.error }) {
   const json = (res, code, body) => { res.writeHead(code, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }); res.end(JSON.stringify(body)); };
   const html = (res, body) => { res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" }); res.end(body); };
   const readBody = (req) => new Promise((resolve, reject) => {
@@ -44,7 +47,7 @@ export function startServer({ root, port = 7420, token = randomBytes(12).toStrin
   });
   const background = (p) => p.catch((err) => { onError(err); bus.emit("toast", { level: "error", text: err.message }); });
 
-  const live = { live: true, token, api: "", agents: !!agent, azureWrite };
+  const live = { live: true, token, api: "", agents: !!agent, azureWrite, editor };
   // The MCP server of opencode when it can write, else the Azure CLI when someone is logged in.
   const azureClient = async ({ write = false } = {}) => {
     const mcp = await agent?.azure?.();
@@ -52,7 +55,11 @@ export function startServer({ root, port = 7420, token = randomBytes(12).toStrin
     const cli = cliAzure(root);
     return (await cli.ready()).ok ? cli : null;
   };
-  const resume = (id) => { if (agent) background(agent.run({ id })); return !!agent; };
+  const resume = (id, more = {}) => { if (agent) background(agent.run({ id, ...more })); return !!agent; };
+  // The blast radius follows the plan by itself, aside: a page opened, a plan changed, a step finished.
+  const later = new Map(), look = (id, wait = 1200) => { if (!blast) return; clearTimeout(later.get(id)); const t = setTimeout(() => { later.delete(id); refreshBlast(root, id, typeof blast === "object" ? blast : {}).then((j) => j?.done).catch(() => {}); }, wait); t.unref?.(); later.set(id, t); };
+  const onChange = (e) => { if (e.kind === "plan" || e.kind === "blast") look(String(e.id)); };
+  bus.on("change", onChange);
 
   if (agent) settleComments(root);
   let actualPort = port;
@@ -73,12 +80,13 @@ export function startServer({ root, port = 7420, token = randomBytes(12).toStrin
         return html(res, archiveHtml(await archive(root), { token }));
       }
       if (method === "GET" && parts[0] === "plans" && parts[1]) {
+        look(parts[1], 50);
         return html(res, renderHtml(planData(root, parts[1]), live));
       }
       if (method === "GET" && parts[0] === "api" && parts[1] === "events") {
         res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive" });
         const send = (type) => (data) => res.write(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`);
-        const on = ["change", "log", "toast", "note", "work"].map((type) => [type, send(type)]);
+        const on = ["change", "log", "toast", "note", "work", "blast"].map((type) => [type, send(type)]);
         for (const [type, fn] of on) bus.on(type, fn);
         const ping = setInterval(() => res.write(": ping\n\n"), 25_000);
         req.on("close", () => { clearInterval(ping); for (const [type, fn] of on) bus.off(type, fn); });
@@ -95,6 +103,7 @@ export function startServer({ root, port = 7420, token = randomBytes(12).toStrin
           background(azureClient().then((c) => refreshPrs(root, id, c)));
           return json(res, 200, { touches: await laterTouches(root, id) });
         }
+        if (rest[0] === "diff" && rest[1]) return json(res, 200, await stepDiff(root, id, rest[1]));
         if (rest[0] === "activity" && rest[1]) return json(res, 200, { list: loadFeed(root, id, rest[1]) });
         if (rest[0] === "runs" && rest[1]) return json(res, 200, loadRun(root, id, rest[1]) ?? {});
         if (rest[0] === "packets" && rest[1]) {
@@ -237,8 +246,28 @@ export function startServer({ root, port = 7420, token = randomBytes(12).toStrin
           return json(res, 202, { runId: await agent.start({ id, kind: body.kind, target: body.target, text: body.text }) });
         case "run":
           if (!agent) return json(res, 501, { error: "L'esecuzione parte solo dal runner avviato da opencode" });
-          background(agent.run({ id, only: body.only }));
+          background(agent.run({ id, only: body.only, step: !!body.step }));
           return json(res, 202, { ok: true });
+        case "pause":
+          if (loadState(root, id).execution.status !== "running") return json(res, 409, { error: "Adesso non sta lavorando" });
+          updateState(root, id, (s) => { s.execution.pause = body.on === false ? undefined : true; });
+          return json(res, 200, { ok: true });
+        case "say": {
+          const text = String(body.text ?? "").trim().slice(0, 4000), t = loadPlan(root, id).todos?.find((x) => x.id === rest[1]);
+          if (!text || !t) return json(res, 400, { error: "Scrivi qualcosa per l'agente" });
+          if (["done", "skipped"].includes(todoState(loadState(root, id), t.id).status)) return json(res, 409, { error: "Il passo è già finito: annullalo o commenta il piano" });
+          return json(res, 200, { delivered: !!(await agent?.say({ id, todo: t.id, text })) });
+        }
+        case "undo": {
+          const out = await undoStep(root, id, rest[1], { note: body.note, mode: checkpoint });
+          writeStatic(root, id); look(id);
+          return json(res, 200, { ...out, running: body.run ? resume(id) : false });
+        }
+        case "blast": {
+          if (rest[1] === "ok") { updateState(root, id, (s) => { const set = new Set(s.blastOk ?? []); for (const k of body.keys ?? []) if (body.ok === false) set.delete(k); else set.add(String(k).slice(0, 400)); s.blastOk = [...set].slice(-500); }); return json(res, 200, { ok: true }); }
+          background(refreshBlast(root, id, { force: true }).then((j) => j?.done));
+          return json(res, 202, { ok: true });
+        }
         case "stop":
           if (!agent) return json(res, 501, { error: "runner senza agenti" });
           await agent.stop({ id });
@@ -261,7 +290,7 @@ export function startServer({ root, port = 7420, token = randomBytes(12).toStrin
     server.on("listening", () => resolve({
       port: actualPort, token,
       url: (id) => `http://127.0.0.1:${actualPort}/${id ? `plans/${encodeURIComponent(id)}` : ""}?t=${token}`,
-      close: () => new Promise((r) => server.close(() => r())),
+      close: () => { bus.off("change", onChange); for (const t of later.values()) clearTimeout(t); stopBlast(root); server.closeAllConnections?.(); return new Promise((r) => server.close(() => r())); },
     }));
     listen();
   });

@@ -11,6 +11,8 @@ import { fileURLToPath } from "node:url";
 import * as K from "../lib/index.mjs";
 import plugin from "../index.js";
 
+process.env.PLAN_KIT_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "plan-kit-home-"));
+
 // Portable "file contains text" check (cmd.exe, PowerShell and sh).
 const has = (file, text) => `node -e "process.exit(require('fs').readFileSync('${file}','utf8').includes('${text}')?0:1)"`;
 const git = (dir, ...args) => execFileSync("git", args, { cwd: dir, encoding: "utf8" }).trim();
@@ -321,6 +323,113 @@ function fakeAgent(sessions) {
   step("un timeout ferma anche i processi figli");
   { const t = Date.now(), r = await K.sh(`node -e "setTimeout(()=>{},8000)" && echo fine`, { timeoutMs: 500 }); assert.notEqual(r.code, 0); assert.ok(Date.now() - t < 4000, `${Date.now() - t} ms`); }
   console.log("✓ interruzioni e ripresa");
+}
+
+// ======================= 1c. blast radius
+{
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "plan-kit-blast-")), J = "src/main/java/app";
+  const be = {
+    [`${J}/dto/CustomerDto.java`]: `package app.dto;\npublic record CustomerDto(@NotNull Long id, @Size(max = 10) String email, List<String> tags) {}\n`,
+    [`${J}/dto/OrderDto.java`]: `package app.dto;\npublic class OrderDto {\n  private Long id;\n  private CustomerDto customer;\n}\n`,
+    [`${J}/dto/PriceDto.java`]: `package app.dto;\npublic class PriceDto { private String amount; }\n`,
+    [`${J}/web/CustomerController.java`]: `package app.web;\nimport app.dto.CustomerDto;\n@RestController\n@RequestMapping("/api/customers")\nclass CustomerController {\n  // @GetMapping("/finto") commento\n  @GetMapping("/{id}")\n  public ResponseEntity<CustomerDto> get(@PathVariable Long id) { if (x) { return null; } return null; }\n  @GetMapping\n  public Page<CustomerDto> list(Pageable p) { return null; }\n  @PutMapping(value = "/{id}", consumes = "application/json")\n  @PreAuthorize("hasRole('ADMIN')")\n  public CustomerDto put(@PathVariable Long id, @RequestBody @Valid CustomerDto dto) { return dto; }\n}\n`,
+    [`${J}/web/OrderController.java`]: `package app.web;\nimport app.dto.OrderDto;\n@RestController @RequestMapping(Paths.ORDERS)\nclass OrderController {\n  @GetMapping("/{id}") OrderDto get(@PathVariable Long id) { return null; }\n}\n`,
+    [`${J}/web/Paths.java`]: `package app.web;\nclass Paths { static final String ORDERS = "/api/orders"; }\n`,
+    [`${J}/web/PriceController.java`]: `package app.web;\nimport app.dto.PriceDto;\n@RestController class PriceController { @GetMapping("/api/prices/{id}") PriceDto get(@PathVariable Long id) { return null; } }\n`,
+    [`${J}/service/PriceRules.java`]: `package app.service;\npublic class PriceRules { }\n`,
+    [`${J}/service/Checkout.java`]: `package app.service;\nclass Checkout { private final PriceRules rules = null; }\n`,
+  };
+  const fe = {
+    "package.json": "{\"name\":\"portal\"}", "tsconfig.json": "{ // con un commento\n \"compilerOptions\": { \"baseUrl\": \".\", \"paths\": { \"@/*\": [\"src/*\"], }, } }",
+    "src/ui/Card.tsx": "export const Card = ({ children }) => <div>{children}</div>;\n", "src/ui/index.ts": "export * from './Card';\nexport { default as Lonely } from './Lonely';\n",
+    "src/ui/Lonely.tsx": "export default function Lonely() { return <i>Don't</i>; }\n",
+    "src/api/urls.ts": "export const API = { customers: '/customers', prices: '/prices' };\n",
+    "src/api/customers.ts": "import axios from 'axios';\nimport { API } from './urls';\nimport type { CustomerDto } from '@/types';\nexport const getCustomer = (id: string) => axios.get<CustomerDto>(`${API.customers}/${id}`);\nexport const saveCustomer = (id: string, body: CustomerDto) => axios.put(`${API.customers}/${id}`, body);\n",
+    "src/api/prices.ts": "import { API } from './urls';\nexport class PriceService {\n  async byId(id: string) { return fetch(API.prices + '/' + id); }\n  async other() { return 1; }\n}\nexport const prices = new PriceService();\n",
+    "src/api/orders.ts": "import { createApi } from '@reduxjs/toolkit/query/react';\nexport const ordersApi = createApi({\n  endpoints: (builder) => ({\n    getOrder: builder.query({ query: (id) => `orders/${id}` }),\n    getInvoice: builder.query({ query: (id) => `invoices/${id}` }),\n  }),\n});\nexport const { useGetOrderQuery, useGetInvoiceQuery } = ordersApi;\n",
+    "src/types.ts": "export interface CustomerDto {\n  id: number;\n  email?: string;\n}\n",
+    "src/hooks/useCustomer.ts": "import { getCustomer } from '@/api/customers';\nexport function useCustomer(id: string) { return getCustomer(id); }\n",
+    "src/features/customer/CustomerCard.tsx": "import { Card } from '@/ui';\nimport { useCustomer } from '@/hooks/useCustomer';\nimport { Contacts } from './Contacts';\nexport const CustomerCard = ({ id }) => { const c = useCustomer(id); return <Card><b>{c.email}</b><Contacts data={c} /></Card>; };\n",
+    "src/features/customer/Contacts.tsx": "export const Contacts = ({ data }: any) => <span>{data.email}</span>;\n",
+    "src/features/customer/CustomerForm.tsx": "import { saveCustomer } from '../../api/customers';\nimport { Card as Box } from '../../ui';\nexport default function CustomerForm() { const save = (v) => saveCustomer('1', v); return <Box><input name=\"email\" onBlur={save} /></Box>; }\n",
+    "src/features/order/OrderBox.tsx": "import { useGetOrderQuery } from '../../api/orders';\nexport const OrderBox = () => { const { data } = useGetOrderQuery('1'); return <p>{data.id}</p>; };\n",
+    "src/features/invoice/InvoiceBox.tsx": "import { useGetInvoiceQuery } from '../../api/orders';\nexport const InvoiceBox = () => { useGetInvoiceQuery('1'); return null; };\n",
+    "src/features/price/PriceTag.tsx": "import { prices } from '../../api/prices';\nexport const PriceTag = () => { prices.byId('1'); return null; };\n",
+    "src/features/price/PriceOther.tsx": "import { prices } from '../../api/prices';\nexport const PriceOther = () => { prices.other(); return null; };\n",
+    "src/pages/CustomerPage.tsx": "import { CustomerCard } from '../features/customer/CustomerCard';\nexport default function CustomerPage() { return <CustomerCard id=\"1\" />; }\n",
+    "src/pages/EditPage.tsx": "import CustomerForm from '../features/customer/CustomerForm';\nexport default () => <CustomerForm />;\n",
+    "src/routes.tsx": "import { lazy } from 'react';\nimport { Route, Link } from 'react-router-dom';\nconst CustomerPage = lazy(() => import('./pages/CustomerPage'));\nconst EditPage = lazy(() => import('./pages/EditPage'));\nexport const App = () => (<>\n  <Link to=\"/customers/9\">x</Link>\n  <Route path=\"/customers/:id\" element={<CustomerPage />} />\n  <Route path=\"/customers/:id/edit\" element={<EditPage />} />\n</>);\n",
+    "src/a.ts": "import { b } from './b';\nexport const a = () => b();\n", "src/b.ts": "import { a } from './a';\nexport const b = () => a();\n",
+    "src/rotto.tsx": "export const Rotto = ( => { `${ ' \\ /* <", "src/features/customer/CustomerCard.test.tsx": "import { CustomerCard } from './CustomerCard';\ntest('x', () => { CustomerCard; });\n",
+    "node_modules/x/index.ts": "import { Card } from '../../src/ui';\nexport const X = Card;\n", ".gitignore": "node_modules\n",
+  };
+  repo(root, "customer-service", be); repo(root, "web-portal", fe);
+  repo(root, "billing", { "src/main/java/bill/CustomerClient.java": "package bill;\n@FeignClient(name = \"customers\", url = \"${x}\")\ninterface CustomerClient {\n  @GetMapping(\"/api/customers/{id}\") CustomerView one(@PathVariable Long id);\n}\n" });
+  const ask = async (...targets) => (await K.analyse({ root, query: { targets } })).targets, list = (t, s) => t.points.filter((p) => !s || p.status === s).map((p) => p.name).sort();
+
+  step("blast radius: componente, barrel, alias, nome cambiato, usato da nessuno");
+  let [card, lonely] = await ask({ kind: "front", repo: "web-portal", file: "src/ui/Card.tsx", name: "Card" }, { kind: "front", repo: "web-portal", file: "src/ui/Lonely.tsx", name: "Lonely" });
+  assert.deepEqual(list(card), ["CustomerCard", "CustomerForm"]); assert.deepEqual(card.pages.map((p) => p.route).sort(), ["/customers/:id", "/customers/:id/edit"], "fino alle pagine, anche con lazy");
+  assert.equal(lonely.points.length, 0);
+  step("blast radius: dal DTO alle chiamate, alle pagine e agli altri servizi");
+  const [dto, order, price] = await ask({ kind: "dto", name: "CustomerDto" }, { kind: "endpoint", name: "GET /api/orders/{id}" }, { kind: "dto", name: "PriceDto" });
+  assert.deepEqual(dto.endpoints.map((e) => `${e.m} ${e.u}`).sort(), ["GET /api/customers", "GET /api/customers/{id}", "GET /api/orders/{id}", "PUT /api/customers/{id}"], "anche dentro Page<> e OrderDto, senza il commento");
+  assert.deepEqual(list(dto), ["CustomerCard", "CustomerClient.one", "CustomerForm", "OrderBox"]); assert.match(dto.points.find((p) => p.name === "CustomerForm").use, /manda/);
+  assert.deepEqual(list(order), ["OrderBox"], "RTK Query: solo chi usa quell'endpoint"); assert.deepEqual(list(price), ["PriceTag"], "classe: solo chi usa quel metodo");
+  step("blast radius: un campo, chi lo legge, il form, il figlio che riceve i dati");
+  const [email] = await ask({ kind: "dto", name: "CustomerDto", field: "email" }), use = Object.fromEntries(email.points.map((p) => [p.name, `${p.status} ${p.use}`]));
+  assert.match(use.CustomerCard, /out .*lo legge/); assert.match(use.CustomerForm, /out .*è nel form/); assert.match(use.Contacts, /lo legge/); assert.match(use.CustomerDto, /la dichiara/); assert.ok(!use.OrderBox);
+  const [java] = await ask({ kind: "java", repo: "customer-service", file: `${J}/service/PriceRules.java`, name: "PriceRules" }); assert.deepEqual(list(java), ["Checkout"]);
+  assert.deepEqual([K.samePath(K.segments("/api/customers/{id}"), K.segments("/customers/${id}?x=1")), K.samePath(K.segments("/api/customers/{id}"), K.segments("/customers/:id/edit")), K.samePath(K.segments("/api/customers"), K.segments("https://x.it/api/v1/customers")), K.samePath(K.segments("/a/{id}"), K.segments("/b/${id}"))], ["sure", null, "maybe", null]);
+
+  step("blast radius di un piano: dentro, fuori, campo nuovo, risposta all'agente, processo separato");
+  const plan = { id: "1", version: 1, title: "x", why: "y", repos: { "customer-service": "customer-service", "web-portal": "web-portal" }, acceptance: [{ id: "AC1", text: "a" }], constraints: [], decisions: [], contracts: [{ id: "C1", kind: "api", title: "x", body: "PUT /api/customers/{id} CustomerDto { email }" }], template: { id: "obbligatorieta", params: { field: "email", entity: "Customer" } },
+    todos: [{ id: "T1", repo: "customer-service", text: "be", refs: ["AC1"], allowedFiles: [`${J}/dto/CustomerDto.java`], doneWhen: [] }, { id: "T2", repo: "web-portal", text: "fe", refs: [], allowedFiles: ["src/features/customer/CustomerForm.tsx", "src/types.ts"], doneWhen: [] }] };
+  write(root, ".plans/1/plan.json", JSON.stringify(plan));
+  const job = await K.refreshBlast(root, "1"); assert.equal(await K.waitBlast(job, 1), null, "chi chiede non aspetta"); assert.ok(K.blastJob(root, "1").running);
+  let b = await job.done; const t = b.targets.find((x) => x.name === "CustomerDto");
+  assert.deepEqual(list(t, "in"), ["CustomerDto", "CustomerForm"]); assert.ok(list(t, "out").includes("CustomerCard")); assert.match(K.formatBlast(b), /CustomerDto\.email.*NON nel piano[\s\S]*✗ non nel piano web-portal\/src\/features\/customer\/CustomerCard\.tsx:\d+/);
+  assert.equal(await K.refreshBlast(root, "1"), null, "niente di cambiato: non riparte"); assert.ok((await K.blastState(root, "1")).fresh);
+  plan.template = { id: "campo", params: { field: "sapCode", entity: "Customer" } }; write(root, ".plans/1/plan.json", JSON.stringify(plan));
+  b = await (await K.refreshBlast(root, "1")).done; const n = b.targets.find((x) => x.name === "CustomerDto"); assert.ok(n.isNew); assert.equal(n.sum.out, 0, "un campo nuovo e facoltativo non rompe chi non lo usa"); assert.ok(list(n, "same").includes("CustomerCard"));
+  step("blast radius: tempo scaduto = risultato parziale che continua, mai un blocco");
+  const slow = fs.mkdtempSync(path.join(os.tmpdir(), "plan-kit-big-")), many = {}; for (let i = 0; i < 1500; i++) many[`src/m${i % 40}/C${i}.tsx`] = `import { C${(i * 7) % 1500} } from '../m${((i * 7) % 1500) % 40}/C${(i * 7) % 1500}';\nexport const C${i} = () => <C${(i * 7) % 1500} />;\n`;
+  repo(slow, "big", many); let last = Date.now(), gap = 0; const beat = setInterval(() => { gap = Math.max(gap, Date.now() - last); last = Date.now(); }, 10);
+  const cut = await K.analyse({ root: slow, query: { targets: [{ kind: "front", repo: "big", file: "src/m7/C7.tsx", name: "C7" }] }, timeoutMs: 60 });
+  assert.ok(cut.partial && cut.missing > 0); assert.match(K.formatBlast(cut), /INCOMPLETA/); assert.ok(cut.targets.every((x) => x.points.length || /finora/.test(K.formatBlast(cut))), "non dice «nessuno» se non ha guardato tutto");
+  const whole = await K.analyse({ root: slow, query: { targets: [{ kind: "front", repo: "big", file: "src/m7/C7.tsx", name: "C7" }] } }); clearInterval(beat);
+  assert.equal(whole.partial, false); assert.ok(whole.targets[0].points.length); assert.ok(gap < 400, `blocco di ${gap} ms`);
+  await assert.rejects(K.askBlast(root, null).done); // a broken question ends the job, not the queue
+  assert.ok(await K.askBlast(root, { targets: [] }).done);
+  console.log("✓ blast radius");
+}
+
+// ======================= 1d. diff and undo of a step, pause, one step at a time
+{
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "plan-kit-steps-")), dir = repo(root, "app", { "src/a.txt": "uno\ndue\ntre\n", "altro.txt": "x\n" });
+  const T = (id, more = {}) => ({ id, repo: "app", text: `passo ${id}`, refs: ["AC1"], allowedFiles: ["src/**"], doneWhen: [{ run: "node -e 0", label: "ok" }], ...more });
+  write(root, ".plans/1/plan.json", JSON.stringify({ id: "1", version: 1, title: "x", why: "y", repos: { app: "app" }, acceptance: [{ id: "AC1", text: "a" }], constraints: [], decisions: [], contracts: [], todos: [T("T1"), T("T2", { dependsOn: ["T1"] }), T("T3")] })); K.approvePlan(root, "1");
+  const st = (t) => K.loadState(root, "1").todos[t]?.status ?? "pending", seen = [], work = { T1: () => write(dir, "src/a.txt", "uno\nDUE\ntre\n"), T2: () => write(dir, "src/b.txt", "b\n"), T3: () => write(dir, "src/a.txt", "uno\nDUE\nTRE\n") };
+  let during = () => {}; const executor = { work: async ({ unit }) => { for (let r = ""; !/Stop now/.test(r);) { const t = unit.currentId; seen.push(t); work[t](); during(t); r = await unit.report({ todo: t, status: "done", summary: "s" }); } } };
+  step("un passo alla volta, poi pausa a richiesta");
+  let out = await K.runPlan({ root, id: "1", executor, step: true }); assert.equal(out.status, "paused"); assert.deepEqual(seen, ["T1"]); assert.equal(K.loadState(root, "1").execution.pause, undefined); assert.match((await K.archive(root))[0].text, /In pausa: 1 passi su 3/);
+  during = (t) => { if (t === "T2") K.updateState(root, "1", (s) => { s.execution.pause = true; }); };
+  out = await K.runPlan({ root, id: "1", executor }); assert.equal(out.status, "paused"); assert.deepEqual(seen, ["T1", "T2"]); assert.equal(K.loadState(root, "1").execution.final && Object.keys(K.loadState(root, "1").execution.final).length, 0);
+  out = await K.runPlan({ root, id: "1", executor }); assert.equal(out.status, "done");
+  step("diff vero del passo");
+  const d = await K.stepDiff(root, "1", "T1"); assert.deepEqual(d.files.map((f) => [f.path, f.add, f.del]), [["src/a.txt", 1, 1]]); assert.deepEqual(d.files[0].lines.map((l) => l.slice(0, 2).join("")), ["@1", " 1", "-", "+2", " 3"]);
+  assert.equal((await K.stepDiff(root, "1", "T2")).files[0].kind, "new");
+  step("annullare: chi ha cambiato le stesse righe viene prima, niente si perde");
+  await assert.rejects(K.undoStep(root, "1", "T1"), /«passo T3» ha cambiato le stesse righe/); assert.equal(git(dir, "status", "--porcelain"), "", "il repo resta com'era"); assert.equal(st("T1"), "done");
+  write(dir, "altro.txt", "mia\n"); git(dir, "add", "altro.txt");
+  during = () => {}; await K.undoStep(root, "1", "T3"); const u = await K.undoStep(root, "1", "T1", { note: "scrivilo minuscolo" });
+  assert.equal(fs.readFileSync(path.join(dir, "src/a.txt"), "utf8"), "uno\ndue\ntre\n"); assert.deepEqual(u.again, ["T2"]); assert.deepEqual([st("T1"), st("T2"), st("T3")], ["pending", "stale", "pending"]); assert.equal(K.loadState(root, "1").todos.T1.hint, "scrivilo minuscolo");
+  assert.equal(git(dir, "status", "--porcelain"), "M  altro.txt", "la modifica dell'utente non si tocca"); assert.match(git(dir, "log", "-1", "--format=%s"), /^\[plan 1\] annulla T1/); await assert.rejects(K.undoStep(root, "1", "T1"), /non ha un commit/);
+  write(dir, "src/b.txt", "mia\n"); await assert.rejects(K.undoStep(root, "1", "T2"), /non committate in src\/b\.txt/); write(dir, "src/b.txt", "b\n");
+  out = await K.runPlan({ root, id: "1", executor }); assert.equal(out.status, "done"); assert.deepEqual((await K.stepDiff(root, "1", "T1")).files.map((f) => [f.path, f.add, f.del]), [["src/a.txt", 1, 1]], "conta solo l'ultima volta");
+  step("chiave della pagina: la stessa dopo un riavvio, fuori dai repo");
+  const k = K.pageKey(root); assert.equal(K.pageKey(root), k); assert.notEqual(K.pageKey(dir), k); assert.ok(!fs.readdirSync(path.join(root, ".plans")).some((f) => fs.statSync(path.join(root, ".plans", f)).isFile() && fs.readFileSync(path.join(root, ".plans", f), "utf8").includes(k))); assert.equal(K.pageExpected(root), false, "piano finito: nessuno aspetta");
+  console.log("✓ diff, annulla, pausa");
 }
 
 // ======================= 2. checkpoint "stage": attribution without commits
@@ -811,8 +920,9 @@ function richWorkspace() {
     permission: { hook: async (name, cb) => { hooks[name] = cb; } },
     session: {
       create: async (input) => { const id = `ses_${++n}`; sessions.set(id, { ...input, done: Promise.resolve() }); return { id }; },
-      prompt: async ({ sessionID, text }) => {
+      prompt: async ({ sessionID, text, delivery }) => {
         const s = sessions.get(sessionID);
+        if (delivery === "steer") { (s.steered ??= []).push(text); return {}; } // read at the agent's next step
         (s.prompts ??= []).push(text);
         s.done = (async () => {
           await new Promise((r) => setTimeout(r, 10));
@@ -830,6 +940,7 @@ function richWorkspace() {
               await new Promise((r) => setTimeout(r, 5));
               hooks["execute.after"]({ id: `e${cur}`, sessionID, tool: "edit", status: "completed", input: { path: path.join(s.location.directory, files[0]), oldString: "a\n  b\nc", newString: "a\n  x\n  y\nc" } });
               write(s.location.directory, files[0], files[1] + "\n");
+              if (cur === "T2" && !s.said) { s.said = true; const x = await req("POST", "/api/plans/4821/say/T2", { text: "usa PATCH" }); assert.equal(x.body.delivered, true); assert.equal((await req("POST", "/api/plans/4821/say/T5", { text: "per dopo" })).body.delivered, false); }
               msg = await call("plan_report", { todo: cur, status: "done", summary: `fatto ${cur}` });
               if (/Stop now/.test(msg)) break;
             }
@@ -857,6 +968,7 @@ function richWorkspace() {
     },
   };
 
+  let req;
   const cleanup = await plugin.setup(ctx);
   for (const t of ["plan_report", "plan_run", "plan_get", "plan_write", "plan_patch", "plan_templates", "plan_from_template", "plan_calibrate", "plan_example"]) assert.ok(tools[t], t);
   const T = async (name, input) => (await tools[name].execute(input, { sessionID: "user", agent: "build" })).content;
@@ -874,7 +986,7 @@ function richWorkspace() {
 
   const url = (await T("plan_open", { plan: "4821" })).replace("Apri: ", "");
   const u = new URL(url), token = u.searchParams.get("t");
-  const req = (method, p, body) => new Promise((resolve, reject) => {
+  req = (method, p, body) => new Promise((resolve, reject) => {
     const r = http.request({ host: "127.0.0.1", port: u.port, path: p, method, headers: { "x-plan-token": token, "content-type": "application/json", host: `127.0.0.1:${u.port}` } }, (res) => {
       let b = ""; res.on("data", (d) => (b += d)); res.on("end", () => resolve({ code: res.statusCode, body: b.startsWith("{") || b.startsWith("[") ? JSON.parse(b) : b }));
     });
@@ -931,6 +1043,11 @@ function richWorkspace() {
   assert.ok(one("check").length && one("check").every((e) => e.status === "ok"), "ogni controllo una riga, aggiornata"); assert.equal(feed.at(-1).kind, "end"); assert.equal(feed.at(-1).status, "done");
   assert.ok((await req("GET", "/api/plans/4821/activity/final")).body.list.length, "anche i controlli finali");
   assert.deepEqual((await req("GET", "/api/plans/4821/activity/..%2Fplan")).body.list, []);
+  step("plugin: diff e blast radius dalla pagina, messaggio all'agente");
+  assert.equal((await req("GET", "/api/plans/4821/diff/T1")).body.files[0].path, "src/main/resources/db/changelog/changes/4821.yaml"); assert.equal((await req("POST", "/api/plans/4821/pause", {})).code, 409);
+  assert.equal((await req("POST", "/api/plans/4821/say/T1", { text: "ciao" })).code, 409, "passo già finito"); assert.equal((await req("POST", "/api/plans/4821/undo/T9", {})).code, 500);
+  assert.match(await T("plan_blast", { plan: "4821" }), /CustomerDto|Niente da cercare|nessun/); assert.match(await T("plan_blast", {}), /Give plan/); assert.ok((await req("GET", "/api/plans/4821/data")).body.blast);
+  await req("POST", "/api/plans/4821/blast/ok", { keys: ["a|b|c"] }); assert.deepEqual(K.loadState(root, "4821").blastOk, ["a|b|c"]);
   assert.equal(data.acceptance.find((a) => a.id === "AC2").status, "manual");
   await req("POST", "/api/plans/4821/manual/AC2", { ok: true });
   assert.equal(K.loadOutcome(root, "4821").acceptance.find((a) => a.id === "AC2").status, "ok");
@@ -941,6 +1058,8 @@ function richWorkspace() {
   const workers = [...sessions.values()].filter((s) => s.agent === "plan-worker");
   assert.equal(workers.length, 3, "una sessione per repo + la seconda ondata per T5");
   assert.equal(workers[0].permissions[0].effect, "deny");
+  assert.match([...sessions.values()].flatMap((s) => s.steered ?? []).join(), /about T2:\nusa PATCH[\s\S]*contracts stay/); assert.ok(feed && (await req("GET", "/api/plans/4821/activity/T2")).body.list.some((e) => e.kind === "you" && e.text === "usa PATCH"));
+  assert.ok(workers.some((w) => w.prompts[0].includes("Note from the reviewer: per dopo")), "la nota arriva quando il passo parte");
   const bePrompt = workers.find((w) => w.location.directory.endsWith("customer-service")).prompts[0];
   assert.ok(bePrompt.includes("## Team conventions") && bePrompt.includes("ProblemDetail") && !bePrompt.includes("Campi con TextField"), "al BE solo la parte comune e BE");
   assert.match(await T("plan_status", { plan: "4821" }), /T5 done/);
@@ -976,6 +1095,8 @@ function richWorkspace() {
   K.patchOutcome(root, "4821", { closedAt: undefined });
   const before = [...sessions].find(([, s]) => s.agent === "plan-worker" && s.location.directory === cs)[0];
   hubs.clear(); copies.clear(); // a new process: nothing left in memory
+  assert.ok(K.pageExpected(root)); const again = await plugin.setup(ctx); for (let i = 0; i < 40 && !(await req("GET", "/api/plans/4821/data").catch(() => null)); i++) await new Promise((res) => setTimeout(res, 50));
+  assert.equal((await req("GET", "/plans/4821?t=" + token)).code, 200, "la pagina rimasta aperta si ricollega: stessa porta, stessa chiave");
   const be = await copyOf(cs), late = async (input, sessionID = before) => (await be.tools.plan_report.execute(input, { sessionID, agent: "plan-worker" })).content;
   assert.equal(K.loadState(root, "4821").execution.status, "interrupted"); assert.ok(!fs.existsSync(path.join(cs, ".plans")), "la radice è la cartella dei repo");
   assert.match(await late({ todo: "T9", status: "done", summary: "x" }), /no todo T9/); assert.match(await late({ status: "done", summary: "x" }), /say which todo/);
@@ -989,6 +1110,7 @@ function richWorkspace() {
   for (let i = 0; i < 100 && K.loadState(root, "4821").execution.status !== "done"; i++) await new Promise((res) => setTimeout(res, 100));
   assert.equal(K.loadState(root, "4821").todos.T5.status, "done", JSON.stringify(K.loadState(root, "4821").todos.T5)); assert.equal(K.loadState(root, "4821").execution.status, "done");
   for (const c of copies.values()) await c.cleanup();
+  await again();
   console.log("✓ plugin");
 }
 console.log("TUTTO OK");

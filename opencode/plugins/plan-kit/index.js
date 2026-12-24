@@ -42,6 +42,8 @@ export default {
       acceptance: o.acceptance ?? true,   // run the plan's own tests at the end
       azureWrite: o.azureWrite === true,  // off unless the team turns it on: then the page's button may push, open draft PRs and comment
       port: o.port ?? 7420,
+      blast: o.blast === false ? false : { timeoutMs: (Number(o.blast?.timeout) || 90) * 1000 }, // seconds; it runs aside and nothing waits for it
+      editor: o.editor ?? "vscode",       // "vscode" | "vscode-insiders" | "cursor" | "idea"
       models: o.models ?? {}, // { worker, escalate, checker, fixer, guide } as "provider/model"
     };
 
@@ -131,7 +133,7 @@ export default {
     const agentApi = {
       async start({ id, kind, target, text: note, touches }) {
         const plan = K.loadPlan(root, id);
-        const LABEL = { check: "Verifica", fix: "Correzione del piano", alt: "Alternativa a", update: "Aggiornamento dal piano" };
+        const LABEL = { check: "Verifica", fix: "Correzione del piano", alt: "Alternativa a", update: "Aggiornamento dal piano", cover: "Punti fuori dal piano" };
         const label = `${LABEL[kind] ?? kind} ${target ?? ""}`.trim();
         const run = K.startRun(root, id, { kind, target, label });
         const onLog = (line) => K.appendRunLog(root, id, run.id, line);
@@ -139,7 +141,11 @@ export default {
         let agent = "plan-checker", model = opts.models.checker, prompt;
         const head = `Plan ${id} v${plan.version}. Read only what you need with plan_get (start with section "summary").`;
 
-        if (kind === "check") {
+        if (kind === "cover") {
+          agent = "plan-fixer"; model = opts.models.fixer;
+          const res = K.loadBlast(root, id), ok = new Set(K.loadState(root, id).blastOk ?? []), list = (res?.targets ?? []).flatMap((t) => t.points.filter((p) => ["out", "check"].includes(p.status) && !ok.has(K.pointKey(t, p))).map((p) => `- ${p.repo}/${p.file}:${p.line} ${p.name}: ${p.use} ${t.name}${t.field ? `.${t.field}` : ""}${p.status === "check" ? " (uncertain link)" : ""}`));
+          prompt = `${head}\nThe code uses what this plan changes in places no todo covers:\n${list.slice(0, 30).join("\n")}${list.length > 30 ? `\n(and ${list.length - 30} more)` : ""}\nLook at each one (only those lines). For those that must change, propose ONE plan change with plan_propose: widen allowedFiles of the todo that already does that work, or add a small todo; never touch contracts. Leave out those that work as they are. Then plan_report: status "ok", summary in Italian: which places are now covered and which need nothing, and why.`;
+        } else if (kind === "check") {
           prompt = `${head}\nVerify item ${target}${note ? `: ${note}` : ""}.\nUse read/grep/glob and the allowed commands. Do not edit files.\nFinish with plan_report: status "ok" or "fail", summary of at most 5 lines, findings with file:line.`;
         } else if (kind === "fix" || kind === "alt") {
           agent = "plan-fixer"; model = opts.models.fixer;
@@ -158,13 +164,22 @@ export default {
         waitFor(sid).then(() => finishIfOpen(id, run.id, sid)).catch((e) => K.finishRun(root, id, run.id, { status: "failed", summary: e.message }));
         return run.id;
       },
-      async run({ id, only }) {
+      // A word from the user to the agent at work, read at its next step; also a note, if the todo has to start again.
+      async say({ id, todo, text }) {
+        K.updateState(root, id, (s) => { const t = K.todoState(s, todo); s.todos[todo] = { ...t, hint: [t.hint, text].filter(Boolean).join("\n").slice(-4000) }; });
+        const at = [...tracked].find(([, t]) => t.kind === "worker" && t.planId === id && t.unit && !t.unit.closed && t.unit.currentId === todo && t.unit.sessionID);
+        K.putFeed(root, id, todo, { kind: "you", text: K.clip(text, 4000), waits: !at || undefined });
+        if (!at) return false;
+        await ctx.session.prompt({ sessionID: at[0], delivery: "steer", text: `Message from the user, about ${todo}:\n${text}\n\nFollow it now, within the files allowed for ${todo}; the contracts stay as they are (if it needs another contract, report "blocked" with contractChange). Then go on and close ${todo} with plan_report as usual.` });
+        return true;
+      },
+      async run({ id, only, step }) {
         if (executions.has(id)) { again.add(id); return null; } // e.g. a step unblocked while the other repo works
         const ac = new AbortController();
         executions.set(id, ac); started.add(ac);
         try {
           return await K.runPlan({
-            root, id, executor: executorFor(id), only, signal: ac.signal,
+            root, id, executor: executorFor(id), only, step, signal: ac.signal,
             parallel: opts.parallel, maxAttempts: opts.maxAttempts, rollAfter: opts.rollAfter,
             branch: opts.branch, branchPattern: opts.branchPattern, checkpointMode: opts.checkpoint, acceptance: opts.acceptance,
             model: opts.models.worker, escalateModel: opts.models.escalate,
@@ -172,6 +187,7 @@ export default {
         } finally {
           executions.delete(id); started.delete(ac);
           K.writeStatic(root, id);
+          K.bus.emit("change", { id, kind: "blast" });
           if (again.delete(id) && !ac.signal.aborted) agentApi.run({ id }).catch((err) => K.bus.emit("toast", { level: "error", text: err.message }));
         }
       },
@@ -259,7 +275,7 @@ export default {
     const ensureServer = async () => {
       listen();
       if (!hub.server) {
-        const mine = hub.server = K.startServer({ root, port: opts.port, agent: agentApi, azureWrite: opts.azureWrite, onError: () => {} });
+        const mine = hub.server = K.startServer({ root, port: opts.port, token: K.pageKey(root), agent: agentApi, azureWrite: opts.azureWrite, blast: opts.blast, editor: opts.editor, checkpoint: opts.checkpoint, onError: () => {} });
         try { ownServer = await mine; } catch (err) { if (hub.server === mine) hub.server = null; throw err; }
       }
       return await hub.server;
@@ -622,6 +638,18 @@ export default {
       add("plan_contract", "Compare Java DTOs with TypeScript types and zod schemas for the plan's fields (no AI).", planProp, ["plan"],
         ({ plan }) => K.formatContract(K.runContractCheck(root, plan)));
 
+      add("plan_blast", "Who uses what a plan changes (no AI): from Java DTO and endpoint to the React calls, components and pages, and which of those places the plan leaves out. Give plan; or ask about one thing: dto (+field), endpoint (\"GET /customers/{id}\"), or repo+file+symbol. Works on big repos; if it takes long it goes on aside.",
+        { plan: { type: "string" }, dto: { type: "string" }, field: { type: "string" }, endpoint: { type: "string" }, repo: { type: "string" }, file: { type: "string" }, symbol: { type: "string" } }, [],
+        async ({ plan, dto, field, endpoint, repo, file, symbol }) => {
+          if (opts.blast === false) return "Blast radius is off in .plans/config.json";
+          const ask = dto || endpoint || file, wait = 25_000;
+          if (!ask && !plan) return "Give plan, or dto, or endpoint, or repo and file.";
+          const job = ask ? K.askBlast(root, { targets: [{ kind: dto ? "dto" : endpoint ? "endpoint" : file.endsWith(".java") ? "java" : "front", name: dto ?? endpoint ?? symbol ?? path.basename(file).replace(/\.\w+$/, ""), field, repo, file }] }, opts.blast) : await K.refreshBlast(root, plan, opts.blast);
+          const res = job ? await K.waitBlast(job, wait) : K.loadBlast(root, plan);
+          if (res) return K.formatBlast(res);
+          const p = job?.progress; return `Still looking${p?.total ? ` (${p.done} of ${p.total} files read)` : ""}: it goes on by itself. Go on with your work and call plan_blast again later.`;
+        });
+
       add("plan_close", "Write the PR descriptions and the work item comment of a finished plan. Sends nothing: only the user does, from the page.", planProp, ["plan"],
         ({ plan }) => closeText(plan));
 
@@ -648,6 +676,9 @@ export default {
       add("plan_drift", "List approved decisions touched by the changes between base and HEAD (no AI).", { base: { type: "string" } }, [],
         async ({ base }) => K.driftMarkdown(await K.driftReport(root, { base: base ?? "origin/main" })));
     });
+
+    // A page left open on a plan in progress finds opencode again by itself.
+    if (path.resolve(ctx.location.directory) === path.resolve(root) && K.pageExpected(root)) ensureServer().catch(() => {});
 
     return async () => {
       for (const ac of started) ac.abort();

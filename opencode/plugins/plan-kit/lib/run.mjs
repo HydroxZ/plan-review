@@ -100,14 +100,14 @@ function branchesOfOthers(root, id, dir) {
 }
 
 async function execute({ root, id, executor, parallel = 3, only, maxAttempts = 3, signal, onLog = () => {},
-  branch = "auto", branchPattern = "feature/{id}", checkpointMode = "commit", rollAfter = 6, model, escalateModel, acceptance = true }, locks) {
+  branch = "auto", branchPattern = "feature/{id}", checkpointMode = "commit", rollAfter = 6, model, escalateModel, acceptance = true, step = false }, locks) {
   const plan = loadPlan(root, id);
   const stack = loadStack(root);
 
   const execRun = startRun(root, id, { kind: "execution", target: "plan", label: `Esecuzione piano v${plan.version}` });
   const log = (line) => { appendRunLog(root, id, execRun.id, line); onLog(line); };
   updateState(root, id, (s) => {
-    s.execution = { ...s.execution, status: "running", runId: execRun.id, version: plan.version, startedAt: now(), repos: s.execution.repos ?? {}, final: {}, error: undefined, problems: undefined, waiting: undefined };
+    s.execution = { ...s.execution, status: "running", runId: execRun.id, version: plan.version, startedAt: now(), repos: s.execution.repos ?? {}, final: {}, error: undefined, problems: undefined, waiting: undefined, pause: step || undefined };
     for (const t of plan.todos) s.todos[t.id] ??= { status: "pending", attempts: 0 };
     for (const ts of Object.values(s.todos)) if (ts.status === "running") Object.assign(ts, { status: "pending", resume: true });
   });
@@ -171,15 +171,16 @@ async function execute({ root, id, executor, parallel = 3, only, maxAttempts = 3
     return null;
   }
 
+  const pausing = () => !!loadState(root, id).execution.pause; // the user asked to stop after the current step
   const waves = planWaves(plan, selected);
   log(`avvio · ${selected.length} voci · ${waves.length} ondate · repo in parallelo: max ${parallel}`);
   const touched = new Set();
   for (const [w, units] of waves.entries()) {
-    if (signal?.aborted) break;
+    if (signal?.aborted || (w && pausing())) break;
     if (waves.length > 1) log(`ondata ${w + 1}: ${units.map((u) => `${u.repo} (${u.todoIds.join(", ")})`).join(" · ")}`);
     const queue = [...units];
     const workers = Array.from({ length: Math.min(parallel, queue.length) }, async () => {
-      while (queue.length && !signal?.aborted) {
+      while (queue.length && !signal?.aborted && (step || !pausing())) {
         const u = queue.shift();
         const did = await runUnit(u);
         if (did) touched.add(u.repo);
@@ -211,7 +212,7 @@ async function execute({ root, id, executor, parallel = 3, only, maxAttempts = 3
         if (!unit.prompt) break;
         ulog(`sessione ${round + 1}${unit.model ? ` · modello ${unit.model}` : ""} · da ${unit.currentId}`);
         await executor.work({ unit, signal });
-        if (signal?.aborted || !unit.handoff) break;
+        if (signal?.aborted || !unit.handoff || pausing()) break;
         unit.handoff = false;
       }
       completed = unit.completed;
@@ -226,6 +227,8 @@ async function execute({ root, id, executor, parallel = 3, only, maxAttempts = 3
   }
 
   // Heavier checks once per touched repo, then the plan's tests: one feed for all of them.
+  const paused = pausing() && plan.todos.some((t) => RUNNABLE.has(todoState(loadState(root, id), t.id).status)); // with nothing left to do there is nothing to pause
+  if (paused) touched.clear();
   if (touched.size) startFeed(root, id, "final");
   const finalCheck = (group) => (c) => putFeed(root, id, "final", { id: `${group}-${c.label}`, kind: "check", ...c, label: `${group}: ${c.label}` });
   for (const repo of touched) {
@@ -258,8 +261,8 @@ async function execute({ root, id, executor, parallel = 3, only, maxAttempts = 3
   }
   const statuses = plan.todos.map((t) => todoState(s, t.id).status);
   const finalFailed = Object.keys(s.execution.final ?? {}).length > 0;
-  const status = signal?.aborted ? "stopped" : statuses.every((x) => SATISFIED.has(x)) && !finalFailed && !red.length && !s.execution.problems?.length ? "done" : "needs-attention";
-  updateState(root, id, (st) => { st.execution = { ...st.execution, status, waiting: undefined, finishedAt: now(), reconcile }; });
+  const status = signal?.aborted ? "stopped" : statuses.every((x) => SATISFIED.has(x)) && !finalFailed && !red.length && !s.execution.problems?.length ? "done" : paused && !statuses.some((x) => ["failed", "blocked"].includes(x)) && !s.execution.problems?.length ? "paused" : "needs-attention";
+  updateState(root, id, (st) => { st.execution = { ...st.execution, status, waiting: undefined, pause: undefined, finishedAt: now(), reconcile }; });
   const counts = statuses.reduce((a, x) => ((a[x] = (a[x] ?? 0) + 1), a), {});
   const summary = `${status} · ${Object.entries(counts).map(([k, v]) => `${v} ${k}`).join(", ")}`;
   log(summary);
@@ -307,10 +310,10 @@ class Unit {
     this.pendingModel = null;
     const first = this.currentId;
     if (!first) { this.prompt = null; return; }
-    const { back } = await this.begin(first);
+    const { p, back } = await this.begin(first);
     const rest = this.todoIds.filter((t) => t !== first && !SATISFIED.has(this.state(t).status));
     const prompt = unitPrompt(this.plan, this.repo, [first, ...rest].slice(0, this.limit), { cwd: this.dir, example: this.example, versions: this.versions, team: this.team, lessons: this.lessons, business: this.business });
-    this.prompt = prompt + back + this.previousFailure(first);
+    this.prompt = prompt + (p.hint ? `\nNote from the reviewer: ${p.hint}` : "") + back + this.previousFailure(first);
   }
   async begin(tid) {
     const p = buildPacket(this.plan, tid);
@@ -342,6 +345,7 @@ class Unit {
   // After a todo is over (passed, failed or blocked): next one, or hand off to a fresh session.
   async advance(prefix) {
     this.sessionDone++;
+    if (this.currentId && loadState(this.root, this.id).execution.pause) return `${prefix}\nStop now: the user wants to look at the work before you go on.`;
     if (this.currentId && this.sessionDone >= this.limit) {
       this.handoff = true;
       return `${prefix}\nStop now: a fresh session continues with the next todos.`;

@@ -1,7 +1,9 @@
 // opencode loads the plugin once per folder: a session that works in a repo gets its own copy, with its own memory.
 // Everything those copies must agree on lives here: the root folder, who is working, which session does what.
 // Sessions and locks are also on disk, so a restart or a second opencode window does not lose the work.
+import { randomBytes } from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { hash, now, readJson, writeJson } from "./util.mjs";
 import { listPlans, loadPlan, loadState, plansDir, todoState, updateState, finishRun } from "./store.mjs";
@@ -61,6 +63,22 @@ export function takeLock(root, name, info) {
 export const planLock = (id) => `plan ${id}`;
 export const repoLock = (dir) => `repo ${process.platform === "win32" ? dir.toLowerCase() : dir}`;
 
+// ---------- the page's key: kept in the user's own folder, never in the repos, so a page left open works again after a
+// restart. It only opens the local page of this folder; a page not used for two weeks needs a new one.
+const keyFile = (root) => path.join(process.env.PLAN_KIT_HOME ?? path.join(os.homedir(), ".plan-kit"), `${hash(process.platform === "win32" ? path.resolve(root).toLowerCase() : path.resolve(root))}.json`);
+const KEEP = 14 * 24 * 3600_000;
+export function pageKey(root) {
+  let k = null; try { k = JSON.parse(fs.readFileSync(keyFile(root), "utf8")); } catch { /* first time */ }
+  if (!/^[0-9a-f]{24,}$/.test(k?.token ?? "") || !(Date.now() - k.at < KEEP)) k = { token: randomBytes(16).toString("hex") };
+  try { fs.mkdirSync(path.dirname(keyFile(root)), { recursive: true, mode: 0o700 }); fs.writeFileSync(keyFile(root), JSON.stringify({ ...k, root: path.resolve(root), at: Date.now() }), { mode: 0o600 }); } catch { /* read-only home: the key lasts as long as opencode */ }
+  return k.token;
+}
+// Is there a page worth being back for? A key used lately, and a plan not finished.
+export function pageExpected(root) {
+  try { if (!(Date.now() - JSON.parse(fs.readFileSync(keyFile(root), "utf8")).at < KEEP)) return false; } catch { return false; }
+  return listPlans(root).some((id) => { try { const s = loadState(root, id).execution?.status; return loadPlan(root, id).approval && s && !["idle", "done"].includes(s); } catch { return false; } });
+}
+
 // ---------- plans left "running" by an opencode that is no longer there: the page must say so, and the work goes on from where it was
 export function settleExecutions(root) {
   const out = [];
@@ -77,7 +95,7 @@ export function settleExecutions(root) {
 // The files a step had half written are still in the repo: `resume` says they are its own.
 export function interrupted(s) {
   for (const [tid, t] of Object.entries(s.todos)) if (t.status === "running") Object.assign(s.todos[tid], { status: "pending", resume: true });
-  s.execution = { ...s.execution, status: "interrupted", waiting: undefined, finishedAt: now() };
+  s.execution = { ...s.execution, status: "interrupted", waiting: undefined, pause: undefined, finishedAt: now() };
 }
 
 // The plan in progress a session without a record may be talking about: the one named, or the only one that has that todo open.

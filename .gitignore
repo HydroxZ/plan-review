@@ -6,3 +6,5 @@ esempio/.plans/*/state.json
 esempio/.plans/*/activity/
 esempio/.plans/*/runs/
 esempio/.plans/*/similar.json
+esempio/.plans/*/blast.json
+esempio/.plans/cache/

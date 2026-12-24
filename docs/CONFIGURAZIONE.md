@@ -151,6 +151,8 @@ Altre opzioni:
 - `checkpoint`: `commit` (un commit per voce) oppure `stage` (solo `git add`).
 - `acceptance`: `true` lancia i test del piano a fine esecuzione, `false` li lascia al bottone.
 - `port`: porta della pagina HTML live.
+- `editor`: dove si aprono i file dalla pagina: `vscode` (predefinito), `vscode-insiders`, `cursor` o `idea` (IntelliJ).
+- `blast`: la ricerca «Dove si sente». `false` la spegne; `{ "timeout": 180 }` cambia il tempo massimo in secondi (90).
 
 Le stesse opzioni si possono passare come `options` del plugin in `opencode.json`. Se ci sono entrambe, vince
 `.plans\config.json`.
@@ -180,7 +182,8 @@ che può fare il tuo utente. Per una garanzia vera date all'MCP un login Azure D
 
 **Cosa esce dal PC:** il testo che opencode manda al modello che avete configurato (piano e parti di codice), come in
 ogni uso di opencode. Il plugin non ha telemetria né dipendenze npm; la pagina gira su 127.0.0.1 con un token e non
-carica niente dalla rete.
+carica niente dalla rete. La chiave della pagina sta nella tua cartella utente (`.plan-kit`), mai nei repo: serve a
+ricollegarla dopo un riavvio, apre solo quella pagina e scade dopo 14 giorni senza uso. Per invalidarla cancella la cartella.
 
 **Commit:** plan-kit committa sul branch `feature/<id>` senza lanciare gli hook di git (`--no-verify`). Se da voi gli hook
 sono obbligatori usate `"checkpoint": "stage"`: prepara i file e il commit lo fai tu.
@@ -202,6 +205,8 @@ locale all'inizio, oppure versionarlo in un piccolo repo "planning". Da escluder
 .plans/history.json
 .plans/sessions.json
 .plans/locks/
+.plans/cache/
+.plans/*/blast.json
 ```
 
 Da committare invece `outcome.json`: senza, il controllo drift su altri PC e in pipeline non vede le decisioni
@@ -229,6 +234,9 @@ committarli.
 | "Piano da approvare" | manca il tuo ok, o il piano è cambiato dopo | «Approva e parti» nella pagina (`/plan <id>`) |
 | "ci sono modifiche tue in file che il piano deve toccare" | il repo ha file modificati | scegli nella pagina: metterle da parte o tenerle nel lavoro |
 | "Il lavoro si è interrotto a metà" | opencode è stato chiuso mentre gli agenti lavoravano | «Riprendi da dove era», oppure `/plan <id> riprendi` |
+| «Dove si sente» dice "La ricerca non è completa" | repo molto grandi al primo giro, o un repo non leggibile | continua da sola; il motivo è scritto lì sotto. Per dare più tempo: `"blast": { "timeout": 300 }` |
+| «Apri» non apre il file | un altro editor, o il browser ha bloccato il collegamento | imposta `editor` in `.plans\config.json` e conferma la richiesta del browser |
+| "Questa pagina è vecchia" | la chiave è scaduta o cancellata | `/plan <id>` |
 | "è già in lavorazione in un'altra finestra" | lo stesso piano gira in un altro opencode | usa quella finestra; se è stata chiusa di forza, riprova dopo un minuto |
 | `plan_report` risponde "nessuna attività plan-kit collegata a questa sessione" | versione vecchia del plugin: opencode ne carica una copia per ogni repo e le copie non si parlavano | aggiorna (`git pull`, `node installa.mjs …`) e riavvia opencode |
 | Un controllo fallisce su Windows con `mvnw` | il comando nel profilo è sbagliato | `/plan calibra` usa `mvnw.cmd` su Windows; correggi in `overrides` di `.plans\stack.json` |

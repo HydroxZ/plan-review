@@ -70,6 +70,11 @@ status "approved" and approvedBy "template". Titles, acceptance criteria and tod
 - Explore with glob and grep first. Read a file only when you will cite it or plan to change it.
 - Read big files in parts. Never read generated code, lockfiles, node_modules, target, build.
 - Work items: use plan_workitem (compact), not raw CLI output.
+- Once the plan is saved, call plan_blast { plan }: code (no AI) tells you who else uses what the plan changes, from the
+  Java contract to the pages. For every "NON nel piano" either widen the todo that does that work, add a small todo, or
+  leave it and say why in one line. To check one thing before planning: plan_blast { dto, field } or { endpoint } or
+  { repo, file, symbol }. If it says it is still looking, or that the search is incomplete, go on and do not conclude
+  that nothing else is touched.
 - Before deciding anything, call plan_registry for the repos involved: do not contradict an
   approved decision without saying so in the decision's "why".
 - No template fits: save with plan_write once the plan is complete. On errors, fix only what it lists.
@@ -85,6 +90,7 @@ status "approved" and approvedBy "template". Titles, acceptance criteria and tod
   "constraints": [{ "id": "V1", "text": "...", "source": "who asked", "verifiedBy": "how we check it" }],
   "decisions":   [{ "id": "D1", "layer": "DB|API|FE|...", "title": "...", "why": "...", "rejected": "alternative and why not", "covers": ["AC1","V3"] }],
   "contracts":   [{ "id": "C-API", "kind": "db|api|event|permission|other", "title": "...", "body": "EXACT text: changeset YAML, endpoint signature, event schema, role matrix", "producer": "T2", "consumers": ["T5"], "breaking": false }],
+  "blast":       [{ "dto": "CustomerDto", "field": "email", "change": "required" }, { "repo": "web-portal", "file": "src/ui/Card.tsx", "symbol": "Card" }],  // optional: what changes, when allowedFiles and contracts do not say it. change: new | required | rename | remove | type
   "impact":      [{ "repo": "customer-service", "layer": "DB", "note": "1 changeset" }],
   "todos": [{
     "id": "T1", "repo": "customer-service", "group": "Release 1 · DB",
