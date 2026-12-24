@@ -39,13 +39,18 @@ opencode/plugins/plan-kit/
     assembler.mjs                 chi costruisce e chi legge un DTO in Java, e quali campi riempie (setter, builder, MapStruct…)
     dml.mjs                       bonifica dei dati: dalle regole del piano agli script per PostgreSQL e Db2, e i conteggi incollati
     db.mjs                        database via MCP, in sola lettura: controllo delle query, collegamenti, conteggio
+    places.mjs                    ricerche nel codice: giro di un dato e chi lo scrive, dove sono elencati i valori, chi può chiamare cosa (nel processo a parte)
+    logs.mjs                      errori: stack trace, ricerche in Dynatrace con periodo e tetto di GB, gruppi, riga e ultima modifica
+    look.mjs                      le risposte che non sono modifiche (dato, regola, errore, elenco, lento) e le griglie di casi e permessi
+    tabular.mjs, xlsx.mjs         le righe da qualunque risposta di un server MCP; il file Excel, senza dipendenze
     insight.mjs                   schermate, rischio, regole legacy, idee di template
     checks.mjs, rules.mjs, drift.mjs   prove, regole Semgrep, controllo drift
   playbooks/*.md                  istruzioni che plan_go dà all'agente, una per caso (nuovo, modifica, calibra…)
-  templates/*.json                template campo, obbligatorieta, alert, modale + esempi di stack e team
+  templates/*.json                template campo, obbligatorieta, alert, modale, stato, colonna, calcolo, permesso + esempi di stack e team
   template/plan.html              la pagina: un solo file, JavaScript senza framework
   bin/plan.mjs                    CLI senza AI (validate, status, render, scan, history, similar…)
   test/e2e.test.mjs               test end-to-end con repo git finti, az finto e MCP finto
+  test/look.test.mjs              domande, errori, elenchi, query lente e i template con una tabella (lo lancia anche e2e)
   test/dml-postgres.mjs           gli script di bonifica su un PostgreSQL vero (serve PGlite, non fa parte del plugin)
 docs/                             configurazione, prompt, guida
 ```
@@ -84,6 +89,12 @@ docs/                             configurazione, prompt, guida
   dal server MCP, così le righe non vanno al modello. L'agente descrive le regole, `dml.mjs` scrive gli script, li lancia una persona. Uno script
   nuovo salva prima i valori vecchi, ha un limite di righe, controlla alla fine e si può annullare. Dei risultati si
   tengono i conteggi e la forma degli esempi (`cover`), mai i valori.
+- **Una domanda non è un piano.** `plan.look` non ha passi e non si approva: `plan_look` dà all'agente i fatti trovati dal codice, lui scrive
+  la risposta. I valori veri e le righe degli elenchi vanno solo alla pagina (`page: true`), mai all'agente e mai su disco.
+- **Dynatrace si paga a GB:** ogni query passa da `dqlProblem` (sola lettura, periodo, `scanLimitGBytes`). Quello che arriva dai log passa da `tidy`
+  prima di andare al modello o su disco.
+- **Ogni strumento nuovo pesa su tutte le sessioni.** In `index.js`, `NEEDS` dice quali vede ogni agente e `RARE` quelli dei comandi rari: se aggiungi
+  uno strumento, mettilo al posto giusto. Le istruzioni lunghe stanno nei playbook o in `plan_format`, non nel file dell'agente.
 - **Ogni comando preso dal piano** passa da `commandProblem()` prima di partire ed è parte dell'ok dell'utente.
 - **Niente dati sensibili su disco:** niente token (la chiave della pagina locale sta fuori dai repo, vedi `pageKey`), niente URL con credenziali. Dai commenti di review
   togliere menzioni e id.
@@ -106,6 +117,7 @@ Deve finire con `TUTTO OK`. Il test crea repo git finti in una cartella temporan
 - orchestratore, modalità stage;
 - bootstrap e template;
 - casi simili con az finto e con MCP finto;
+- domande e template con una tabella (`look.test.mjs`), con un database e un Dynatrace finti;
 - plugin con un `ctx` finto.
 
 Se cambi `lib/dml.mjs`, lancia anche `test/dml-postgres.mjs`: serve PGlite installato in una cartella qualsiasi. Per Db2 non c'è un

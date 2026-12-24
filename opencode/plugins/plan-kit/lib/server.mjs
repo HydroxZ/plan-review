@@ -224,6 +224,12 @@ export function startServer({ root, port = 7420, token = randomBytes(12).toStrin
           return json(res, 202, { ok: true });
         case "contract":
           return json(res, 200, await runContractCheck(root, id, { wait: 25_000 }));
+        case "look": { // what the page asks again: a value to show, the rows of a list, the file
+          if (!agent?.look) return json(res, 409, { error: "serve opencode aperto" });
+          const r = await agent.look({ id, what: rest[1], args: body.args ?? {}, via: body.via, page: true });
+          if (!r?.buffer) return json(res, 200, r ?? {});
+          res.writeHead(200, { "content-type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "content-length": r.buffer.length, "content-disposition": `attachment; filename="${r.file}"`, "x-file-name": encodeURIComponent(r.file), "cache-control": "no-store" }); return res.end(r.buffer);
+        }
         case "counts": { // what the search found: run through the MCP server, or pasted by the user
           if (rest[2] === "run") return agent?.count ? json(res, 200, await agent.count({ id, bid: rest[1], via: body.via })) : json(res, 409, { error: "il conteggio automatico c'è solo con opencode aperto" });
           const r = saveCounts(root, id, rest[1], String(body.text ?? ""));

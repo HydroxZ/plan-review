@@ -4,7 +4,7 @@ Planning interattivo prima di toccare il codice, pensato per un team Java (Sprin
 più microservizi.
 
 Dai a opencode la richiesta, per esempio *"#4821 aggiungi il codice SAP alla scheda cliente, obbligatorio"*.
-- Se è un caso ricorrente (**campo nuovo, obbligatorietà, alert, modale**) il piano lo genera **un template, da codice**. L'agente estrae solo i parametri e aggiunge quello che il template non può sapere.
+- Se è un caso ricorrente (**campo nuovo, obbligatorietà, alert, modale, valore di uno stato, colonna o filtro, calcolo, permesso**) il piano lo genera **un template, da codice**. L'agente estrae solo i parametri e aggiunge quello che il template non può sapere.
 - Il piano lo apri in una **pagina HTML**: lo rivedi, lo correggi, approvi le poche scelte rischiose.
 - Poi **un agente per repo** lavora sul posto, una voce alla volta. Un **controllo senza AI** verifica ogni voce appena l'agente dice "fatto", e fa un commit per voce.
 
@@ -33,6 +33,7 @@ Il comando è uno solo. Da solo mostra tutti i piani; il resto lo capisce da que
 | Scrivi | Cosa succede |
 |---|---|
 | `/plan #4821 aggiungi il codice SAP…` | Crea il piano (template o da zero) e ti dà l'indirizzo della pagina |
+| `/plan perché il cliente 125 ha l'email vuota?` | Ti risponde, senza cambiare niente (vedi «Fare una domanda») |
 | `/plan 4821` | Lo riapre, dal punto in cui è |
 | `/plan` | Tutti i piani: cosa tocca a te, cosa è fatto, cosa è da rivedere |
 | `/plan 4821 <modifica a parole>` | Cambia il piano |
@@ -49,6 +50,19 @@ Il resto si fa dalla pagina. Per chi preferisce scrivere: `/plan 4821 esegui [T2
 | `obbligatorieta` | un campo diventa obbligatorio (sempre, solo per i nuovi dati, in una condizione) o facoltativo | record vuoti esistenti, cosa farne, altri client dell'API |
 | `alert` | messaggio in pagina o toast | testo, condizione, tipo, dove, dato già in pagina o nuovo dal BE |
 | `modale` | conferma, informativa o con form | cosa la apre, testi, effetto della conferma, API esistente/nuova, distruttiva |
+| `stato` | un valore nuovo in uno stato, un tipo o una tendina | enum, valore, etichetta, chi lo imposta, cosa cambia per chi ce l'ha |
+| `colonna` | una colonna o un filtro in un elenco, anche nell'export | schermata, campo, etichetta, ordinabile, nell'export |
+| `calcolo` | una formula, una soglia o una percentuale che cambia | regola di oggi e nuova, da quando vale, cosa fare di quello già calcolato |
+| `permesso` | un ruolo che può o non può più fare una cosa | ruolo, azione, schermata, nascosto o disattivato |
+
+Tre di questi portano in pagina una tabella da controllare prima dell'ok:
+- **stato: dove va scritto.** Tutti i posti che oggi elencano i valori (enum, `switch`, schema zod, tendine, traduzioni, vincoli del
+  database), trovati dal codice e messi nei passi. A fine lavoro la ricerca si rifà: se il valore manca ancora da qualche parte
+  la pagina dice dove. Mostra anche dove **già oggi** manca un valore vecchio.
+- **calcolo: i casi.** Una tabella «ingresso, risultato oggi, risultato dopo». La correggi in pagina o la copi per Excel e la fai
+  controllare al business. Ogni riga diventa un test. Senza almeno due casi non si approva.
+- **permesso: chi può fare cosa.** Una griglia ruoli per azioni, con le caselle che cambiano colorate. Quella di oggi viene letta
+  dagli endpoint; dove non c'è una regola nel codice l'agente lo dice invece di indovinare.
 
 Ogni template porta già:
 - criteri di accettazione e vincoli
@@ -66,6 +80,39 @@ I template sono file JSON in `.opencode/plugins/plan-kit/templates/`. Per crearn
 correggerne uno, mettete la copia in `.plans/templates/` con lo stesso `id`: vince sulla versione del plugin.
 Segnaposto `{{campo|snake}}`, `{{be.compile}}`, `{{fe.components.modal.name}}`; condizioni con `"if"`.
 I testi che il template non può sapere restano tra `⟨ ⟩` e l'esecuzione non parte finché non li completi.
+
+## Fare una domanda
+
+Non tutto è una modifica. Se scrivi una domanda, la pagina dà una **risposta** e nel codice non cambia niente.
+
+| Scrivi | Cosa trovi nella pagina |
+|---|---|
+| `/plan perché il cliente 125 ha l'email vuota?` | Il giro del dato dalla pagina alla colonna, cosa c'è nel database, chi scrive quel valore e quando |
+| `/plan come funziona lo sconto cliente?` | La regola in parole semplici, con la riga di codice di ogni punto |
+| `/plan errore quando salvo un cliente` (o incolli lo stack trace) | Gli errori nei log di Dynatrace, la riga del vostro codice, l'ultima modifica di quella riga, i ticket simili |
+| `/plan mi serve un elenco dei clienti attivi senza email` | La query, quante righe sono, e il bottone «Crea l'Excel» |
+| `/plan la ricerca fatture è lenta` | Come il database legge le tabelle, quali indici ci sono, quale provare |
+
+In fondo c'è **Prepara la modifica**: la risposta diventa un piano da approvare, come gli altri. Con un numero di ticket davanti
+(`/plan #4821 perché…`) il piano nasce già collegato.
+
+Il giro del dato, chi lo scrive, la riga dell'errore, i gruppi di errori e gli indici li trova il codice, non il modello. Per questo
+costano poco, ma hanno dei limiti: chi scrive un valore viene cercato in Java, SQL e JPQL scritti nel codice. Un trigger viene segnalato, una
+stored procedure o un altro sistema che scrive sulla stessa tabella no.
+
+**Cosa vede il modello dei vostri dati.** Per «perché questo dato» riceve la forma del valore (`xxxxx@xxxx.xx`), non il valore; fanno
+eccezione i codici che hanno almeno 20 righe uguali, come uno stato. Per gli elenchi riceve il numero di righe e due righe coperte. «Mostra il
+valore», «Guarda le prime righe» e «Crea l'Excel» li legge la pagina dal database: li vedi tu, non passano dal modello e non restano nel piano.
+Dai log vengono tolti email, numeri lunghi, codici fiscali, IBAN e token. Se scrivi tu un nome nella domanda, quello invece passa.
+
+**L'Excel** si fa solo se il collegamento restituisce tutte le righe contate, fino a 100.000: un file con righe mancanti non viene creato.
+Nel secondo foglio c'è cosa contiene, i filtri, quando è stato letto e la query. Gli zeri davanti ai codici restano.
+
+**Query lente.** La query non viene lanciata: si chiede al database come la eseguirebbe (`EXPLAIN`, senza `ANALYZE`). Su Db2 il piano
+di lettura non c'è, perché chiederlo scrive in una tabella: si vedono righe e indici. L'indice proposto è un'ipotesi da misurare in collaudo.
+
+**Log.** Serve il server MCP di Dynatrace in opencode; senza, incolla lo stack trace. Le ricerche si pagano a GB letti: plan-kit mette
+sempre un periodo e un tetto (vedi CONFIGURAZIONE), e la pagina scrive quanti GB ha letto.
 
 ## Bootstrap sui vostri repo (`/plan calibra`)
 
@@ -384,6 +431,11 @@ un contratto ripartono le voci che lo usano e nient'altro.
 - **Sessione nuova ogni N voci** (`rollAfter`, default 6): il contesto non si allunga all'infinito, che
   distrae il modello e costa di più.
 - **Modello economico di default, quello forte solo dove serve** (`models.worker` / `models.escalate`).
+- **Ogni agente vede solo i suoi strumenti.** Prima ogni sessione di opencode, anche quelle che non usano i piani, si portava dietro la
+  descrizione di tutti gli strumenti di plan-kit: circa 3.600 token. Ora chi scrive codice ne vede uno (circa 240 token), chi verifica due, e
+  le altre chat tre (circa 500) finché non usano `/plan`. Sono stime a 3,6 caratteri per token.
+- **Istruzioni a pezzi.** Quelle di chi scrive il piano sono scese da circa 3.400 a 1.200 token: il formato completo si carica solo quando
+  nessun template va bene.
 - **Ripresa mirata**, cache dei controlli, letture del piano a pezzi, work item compatti.
 
 ## Opzioni

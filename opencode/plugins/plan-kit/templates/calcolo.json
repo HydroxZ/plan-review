@@ -1,0 +1,422 @@
+{
+  "id": "calcolo",
+  "title": "Cambio di un calcolo o di una soglia",
+  "description": "Una formula, una percentuale, una soglia o un arrotondamento cambia. Il business conferma una tabella di casi, e quei casi diventano i test.",
+  "match": [
+    "calcolo",
+    "formula",
+    "soglia",
+    "percentuale",
+    "aliquota",
+    "arrotondamento",
+    "sconto",
+    "tariffa",
+    "regola di calcolo"
+  ],
+  "params": [
+    {
+      "id": "name",
+      "label": "Cosa si calcola",
+      "required": true,
+      "example": "Sconto cliente"
+    },
+    {
+      "id": "entity",
+      "label": "Entità di dominio",
+      "required": true,
+      "example": "Order"
+    },
+    {
+      "id": "now",
+      "label": "Regola di oggi",
+      "required": true,
+      "example": "5% sopra 1.000 €"
+    },
+    {
+      "id": "after",
+      "label": "Regola nuova",
+      "required": true,
+      "example": "7% sopra 1.000 €, 10% sopra 5.000 €"
+    },
+    {
+      "id": "from",
+      "label": "Da quando vale",
+      "options": [
+        "dal rilascio",
+        "da una data precisa"
+      ],
+      "default": "dal rilascio"
+    },
+    {
+      "id": "date",
+      "label": "Data di inizio",
+      "required": true,
+      "example": "1 gennaio 2027",
+      "if": {
+        "param": "from",
+        "eq": "da una data precisa"
+      }
+    },
+    {
+      "id": "old",
+      "label": "Quello che è già calcolato e salvato",
+      "options": [
+        "resta com'è",
+        "si ricalcola",
+        "non viene salvato"
+      ],
+      "default": "resta com'è"
+    },
+    {
+      "id": "where",
+      "label": "Dove si calcola",
+      "options": [
+        "solo nel backend",
+        "anche nel frontend",
+        "non so"
+      ],
+      "default": "non so"
+    },
+    {
+      "id": "layers",
+      "label": "Dove",
+      "options": [
+        "fe+be",
+        "solo-fe",
+        "solo-be"
+      ],
+      "default": "fe+be"
+    },
+    {
+      "id": "why",
+      "label": "Perché serve (dal work item)",
+      "default": ""
+    },
+    {
+      "id": "beRepo",
+      "label": "Repo backend",
+      "required": true,
+      "if": {
+        "param": "layers",
+        "ne": "solo-fe"
+      }
+    },
+    {
+      "id": "feRepo",
+      "label": "Repo frontend",
+      "required": true,
+      "if": {
+        "param": "layers",
+        "ne": "solo-be"
+      }
+    }
+  ],
+  "derive": {
+    "since": [
+      {
+        "if": {
+          "param": "from",
+          "eq": "da una data precisa"
+        },
+        "value": "dal {{date}}"
+      },
+      {
+        "value": "dal rilascio"
+      }
+    ]
+  },
+  "next": "trova e leggi il calcolo di oggi, poi plan_patch di cases/inputs, cases/output e cases/rows [{ id: \"K1\", in: [un valore per ingresso], before, after }]: da 4 a 8 casi, con i valori di confine. before dal codice di oggi, after dalla regola nuova: l'utente li corregge nella pagina.",
+  "plan": {
+    "title": "{{name}}: {{after}}",
+    "why": "{{why}}",
+    "risk": "medium",
+    "acceptance": [
+      {
+        "id": "AC1",
+        "text": "Ogni caso della tabella dà il risultato nuovo, al centesimo"
+      },
+      {
+        "id": "AC2",
+        "text": "Quello che è già calcolato: {{old}}"
+      },
+      {
+        "id": "AC3",
+        "text": "Prima del {{date}} vale la regola di oggi, da quel giorno quella nuova",
+        "if": {
+          "param": "from",
+          "eq": "da una data precisa"
+        }
+      }
+    ],
+    "constraints": [
+      {
+        "id": "V1",
+        "text": "La regola sta in un posto solo",
+        "source": "team",
+        "verifiedBy": "ricerca nel codice"
+      },
+      {
+        "id": "V2",
+        "text": "Importi con BigDecimal e arrotondamento scritto, mai double",
+        "source": "team",
+        "verifiedBy": "revisione",
+        "if": {
+          "param": "layers",
+          "ne": "solo-fe"
+        }
+      }
+    ],
+    "decisions": [
+      {
+        "id": "D1",
+        "layer": "Backend",
+        "auto": true,
+        "title": "Il calcolo resta nel backend e la pagina mostra il risultato",
+        "why": "Due copie della stessa formula prima o poi danno due risultati diversi.",
+        "rejected": "Ripetere la formula nel frontend.",
+        "covers": [
+          "AC1",
+          "V1"
+        ],
+        "if": {
+          "param": "layers",
+          "ne": "solo-fe"
+        }
+      },
+      {
+        "id": "D2",
+        "layer": "Backend",
+        "auto": true,
+        "title": "La data di inizio è un parametro di configurazione, non una data fissa nel codice",
+        "why": "Se il business la sposta non serve un rilascio, e i test possono provare prima e dopo.",
+        "covers": [
+          "AC3"
+        ],
+        "if": {
+          "param": "from",
+          "eq": "da una data precisa"
+        }
+      },
+      {
+        "id": "D3",
+        "layer": "Dati",
+        "title": "I valori già salvati si ricalcolano con uno script a parte, dopo il rilascio",
+        "why": "Ricalcolare mentre si legge cambierebbe documenti già emessi senza che nessuno lo sappia.",
+        "covers": [
+          "AC2"
+        ],
+        "if": {
+          "param": "old",
+          "eq": "si ricalcola"
+        }
+      }
+    ],
+    "questions": [
+      {
+        "id": "Q1",
+        "decision": "D3",
+        "text": "Ricalcolare quello che è già salvato cambia numeri che qualcuno ha già visto. Va bene?",
+        "options": [
+          {
+            "label": "Sì, si ricalcola",
+            "effect": "preparo anche lo script, da lanciare a mano dopo il rilascio",
+            "recommended": true
+          },
+          {
+            "label": "No, vale solo da adesso",
+            "effect": "i valori già salvati restano come sono",
+            "set": {
+              "old": "resta com'è"
+            }
+          }
+        ]
+      }
+    ],
+    "cases": {
+      "id": "CASI",
+      "title": "{{name}}",
+      "inputs": [
+        "Caso"
+      ],
+      "output": "{{name}}",
+      "rows": []
+    },
+    "contracts": [
+      {
+        "id": "C-CALC",
+        "kind": "other",
+        "title": "{{name}}",
+        "body": "oggi: {{now}}\nnuova: {{after}}, {{since}}\ngià calcolato: {{old}}\ni casi della tabella sono la regola: se il testo e un caso non vanno d'accordo, vale il caso e si chiede",
+        "producer": "T1",
+        "consumers": [
+          "T2"
+        ]
+      }
+    ],
+    "impact": [
+      {
+        "repo": "be",
+        "layer": "Backend",
+        "note": "{{name}}",
+        "if": {
+          "param": "layers",
+          "ne": "solo-fe"
+        }
+      },
+      {
+        "repo": "fe",
+        "layer": "UI",
+        "note": "dove si vede il risultato",
+        "if": {
+          "param": "layers",
+          "ne": "solo-be"
+        }
+      }
+    ],
+    "todos": [
+      {
+        "id": "T1",
+        "repo": "be",
+        "group": "Backend",
+        "if": {
+          "param": "layers",
+          "ne": "solo-fe"
+        },
+        "text": "{{name}}: regola nuova, con un test per ogni caso",
+        "instructions": "Trova dove si calcola oggi (parti dal service di {{entity}}). Prima scrivi un test parametrizzato con tutte le righe della tabella dei casi, poi cambia la regola finché passa. Aggiungi i valori di confine (la soglia esatta, un centesimo sotto e uno sopra). La regola nuova vale {{since}}.",
+        "refs": [
+          "D1",
+          "D2",
+          "C-CALC",
+          "CASI",
+          "V1",
+          "V2",
+          "AC1",
+          "AC2",
+          "AC3"
+        ],
+        "allowedFiles": [
+          "{{be.globs.service}}",
+          "{{be.globs.entity}}",
+          "src/main/java/**/*Calculator*.java",
+          "src/main/java/**/*Policy*.java",
+          "src/main/resources/application*.yml",
+          "{{be.globs.tests}}"
+        ],
+        "doneWhen": [
+          {
+            "run": "{{be.compile}}",
+            "label": "compila"
+          },
+          {
+            "run": "{{be.unitTest}}",
+            "label": "test delle classi toccate"
+          },
+          {
+            "run": "{{be.checkstyle}}",
+            "label": "checkstyle",
+            "if": {
+              "stack": "be.checkstyle"
+            }
+          }
+        ],
+        "main": true
+      },
+      {
+        "id": "T2",
+        "repo": "fe",
+        "group": "Frontend",
+        "if": {
+          "all": [
+            {
+              "param": "layers",
+              "ne": "solo-be"
+            },
+            {
+              "param": "where",
+              "ne": "solo nel backend"
+            }
+          ]
+        },
+        "text": "La pagina mostra {{name}} calcolato dal backend",
+        "instructions": "Cerca se la formula è ripetuta nel frontend (anteprime, totali, validazioni). Se c'è, usa il valore che arriva dal backend; se serve un'anteprima prima di salvare, stessa regola e stessi casi della tabella. Se non c'è niente da cambiare dillo e basta.",
+        "refs": [
+          "D1",
+          "C-CALC",
+          "CASI",
+          "V1",
+          "AC1"
+        ],
+        "allowedFiles": [
+          "{{fe.featureRoot}}/**",
+          "{{fe.globs.tests}}"
+        ],
+        "doneWhen": [
+          {
+            "run": "{{fe.typecheck}}",
+            "label": "tipi",
+            "if": {
+              "stack": "fe.typecheck"
+            }
+          },
+          {
+            "run": "{{fe.lint}}",
+            "label": "lint dei file toccati",
+            "if": {
+              "stack": "fe.lint"
+            }
+          },
+          {
+            "run": "{{fe.unitTest}}",
+            "label": "test collegati",
+            "if": {
+              "stack": "fe.unitTest"
+            }
+          }
+        ],
+        "main": true
+      }
+    ],
+    "tests": [
+      {
+        "id": "E1",
+        "repo": "be",
+        "type": "new",
+        "text": "Tutti i casi della tabella, più i valori di confine",
+        "covers": [
+          "AC1"
+        ],
+        "if": {
+          "param": "layers",
+          "ne": "solo-fe"
+        }
+      }
+    ],
+    "evidence": [],
+    "finalChecks": {
+      "be": [
+        {
+          "run": "{{be.fullCheck}}",
+          "label": "build completa"
+        }
+      ],
+      "fe": [
+        {
+          "run": "{{fe.typecheck}}",
+          "label": "tipi"
+        }
+      ]
+    }
+  },
+  "checklist": [
+    "La stessa regola è scritta anche altrove (report, stored procedure, Excel, SAP)?",
+    "Chi nel business ha confermato la tabella dei casi?",
+    {
+      "text": "Nel frontend c'è una copia della formula?",
+      "if": {
+        "param": "where",
+        "eq": "non so"
+      }
+    }
+  ]
+}

@@ -1,5 +1,6 @@
 // What agents receive. One session per repo: the shared context once, then one todo at a time.
 import { hash, byId, clip } from "./util.mjs";
+import { casesText, rolesText } from "./look.mjs";
 
 // Everything a todo depends on. Its hash decides what must run again after a plan change.
 export function buildPacket(plan, todoId) {
@@ -23,6 +24,7 @@ export function buildPacket(plan, todoId) {
     read: t.read ?? [],
     doneWhen: t.doneWhen ?? [],
     model: t.model,
+    ...(plan.cases && refs.has(plan.cases.id) ? { cases: plan.cases } : {}), ...(plan.roles && refs.has(plan.roles.id) ? { roles: plan.roles } : {}),
   };
 }
 
@@ -55,6 +57,9 @@ export function unitPrompt(plan, repo, todoIds, { cwd, example, versions, team, 
   L.push(`\n## Constraints (all mandatory)\n${(plan.constraints ?? []).map((v) => `- ${v.id}: ${v.text}`).join("\n") || "- none"}`);
   if (decisions.size) L.push(`\n## Decisions\n${[...decisions.values()].map((d) => `- ${d.id}: ${d.title}${d.why ? ` — ${d.why}` : ""}`).join("\n")}`);
   if (acceptance.size) L.push(`\n## Acceptance criteria\n${[...acceptance.values()].map((a) => `- ${a.id}: ${a.text}`).join("\n")}`);
+  const cases = packets.find((p) => p.cases)?.cases, roles = packets.find((p) => p.roles)?.roles;
+  if (cases) L.push(`\n## Cases (approved by the user: every row becomes a case of one parametrized test, with these values)`, casesText(cases));
+  if (roles) L.push(`\n## Who may do what (approved by the user)`, rolesText(roles));
   if (contracts.size) {
     L.push(`\n## Contracts (fixed — if one cannot work, report status "blocked" with contractChange; never work around it)`);
     for (const c of contracts.values()) L.push(`### ${c.id} · ${c.title ?? c.kind}\n\`\`\`\n${c.body}\n\`\`\``);
@@ -95,6 +100,7 @@ export function slicePlan(plan, { section, ids } = {}) {
       constraints: (plan.constraints ?? []).map((v) => `${v.id}: ${v.text}`),
       decisions: (plan.decisions ?? []).map((d) => `${d.id} [${d.status ?? "proposed"}]: ${d.title}`),
       contracts: (plan.contracts ?? []).map((c) => `${c.id} (${c.kind}): ${c.title ?? ""}`),
+      ...(plan.look ? { look: plan.look } : {}), ...(plan.cases ? { cases: casesText(plan.cases) } : {}), ...(plan.roles ? { roles: rolesText(plan.roles) } : {}), ...(plan.extracts?.length ? { extracts: plan.extracts.map((x) => `${x.id} ${x.title}`) } : {}),
       todos: (plan.todos ?? []).map((t) => `${t.id} [${t.repo}]: ${t.text}${t.dependsOn?.length ? ` ← ${t.dependsOn.join(",")}` : ""}`),
       tests: (plan.tests ?? []).map((t) => `${t.id}: ${t.text}`),
       ...(plan.data?.length ? { data: plan.data.map((b) => `${b.id} [${b.db}] ${b.table}: ${(b.rules ?? []).map((r) => r.text).join("; ")}`) } : {}),

@@ -8,7 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import * as K from "./lib/index.mjs";
 
-const SECTIONS = ["summary", "acceptance", "constraints", "decisions", "contracts", "impact", "todos", "tests", "data", "rules", "evidence", "assumptions", "anchors", "state"];
+const SECTIONS = ["summary", "acceptance", "constraints", "decisions", "contracts", "impact", "todos", "tests", "data", "look", "cases", "roles", "extracts", "rules", "evidence", "assumptions", "anchors", "state"];
 
 function parseModel(spec) {
   if (!spec || typeof spec !== "string" || !spec.includes("/")) return undefined;
@@ -46,6 +46,8 @@ export default {
       blast: o.blast === false ? false : { timeoutMs: (Number(o.blast?.timeout) || 90) * 1000 }, // seconds; it runs aside and nothing waits for it
       editor: o.editor,                   // default { be: "idea", fe: "vscode" }; or one for all: "vscode" | "vscode-insiders" | "cursor" | "idea"
       ideaPath: o.ideaPath,               // only when IntelliJ is not found by itself
+      logs: { via: o.logs?.via, maxGB: Math.min(Number(o.logs?.maxGB) || 20, K.MAX_GB) }, // Dynatrace: which MCP tool, and how many GB one search may read
+      tools: o.tools !== "all",           // every agent sees only the plan_* tools it needs: fewer tokens in every request
       database: o.database ?? {},         // { postgres, db2 }: name of the MCP tool or server that counts, when there is more than one
       sketches: o.sketches !== false,     // a small drawing of every step before the yes; false: only with the button
       models: o.models ?? {}, // { worker, escalate, checker, fixer, guide, sketch } as "provider/model"
@@ -139,12 +141,34 @@ export default {
       return r;
     };
 
+    // Questions answered by code: the path of a value, the errors in the logs, where a list of values is written, who may do what…
+    const lookAt = async ({ id, what, args = {}, via, page = false }, context = lastContext) => {
+      const tools = async () => (await ctx.tool.list?.()) ?? [], db = async () => ({ tools: await tools(), context, via, prefer: opts.database }), say = (r, text) => (page ? r : text), keep = (patch) => { if (id) { K.saveLook(root, id, patch); K.bus.emit("change", { id }); } };
+      const wait = page ? 25_000 : 60_000, slow = "Still reading the code: go on, and ask again in a minute.";
+      switch (what) {
+        case "trace": { const r = await K.askCode(root, "trace", args, { wait }); if (!r) return say({ busy: true }, slow); if (!r.spots) keep({ trace: { ...r, at: K.now() } }); return say(r, K.formatCode("trace", r)); }
+        case "value": { const r = await K.readValue(root, id, args, { ...(await db()), reveal: page }); if (!page) K.bus.emit("change", { id }); return say(r, page ? "" : K.formatValue(r)); }
+        case "errors": { const r = await K.findErrors(root, { ...args, via }, { tools: await tools(), context, prefer: opts.logs.via, maxGB: opts.logs.maxGB }); if (r.groups) keep({ errors: { ...r, at: K.now() } }); return say(r, K.formatLogs(r)); }
+        case "values": {
+          const old = id ? K.loadState(root, id).places : null, ask = args.name || args.values ? args : { name: old?.name, values: old?.values, add: old?.add }, r = await K.askCode(root, "values", ask, { wait }); if (!r) return say({ busy: true }, slow);
+          if (!id) return K.formatCode("values", r); K.updateState(root, id, (s) => { s.places = { ...r, at: K.now() }; });
+          const plan = K.loadPlan(root, id), ops = !page && !K.isApproved(plan) && plan.template?.id === "stato" ? K.placesOps(plan, r) : []; if (ops.length) { K.patchPlan(root, id, ops, { by: "plan-kit", reason: "i file dove va scritto il valore nuovo" }); K.writeStatic(root, id); }
+          K.bus.emit("change", { id }); return say(r, `${K.formatCode("values", r)}${ops.length ? "\nThe files are already in the steps of the plan (allowedFiles, read)." : ""}`);
+        }
+        case "roles": { const r = await K.askCode(root, "roles", args, { wait }); if (!r) return say({ busy: true }, slow); return say(r, K.formatCode("roles", r)); }
+        case "slow": { const r = await K.slowQuery(root, id, args, await db()); K.bus.emit("change", { id }); return say(r, K.formatSlow(r)); }
+        case "extract": { const list = K.loadPlan(root, id).extracts ?? [], out = []; if (!list.length) return say({}, "This plan has no lists."); for (const x of list.filter((y) => !args.id || y.id === args.id)) { const r = await K.countExtract(root, id, x.id, { ...(await db()), preview: page }); if (page) { K.bus.emit("change", { id }); return r; } out.push(K.formatExtract(x, r)); if (r.choose || r.none) break; } K.bus.emit("change", { id }); return out.join("\n"); }
+        case "excel": if (!page) return "Only the user makes the file, from the page."; return await K.buildExcel(root, id, args.id, await db());
+        default: throw new Error(`what: trace | value | errors | values | roles | slow | extract`);
+      }
+    };
+
     // ---------- agent actions behind the HTML buttons
     const agentApi = {
-      count: countData,
+      count: countData, look: lookAt,
       async start({ id, kind, target, text: note, touches }) {
         const plan = K.loadPlan(root, id);
-        const LABEL = { check: "Verifica", fix: "Correzione del piano", alt: "Alternativa a", update: "Aggiornamento dal piano", cover: "Punti fuori dal piano" };
+        const LABEL = { check: "Verifica", fix: "Correzione del piano", alt: "Alternativa a", update: "Aggiornamento dal piano", cover: "Punti fuori dal piano", solve: "Preparo la modifica" };
         const label = `${LABEL[kind] ?? kind} ${target ?? ""}`.trim();
         const run = K.startRun(root, id, { kind, target, label });
         const onLog = (line) => K.appendRunLog(root, id, run.id, line);
@@ -168,6 +192,9 @@ export default {
         } else if (kind === "update") {
           agent = "plan-architect"; model = opts.models.architect;
           prompt = `${K.playbook("completa", { id, follows: target, text: note || "allinea il piano al codice di oggi", url: "(la pagina è già aperta)", touches: (touches ?? []).map((t) => `- ${t.repo}@${t.sha} ${t.subject}: ${t.files.join(", ")}`).join("\n") || "- nessun commit trovato" })}\nThen plan_report, status "ok".`;
+        } else if (kind === "solve") {
+          agent = "plan-architect"; model = opts.models.architect;
+          prompt = `${K.playbook("risolvi", { id, text: note || "quello che serve per risolvere", url: "(la pagina è già aperta)" })}\nThen plan_report, status "ok".`;
         } else {
           throw new Error(`azione agente sconosciuta: ${kind}`);
         }
@@ -390,13 +417,26 @@ export default {
       return `✓ ${input.todo} recorded and committed. ${rest ? "The other todos go on by themselves, with their own agents." : "The final checks are running."} Stop now.`;
     }
 
+    // ---------- every agent sees only the plan_* tools it needs. Definitions travel with every request: 34 of them cost more than most
+    // prompts, also in the chats that have nothing to do with a plan. Without this hook opencode lists them all in its own catalog.
+    const NEEDS = { "plan-worker": ["plan_report"], "plan-checker": ["plan_get", "plan_report"], "plan-fixer": ["plan_get", "plan_propose", "plan_report"], "plan-guide": ["plan_get", "plan_propose", "plan_look", "plan_blast"], "plan-sketch": ["plan_show"] };
+    const RARE = ["plan_calibrate", "plan_history", "plan_team_write", "plan_template_save", "plan_template_ideas", "plan_legacy_save", "plan_drift", "plan_metrics", "plan_validate", "plan_show"]; // for calibra, impara, legacy and drift only
+    let lean = false;
+    if (opts.tools) try {
+      await ctx.session.hook?.("context", (e) => {
+        const agent = String(e.agent ?? ""), used = hub.used?.get(e.sessionID), keep = NEEDS[agent] ?? (used === "all" ? null : agent === "plan-architect" || used ? "base" : ["plan_go", "plan_look", "plan_blast"]); if (!keep) return;
+        for (const n of Object.keys(e.tools ?? {})) if (n.startsWith("plan_") && (keep === "base" ? RARE.includes(n) : !keep.includes(n))) delete e.tools[n];
+      });
+      lean = !!ctx.session.hook;
+    } catch { /* an older opencode: the tools stay in its catalog */ }
+
     // ---------- tools
     await ctx.tool.transform((editor) => {
       const add = (name, description, properties, required, execute) => editor.add({
-        name, description,
+        name, description, ...(lean ? { options: { codemode: false } } : {}),
         input: { type: "object", properties, required, additionalProperties: false },
         execute: async (input, context) => {
-          lastContext = context ?? lastContext;
+          lastContext = context ?? lastContext; if (context?.sessionID && !hub.used?.has(context.sessionID)) (hub.used ??= new Map()).set(context.sessionID, "base");
           try { return text(await execute(input ?? {}, context)); }
           catch (err) { return text(`✗ ${err.message}`); }
           finally { await follow(name, input ?? {}, context); }
@@ -409,12 +449,13 @@ export default {
         async ({ text: t }, context) => {
           const r = K.routePlan(root, t), s = await ensureServer(), url = s.url(r.id);
           if (context?.sessionID && !tracked.has(context.sessionID)) hub.meter.begin(context.sessionID, r.kind === "new" ? null : r.id ?? null, await usageOf(context.sessionID));
+          if (["calibra", "impara", "legacy", "drift"].includes(r.kind)) (hub.used ??= new Map()).set(context?.sessionID, "all");
           const done = (x) => `${x}\n\nRiporta questo all'utente così com'è e fermati.`;
           switch (r.kind) {
             case "archive": return done(`Tutti i piani: ${url}`);
             case "open": {
               K.writeStatic(root, r.id);
-              const p = K.loadPlan(root, r.id), what = { decide: "aspetta le tue risposte e il tuo ok", follow: "in lavorazione", close: "finito, da controllare", done: "chiuso: scheda del piano" }[K.momentOf(p, K.loadState(root, r.id), K.loadOutcome(root, r.id))];
+              const p = K.loadPlan(root, r.id), what = { look: "la risposta è nella pagina", decide: "aspetta le tue risposte e il tuo ok", follow: "in lavorazione", close: "finito, da controllare", done: "chiuso: scheda del piano" }[K.momentOf(p, K.loadState(root, r.id), K.loadOutcome(root, r.id))];
               if (p.follows && !p.todos?.length) return completeText(r.id, "allinea il piano al codice di oggi", url);
               return done(`${p.title}: ${what}\n${url}`);
             }
@@ -423,7 +464,9 @@ export default {
             case "close": return done(closeText(r.id));
             case "fix": return K.playbook("correggi", { id: r.id, 1: r.args[0], 2: r.args[1] || "nessuna", url });
             case "revise": if (K.loadPlan(root, r.id).follows && !K.loadPlan(root, r.id).todos?.length) return completeText(r.id, r.text, url);
+              if (K.isLook(K.loadPlan(root, r.id))) return K.playbook("risolvi", { ...r, url });
               return K.playbook("modifica", { ...r, url });
+            case "ask": return K.playbook(r.about, { text: r.text });
             case "new": return `${K.loadStack(root).calibrated ? "" : "I repo non sono ancora calibrati: a fine lavoro ricorda all'utente di lanciare una volta /plan calibra.\n\n"}${K.playbook("nuovo", { text: r.text })}`;
             default: {
               if (r.kind === "legacy" && !r.args[0]) return done("Dimmi l'entità, per esempio: /plan legacy Customer");
@@ -540,6 +583,7 @@ export default {
             r.warnings.length ? `Avvisi:\n- ${r.warnings.join("\n- ")}` : "",
             fromHistory.length ? `Dallo storico (verifiche aggiunte al piano):\n- ${fromHistory.join("\n- ")}` : "",
             sim ? `Casi simili (fai come lì, salvo motivo; segnala le differenze nel "why" delle decisioni):\n${K.formatCases(sim.cases)}` : "Nessuno storico: plan_history lo costruisce da git e Azure.",
+            r.next ? `Prima di tutto: ${r.next}` : "",
             "Ora: cerca solo ciò che il template non sa (file esatti della schermata, casi particolari) e aggiungilo con plan_patch.",
           ].filter(Boolean).join("\n");
         });
@@ -612,7 +656,7 @@ export default {
         });
 
       add("plan_similar", "Find past changes similar to a request or to a plan: work item, PRs, commits, files, review comments, earlier plan-kit decisions and failures; with the Azure DevOps MCP server also older work items found by Azure's text search. With plan, the result is saved next to the plan (shown in the page, review notes go to the workers).",
-        { text: { type: "string" }, plan: { type: "string" }, kind: { type: "string", enum: ["campo", "obbligatorieta", "modale", "alert"] }, limit: { type: "number" } }, [],
+        { text: { type: "string" }, plan: { type: "string" }, kind: { type: "string", enum: ["campo", "obbligatorieta", "modale", "alert", "stato", "colonna", "calcolo", "permesso"] }, limit: { type: "number" } }, [],
         async ({ text, plan, kind, limit = 3 }, context) => {
           const h = K.loadHistory(root);
           if (!h) return "Nessuno storico: chiama prima plan_history.";
@@ -705,6 +749,13 @@ export default {
           }
           return K.formatCounts(root, plan);
         });
+
+      add("plan_look", "Answers about code, database and logs worked out by code, not by reading files. what: trace (args {dto,field} | {entity,field} | {table,column} | {text:'label on the page'}: from the page to the column, and who writes it) · value (args {value:'id of the row'}: is it empty, its shape) · errors (args {stack} pasted, or {text,service,hours,front} from Dynatrace) · values (args {name:'JavaEnum',add:'NEW'} or {values:[…]}: every place that lists them) · roles (args {path}: who may call what) · slow (args {db,sql}: indexes and scans) · extract (counts the plan's lists). plan: saves the result in its page.",
+        { ...planProp, what: { type: "string", enum: ["trace", "value", "errors", "values", "roles", "slow", "extract"] }, args: { type: "object" }, via: { type: "string" } }, ["what"],
+        ({ plan, what, args, via }, context) => lookAt({ id: plan, what, args, via }, context));
+
+      add("plan_format", "How to write a plan from scratch: topic plan (the JSON and the rules), data (clean-up of rows in a database). Only when no template fits.", { topic: { type: "string", enum: ["plan", "data"] } }, ["topic"],
+        ({ topic }) => K.playbook(topic === "data" ? "formato-dati" : "formato"));
 
       add("plan_blast", "Who uses what a plan changes (no AI): from Java DTO and endpoint to the React calls, components and pages, and which of those places the plan leaves out. Give plan; or ask about one thing: dto (+field), endpoint (\"GET /customers/{id}\"), or repo+file+symbol. Works on big repos; if it takes long it goes on aside.",
         { plan: { type: "string" }, dto: { type: "string" }, field: { type: "string" }, endpoint: { type: "string" }, repo: { type: "string" }, file: { type: "string" }, symbol: { type: "string" } }, [],

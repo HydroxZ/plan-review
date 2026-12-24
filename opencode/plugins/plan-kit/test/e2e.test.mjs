@@ -1313,4 +1313,5 @@ export const clienteSchema = base.extend({
   await again();
   console.log("✓ plugin");
 }
+await import("./look.test.mjs");
 console.log("TUTTO OK");

@@ -16,7 +16,7 @@ const nodeBin = async () => (node ??= /^node(\.exe)?$/i.test(path.basename(proce
 // what: a plan id or { targets }. → the result, or throws; never later than timeoutMs + 15 s.
 async function work(root, what, timeoutMs, job) {
   const bin = await nodeBin(), onProgress = (p) => { job.progress = p; if (job.id) bus.emit("blast", { id: job.id, ...p }); };
-  if (!bin || !fs.existsSync(WORKER)) return typeof what === "string" ? await blastPlan(root, what, { timeoutMs, onProgress }) : what.contract ? await (await import("./contract.mjs")).contractOf(root, what.contract, { timeoutMs, onProgress }) : await analyse({ root, query: what, timeoutMs, onProgress }); // no node on this PC: here, in small slices
+  if (!bin || !fs.existsSync(WORKER)) return typeof what === "string" ? await blastPlan(root, what, { timeoutMs, onProgress }) : what.code ? await (await import("./places.mjs")).codeAnswer(root, what, { timeoutMs, onProgress }) : what.contract ? await (await import("./contract.mjs")).contractOf(root, what.contract, { timeoutMs, onProgress }) : await analyse({ root, query: what, timeoutMs, onProgress }); // no node on this PC: here, in small slices
   return await new Promise((resolve, reject) => {
     const child = job.child = spawn(bin, ["--max-old-space-size=2048", WORKER, root, typeof what === "string" ? what : JSON.stringify(what), String(timeoutMs)], { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
     let buf = "", err = "", out = null, failed = null;
@@ -58,4 +58,6 @@ export const blastJob = (root, id) => { const j = jobs(root); return j.now?.id =
 // For an agent: the answer if it comes soon, else null (it goes on by itself).
 export async function waitBlast(job, ms) { let t; const late = new Promise((r) => { t = setTimeout(() => r(null), ms); }); try { return await Promise.race([job.done, late]); } finally { clearTimeout(t); } }
 export const askBlast = (root, query, { timeoutMs = 60_000 } = {}) => enqueue(root, { query, timeoutMs });
+// Questions of places.mjs, in the same process apart: "trace" | "values" | "roles"
+export async function askCode(root, code, args, { timeoutMs = 90_000, wait } = {}) { const job = enqueue(root, { query: { code, args }, timeoutMs }); return wait ? await waitBlast(job, wait) : await job.done; }
 export function stopBlast(root) { const j = jobs(root); j.queue.length = 0; j.now?.child?.kill("SIGKILL"); }

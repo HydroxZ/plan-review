@@ -1,5 +1,6 @@
 // Where a plan is in its life, in words for the page: decide → follow → close → done, plus the archive and the
 // look back at a finished plan ("col senno di poi"). No AI in here.
+import { isLook } from "./look.mjs";
 import fs from "node:fs";
 import { listPlans, loadPlan, loadState, savePlan, todoState, repoDir } from "./store.mjs";
 import { isApproved } from "./approval.mjs";
@@ -11,6 +12,7 @@ import { now, clip } from "./util.mjs";
 import { usageView } from "./usage.mjs";
 
 export function momentOf(plan, state, outcome) {
+  if (isLook(plan)) return "look"; // a question: there is nothing to approve
   if (!isApproved(plan)) return "decide";
   const run = state.execution?.status ?? "idle";
   if (outcome?.closedAt && ["idle", "done"].includes(run)) return "done";
@@ -20,7 +22,7 @@ export function momentOf(plan, state, outcome) {
 // Low risk, one repo, nothing to decide, no database and no API: one screen and one yes.
 export function isShort(plan) {
   return plan.risk === "low" && Object.keys(plan.repos ?? {}).length === 1 && (plan.todos ?? []).length <= 4 &&
-    !questionsOf(plan).some((q) => q.open) && !(plan.questions ?? []).length && !plan.data?.length &&
+    !questionsOf(plan).some((q) => q.open) && !(plan.questions ?? []).length && !plan.data?.length && !plan.cases && !plan.roles &&
     !(plan.contracts ?? []).some((c) => ["db", "api", "event", "permission"].includes(c.kind) || c.breaking) &&
     !readiness(plan, { approval: false }).length;
 }
@@ -110,13 +112,14 @@ export async function followUp(root, id) {
 }
 
 // ---------- archive
-const GROUP = { decide: "now", follow: "now", close: "now", done: "done" };
+const GROUP = { look: "done", decide: "now", follow: "now", close: "now", done: "done" };
 export async function archive(root) {
   const items = await Promise.all(listPlans(root).map(async (id) => {
     try {
       const plan = loadPlan(root, id), state = loadState(root, id), outcome = loadOutcome(root, id), m = momentOf(plan, state, outcome);
       let group = GROUP[m], chip, text, at = plan.history?.at(-1)?.at;
-      if (m === "decide") {
+      if (m === "look") { group = plan.look.answer || plan.extracts?.length ? "done" : "now"; chip = plan.look.answer || plan.extracts?.length ? "Risposta" : "In corso"; text = plan.look.answer || plan.look.question; }
+      else if (m === "decide") {
         const q = questionsOf(plan).filter((x) => x.open).length;
         chip = "Tocca a te"; text = q ? `Aspetta ${q === 1 ? "una risposta" : `${q} risposte`}` : plan.todos?.length || plan.data?.length ? "Aspetta il tuo ok" : "Da completare";
       } else if (m === "follow") {

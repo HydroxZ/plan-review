@@ -177,7 +177,7 @@ export function instantiate(root, templateId, { id, params: given = {}, title } 
     t.read = (t.read ?? []).flat().filter((r) => r && !String(r).includes("⟨"));
   }
   // Remove references to items that conditions removed.
-  const ids = new Set([...todos, ...(body.decisions ?? []), ...(body.contracts ?? []), ...(body.acceptance ?? []), ...(body.constraints ?? []), ...(body.tests ?? [])].map((x) => x.id));
+  const ids = new Set([...todos, ...(body.decisions ?? []), ...(body.contracts ?? []), ...(body.acceptance ?? []), ...(body.constraints ?? []), ...(body.tests ?? []), body.cases ?? {}, body.roles ?? {}].map((x) => x.id));
   const keep = (list) => (list ?? []).filter((r) => ids.has(r));
   for (const t of todos) { t.refs = keep(t.refs); t.dependsOn = keep(t.dependsOn); }
   for (const d of body.decisions ?? []) d.covers = keep(d.covers);
@@ -218,7 +218,7 @@ export function instantiate(root, templateId, { id, params: given = {}, title } 
     evidence: body.evidence ?? [],
     anchors: body.anchors ?? [],
     finalChecks,
-    ...(body.screens?.length ? { screens: body.screens } : {}),
+    ...(body.screens?.length ? { screens: body.screens } : {}), ...(body.cases ? { cases: body.cases } : {}), ...(body.roles ? { roles: body.roles } : {}),
     history: [{ version: 1, at: now(), by: `template ${tpl.id}`, reason: "piano generato dal template", ops: [] }],
   };
   // Questions in plain words, only for the decisions still open.
@@ -238,5 +238,5 @@ export function instantiate(root, templateId, { id, params: given = {}, title } 
   const gaps = [...new Set(unresolved.filter((k) => k.startsWith("be.") || k.startsWith("fe.")))];
   if (gaps.length) warnings.push(`Profilo dello stack incompleto: ${gaps.join(", ")} → /plan calibra`);
   if (!stack.calibrated) warnings.push("Profilo dello stack non calibrato: uso i default Spring Boot + React");
-  return { plan, warnings, template: { id: tpl.id, title: tpl.title } };
+  return { plan, warnings, next: tpl.next ? renderString(tpl.next, ctx, []) : undefined, template: { id: tpl.id, title: tpl.title } };
 }

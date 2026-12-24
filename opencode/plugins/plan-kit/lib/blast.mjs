@@ -347,15 +347,18 @@ function front(cx, t) {
 // A Java class that is not a contract: which classes name it.
 function java(cx, t) {
   const by = [], r0 = cx.by.get(t.repo), pkg = r0?.files[t.file] ? r0.e(t.file).p : null; let tests = 0;
+  // An enum with one value more: only who names its values, or calls its methods, may have to change
+  const own = r0?.files[t.file] ? r0.src(t.file).code : "", en = own.match(new RegExp(`\\benum\\s+${word(t.name)}\\b[^{]*\\{([^;}]*)([\\s\\S]*)`)), names = en ? [...en[1].replace(/\([^()]*\)/g, "").matchAll(/(?:^|,)\s*(?:@\w+\s*)*([A-Za-z_]\w*)/g)].map((x) => x[1]) : [], calls = en ? [...en[2].matchAll(/\b([a-z]\w*)\s*\([^()]*\)\s*(?:throws[^{]*)?\{/g)].map((x) => x[1]).filter((x) => !/^(if|for|while|switch|catch)$/.test(x)) : [];
+  const picks = names.length ? new RegExp(`\\b(${names.map(word).join("|")})\\b${calls.length ? `|\\.(${calls.map(word).join("|")})\\s*\\(` : ""}`) : null;
   for (const r of cx.repos) for (const f of r.names) {
     const e = r.e(f); if (!e.ids || (r === r0 && f === t.file) || !` ${e.ids} `.includes(` ${t.name} `)) continue;
     if (isTest(f)) { tests++; continue; }
     const s = r.src(f), m = s.code.match(new RegExp(`(?<![\\w.@])${word(t.name)}\\b`)); if (!m) continue;
     if (e.p !== pkg && !new RegExp(`import\\s+(static\\s+)?[\\w.]*(\\b${word(t.name)}\\b|\\*)`).test(s.code) && !s.code.includes(`.${t.name}`)) continue; // another class with the same name
     const pos = [...s.code.matchAll(new RegExp(`(?<![\\w.@])${word(t.name)}\\b`, "g"))].map((x) => x.index).find((i) => !/import[^;]*$/.test(s.code.slice(Math.max(0, i - 200), i))) ?? m.index, l = s.line(pos);
-    by.push({ repo: r.name, file: f, line: l, n: 1, name: path.posix.basename(f, ".java"), use: "usa", status: statusOf(r, f), text: r.textAt(f, l) });
+    const st = statusOf(r, f), idle = picks && !picks.test(s.code); by.push({ repo: r.name, file: f, line: l, n: 1, name: path.posix.basename(f, ".java"), use: idle ? "ha un campo di questo tipo, non guarda i valori" : "usa", status: idle && st === "out" ? "same" : st, text: r.textAt(f, l) });
   }
-  return { kind: "classe", name: t.name, repo: t.repo, file: t.file, points: by.slice(0, LIMIT.points), more: Math.max(0, by.length - LIMIT.points), sum: summary(by), pages: [], tests };
+  return { kind: "classe", name: t.name, repo: t.repo, file: t.file, points: by.slice(0, LIMIT.points), more: Math.max(0, by.length - LIMIT.points), sum: { ...summary(by), same: by.filter((p) => p.status === "same").length }, pages: [], tests };
 }
 
 // Types that carry the DTO inside: Page<CustomerDto>, OrderDto with a CustomerDto in it…
@@ -466,6 +469,7 @@ function contract(cx, t) {
   points.sort((a, b) => RANK[a.status] - RANK[b.status] || a.file.localeCompare(b.file));
   return { kind: t.kind === "endpoint" ? "chiamata" : "contratto", name: t.name, field: t.field, isNew: !!news || undefined, change: t.change, repo: home?.r.name, file: home?.f, endpoints: paths.slice(0, 30).map((x) => ({ m: x.m, u: x.u, repo: x.r?.name, file: x.f, line: x.l, calls: calls.filter((c) => c.x === x).length })), points: points.slice(0, LIMIT.points), more: Math.max(0, points.length - LIMIT.points), sum: { ...summary(points), same: points.filter((p) => p.status === "same").length }, pages: [...pages.values()].slice(0, LIMIT.pages), morePages: Math.max(0, pages.size - LIMIT.pages), tests: tests.size, unknown: !paths.length || undefined };
 }
+export const usesOf = contract; // for places.mjs
 const RANK = { out: 0, check: 1, in: 2, same: 3 };
 export const assemblersOf = (cx) => (cx.asm ??= new Assemblers(cx, fieldReader(cx)));
 // The Java side of a DTO: who fills it and who takes its values out. A new field that an assembler does not fill leaves empty.

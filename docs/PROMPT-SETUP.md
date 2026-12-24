@@ -75,6 +75,37 @@ i dati esistenti restano come sono.
 "Annullare l'ordine {numero}? L'operazione non si può annullare." Pulsanti Annulla / Conferma.
 ```
 
+**Valore nuovo in uno stato** (template `stato`):
+```text
+/plan #4860 aggiungi lo stato "Sospeso" ai clienti: lo imposta il backoffice dalla scheda, chi è sospeso
+non può fare ordini.
+```
+
+**Colonna o filtro in un elenco** (template `colonna`):
+```text
+/plan #4865 nell'elenco clienti aggiungi colonna e filtro "Codice SAP", ordinabile e anche nell'export.
+```
+
+**Calcolo o soglia** (template `calcolo`):
+```text
+/plan #4870 lo sconto ordini passa da 5% sopra 1.000 € a 7% sopra 1.000 € e 10% sopra 5.000 €,
+dal 1 gennaio 2027. Gli ordini già fatti restano come sono.
+```
+
+**Permesso** (template `permesso`):
+```text
+/plan #4875 il ruolo BACKOFFICE deve poter eliminare un cliente dalla scheda.
+```
+
+**Una domanda, senza cambiare niente:**
+```text
+/plan perché il cliente 125 ha l'email vuota?
+/plan come funziona lo sconto cliente?
+/plan errore quando si salva un cliente, dalle 9 di stamattina
+/plan mi serve un elenco dei clienti attivi senza email, con codice SAP e ultima modifica
+/plan la ricerca fatture è lenta quando si filtra per stato aperto
+```
+
 **Correggere dati già nel database** (gli script li scrive plan-kit, li lanci tu):
 ```text
 /plan #4907 bonifica le email dei clienti attivi: spazi, maiuscole, virgole al posto del punto,

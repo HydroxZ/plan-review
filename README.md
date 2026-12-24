@@ -53,6 +53,7 @@ Il comando è uno solo. Da solo mostra tutti i piani; il resto lo capisce da que
 | Scrivi | Cosa succede |
 |---|---|
 | `/plan #4821 aggiungi il codice SAP…` | Crea il piano (template o da zero) e ti dà l'indirizzo della pagina |
+| `/plan perché il cliente 125 ha l'email vuota?` | Ti risponde, senza cambiare niente (anche errori nei log, elenchi in Excel, query lente) |
 | `/plan 4821` | Lo riapre, dal punto in cui è |
 | `/plan` | Tutti i piani: cosa tocca a te, cosa è fatto, cosa è da rivedere |
 | `/plan 4821 <modifica a parole>` | Cambia il piano |
@@ -65,7 +66,7 @@ Il resto si fa dalla pagina. Per chi preferisce scrivere: `/plan 4821 esegui [T2
 
 - [docs/CONFIGURAZIONE.md](docs/CONFIGURAZIONE.md): opencode, MCP Azure DevOps, modelli, permessi, problemi comuni
 - [docs/PROMPT-SETUP.md](docs/PROMPT-SETUP.md): prompt da dare a un agente per configurare tutto, e prompt d'esempio per l'uso
-- [docs/GUIDA.md](docs/GUIDA.md): come funziona (template, bootstrap, casi simili, esecuzione, token, CLI)
+- [docs/GUIDA.md](docs/GUIDA.md): come funziona (template, domande, bootstrap, casi simili, esecuzione, token, CLI)
 - [AGENTS.md](AGENTS.md): istruzioni per gli agenti che modificano plan-kit stesso
 - [esempio/](esempio/): un piano d'esempio e la sua pagina
 

@@ -1,0 +1,491 @@
+{
+  "id": "stato",
+  "title": "Nuovo valore in uno stato o in una tendina",
+  "description": "Un valore in più in un elenco chiuso: stato, tipologia, causale, motivo. Va scritto in tutti i posti che elencano quei valori.",
+  "match": [
+    "nuovo stato",
+    "nuovo valore",
+    "nuova voce",
+    "nuova opzione",
+    "tendina",
+    "causale",
+    "tipologia",
+    "motivo",
+    "enum"
+  ],
+  "params": [
+    {
+      "id": "enumName",
+      "label": "Nome tecnico dell'elenco (enum Java)",
+      "required": true,
+      "example": "CustomerStatus"
+    },
+    {
+      "id": "label",
+      "label": "Come si chiama per gli utenti",
+      "required": true,
+      "example": "Stato cliente"
+    },
+    {
+      "id": "value",
+      "label": "Valore nuovo, come è scritto nel codice",
+      "required": true,
+      "example": "SUSPENDED"
+    },
+    {
+      "id": "valueLabel",
+      "label": "Valore nuovo, come lo legge l'utente",
+      "required": true,
+      "example": "Sospeso"
+    },
+    {
+      "id": "screen",
+      "label": "Schermata dove si vede",
+      "default": ""
+    },
+    {
+      "id": "effect",
+      "label": "Cosa cambia per chi ha questo valore",
+      "help": "Per esempio: non può fare ordini. Se non cambia niente: nessun effetto",
+      "default": "nessun effetto"
+    },
+    {
+      "id": "whoSets",
+      "label": "Chi lo imposta",
+      "options": [
+        "l'utente dalla pagina",
+        "il sistema da solo",
+        "entrambi"
+      ],
+      "default": "l'utente dalla pagina"
+    },
+    {
+      "id": "dbCheck",
+      "label": "Il database controlla i valori ammessi?",
+      "options": [
+        "non so",
+        "no",
+        "sì"
+      ],
+      "default": "non so"
+    },
+    {
+      "id": "others",
+      "label": "Altri sistemi ricevono questo dato?",
+      "options": [
+        "non so",
+        "no",
+        "sì"
+      ],
+      "default": "non so"
+    },
+    {
+      "id": "layers",
+      "label": "Dove",
+      "options": [
+        "fe+be",
+        "solo-fe",
+        "solo-be"
+      ],
+      "default": "fe+be"
+    },
+    {
+      "id": "why",
+      "label": "Perché serve (dal work item)",
+      "default": ""
+    },
+    {
+      "id": "beRepo",
+      "label": "Repo backend",
+      "required": true,
+      "if": {
+        "param": "layers",
+        "ne": "solo-fe"
+      }
+    },
+    {
+      "id": "feRepo",
+      "label": "Repo frontend",
+      "required": true,
+      "if": {
+        "param": "layers",
+        "ne": "solo-be"
+      }
+    }
+  ],
+  "derive": {},
+  "next": "plan_look { plan, what: \"values\", args: { name: \"{{enumName}}\", add: \"{{value}}\" } }: trova ogni posto che elenca i valori e mette i file nei passi. Se non trova l'enum passa { values: [\"due o più valori di oggi\"], add }.",
+  "plan": {
+    "title": "«{{valueLabel}}» in {{label}}",
+    "why": "{{why}}",
+    "risk": "medium",
+    "acceptance": [
+      {
+        "id": "AC1",
+        "text": "«{{valueLabel}}» si può scegliere dalla pagina, si salva e si ritrova dopo il ricaricamento",
+        "if": {
+          "param": "whoSets",
+          "ne": "il sistema da solo"
+        }
+      },
+      {
+        "id": "AC2",
+        "text": "Dove si vede {{label}} compare «{{valueLabel}}», mai «{{value}}» e mai vuoto"
+      },
+      {
+        "id": "AC3",
+        "text": "Chi ha «{{valueLabel}}»: {{effect}}",
+        "if": {
+          "param": "effect",
+          "ne": "nessun effetto"
+        }
+      },
+      {
+        "id": "AC4",
+        "text": "Tutto quello che c'era per gli altri valori funziona come prima"
+      }
+    ],
+    "constraints": [
+      {
+        "id": "V1",
+        "text": "Nessuna scelta per valore cade nel caso generico senza che qualcuno lo abbia deciso",
+        "source": "team",
+        "verifiedBy": "elenco dei posti nella pagina del piano"
+      },
+      {
+        "id": "V2",
+        "text": "Etichette nei file di testo, in tutte le lingue",
+        "source": "team",
+        "verifiedBy": "lint + revisione",
+        "if": {
+          "all": [
+            {
+              "param": "layers",
+              "ne": "solo-be"
+            },
+            {
+              "stack": "fe.i18n"
+            }
+          ]
+        }
+      }
+    ],
+    "decisions": [
+      {
+        "id": "D1",
+        "layer": "Codice",
+        "auto": true,
+        "title": "Il valore nuovo si aggiunge in ogni posto che elenca gli altri",
+        "why": "Un elenco dimenticato non dà errore in compilazione: la pagina rifiuta la risposta o mostra un vuoto.",
+        "covers": [
+          "AC2",
+          "AC4",
+          "V1"
+        ]
+      },
+      {
+        "id": "D2",
+        "layer": "DB",
+        "auto": true,
+        "title": "Il vincolo sul database si allarga prima di rilasciare il backend",
+        "why": "Altrimenti il primo salvataggio con il valore nuovo fallisce.",
+        "covers": [
+          "AC1"
+        ],
+        "if": {
+          "all": [
+            {
+              "param": "layers",
+              "ne": "solo-fe"
+            },
+            {
+              "param": "dbCheck",
+              "eq": "sì"
+            }
+          ]
+        }
+      },
+      {
+        "id": "D3",
+        "layer": "Rilascio",
+        "auto": true,
+        "title": "Prima il frontend, che impara a leggere il valore nuovo, poi il backend che comincia a mandarlo",
+        "why": "Lo schema zod rifiuta un valore che non conosce: se arriva prima dal backend la pagina si rompe.",
+        "covers": [
+          "AC2"
+        ],
+        "if": {
+          "param": "layers",
+          "eq": "fe+be"
+        }
+      }
+    ],
+    "contracts": [
+      {
+        "id": "C-VAL",
+        "kind": "api",
+        "title": "{{enumName}}",
+        "body": "{{enumName}}: + {{value}}   // «{{valueLabel}}»\nchi lo imposta: {{whoSets}}\neffetto: {{effect}}\nda aggiungere in ogni posto dell'elenco «Dove va scritto» del piano",
+        "producer": "T2",
+        "consumers": [
+          "T3"
+        ]
+      },
+      {
+        "id": "C-DB",
+        "kind": "db",
+        "title": "Vincolo dei valori ammessi",
+        "body": "changeset nuovo: il CHECK su {{label}} accetta anche '{{value}}'. Prima si toglie il vincolo vecchio, poi si mette quello nuovo.\nrollback: il vincolo di prima (fallisce se qualcuno ha già usato il valore nuovo: va detto)",
+        "producer": "T1",
+        "consumers": [
+          "T2"
+        ],
+        "if": {
+          "all": [
+            {
+              "param": "layers",
+              "ne": "solo-fe"
+            },
+            {
+              "param": "dbCheck",
+              "eq": "sì"
+            }
+          ]
+        }
+      }
+    ],
+    "impact": [
+      {
+        "repo": "be",
+        "layer": "API",
+        "note": "enum e scelte per valore",
+        "if": {
+          "param": "layers",
+          "ne": "solo-fe"
+        }
+      },
+      {
+        "repo": "fe",
+        "layer": "UI",
+        "note": "schema, tendina, etichette, filtri",
+        "if": {
+          "param": "layers",
+          "ne": "solo-be"
+        }
+      }
+    ],
+    "todos": [
+      {
+        "id": "T1",
+        "repo": "be",
+        "group": "Backend",
+        "allowedFiles": [
+          "{{be.liquibase.dir}}/**"
+        ],
+        "read": [
+          "{{be.liquibase.master}}",
+          "{{be.liquibase.recentFiles}}"
+        ],
+        "doneWhen": [
+          {
+            "run": "{{be.liquibaseValidate}}",
+            "label": "liquibase validate",
+            "if": {
+              "stack": "be.liquibaseValidate"
+            }
+          },
+          {
+            "run": "{{be.compile}}",
+            "label": "compila"
+          }
+        ],
+        "text": "Changeset: il database accetta {{value}}",
+        "instructions": "Esattamente come C-DB. File nuovo, mai modificare un changeset già rilasciato.",
+        "refs": [
+          "D2",
+          "C-DB"
+        ],
+        "if": {
+          "all": [
+            {
+              "param": "layers",
+              "ne": "solo-fe"
+            },
+            {
+              "param": "dbCheck",
+              "eq": "sì"
+            }
+          ]
+        }
+      },
+      {
+        "id": "T2",
+        "repo": "be",
+        "group": "Backend",
+        "if": {
+          "param": "layers",
+          "ne": "solo-fe"
+        },
+        "text": "{{enumName}}: valore {{value}} e tutte le scelte che dipendono dai valori",
+        "instructions": "Aggiungi {{value}} all'enum. Poi apri ogni file indicato: dove gli altri valori sono elencati (switch, mappe, validazioni, query) aggiungi il nuovo e scegli il comportamento secondo C-VAL, non lasciarlo cadere nel default. Effetto: {{effect}}. Test sul comportamento del valore nuovo.",
+        "refs": [
+          "D1",
+          "D3",
+          "C-VAL",
+          "C-DB",
+          "V1",
+          "AC1",
+          "AC3",
+          "AC4"
+        ],
+        "dependsOn": [
+          "T1"
+        ],
+        "allowedFiles": [
+          "src/main/java/**/{{enumName}}.java",
+          "src/test/java/**/*{{enumName}}*"
+        ],
+        "doneWhen": [
+          {
+            "run": "{{be.compile}}",
+            "label": "compila"
+          },
+          {
+            "run": "{{be.unitTest}}",
+            "label": "test delle classi toccate"
+          },
+          {
+            "run": "{{be.checkstyle}}",
+            "label": "checkstyle",
+            "if": {
+              "stack": "be.checkstyle"
+            }
+          }
+        ],
+        "main": true
+      },
+      {
+        "id": "T3",
+        "repo": "fe",
+        "group": "Frontend",
+        "if": {
+          "param": "layers",
+          "ne": "solo-be"
+        },
+        "text": "«{{valueLabel}}» in schema, tendina, filtri ed etichette",
+        "instructions": "In ogni file indicato: schema zod, tipo, opzioni della tendina, filtri, colori o icone per stato, etichetta «{{valueLabel}}» in tutte le lingue. Chi lo imposta: {{whoSets}}; se non è l'utente, non metterlo tra le scelte del form ma mostralo dove si legge.",
+        "refs": [
+          "D1",
+          "D3",
+          "C-VAL",
+          "V1",
+          "V2",
+          "AC1",
+          "AC2",
+          "AC4"
+        ],
+        "allowedFiles": [
+          "{{fe.i18n.files}}",
+          "{{fe.globs.api}}"
+        ],
+        "doneWhen": [
+          {
+            "run": "{{fe.typecheck}}",
+            "label": "tipi",
+            "if": {
+              "stack": "fe.typecheck"
+            }
+          },
+          {
+            "run": "{{fe.lint}}",
+            "label": "lint dei file toccati",
+            "if": {
+              "stack": "fe.lint"
+            }
+          },
+          {
+            "run": "{{fe.unitTest}}",
+            "label": "test collegati",
+            "if": {
+              "stack": "fe.unitTest"
+            }
+          }
+        ],
+        "main": true
+      }
+    ],
+    "tests": [
+      {
+        "id": "E1",
+        "repo": "be",
+        "type": "new",
+        "text": "Il valore {{value}} si salva e si rilegge",
+        "covers": [
+          "AC1"
+        ],
+        "if": {
+          "param": "layers",
+          "ne": "solo-fe"
+        }
+      },
+      {
+        "id": "E2",
+        "repo": "fe",
+        "type": "new",
+        "text": "La pagina mostra «{{valueLabel}}» per {{value}}",
+        "covers": [
+          "AC2"
+        ],
+        "if": {
+          "param": "layers",
+          "ne": "solo-be"
+        }
+      }
+    ],
+    "evidence": [
+      {
+        "id": "EV1",
+        "claim": "{{enumName}} esiste nel backend",
+        "type": "grep",
+        "repo": "be",
+        "path": "src/main/java/**/*.java",
+        "pattern": "enum\\s+{{enumName}}\\b",
+        "if": {
+          "param": "layers",
+          "ne": "solo-fe"
+        }
+      }
+    ],
+    "finalChecks": {
+      "be": [
+        {
+          "run": "{{be.fullCheck}}",
+          "label": "build completa"
+        }
+      ],
+      "fe": [
+        {
+          "run": "{{fe.typecheck}}",
+          "label": "tipi"
+        }
+      ]
+    }
+  },
+  "checklist": [
+    {
+      "text": "Il database ha un vincolo sui valori ammessi di «{{label}}» (CHECK, tabella di decodifica)? Se sì va allargato prima.",
+      "if": {
+        "param": "dbCheck",
+        "eq": "non so"
+      }
+    },
+    {
+      "text": "Chi riceve questo dato da voi (SAP, report, altri servizi) sa cosa fare di «{{valueLabel}}»?",
+      "if": {
+        "param": "others",
+        "ne": "no"
+      }
+    },
+    "Report, export ed Excel che contano per {{label}}: il valore nuovo dove finisce?"
+  ]
+}

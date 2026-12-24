@@ -15,19 +15,25 @@ export const loadHistory = (root) => readJson(historyFile(root), null);
 export const similarFile = (root, id) => path.join(planDir(root, id), "similar.json");
 export const loadSimilar = (root, id) => readJson(similarFile(root, id), null);
 
-export const KINDS = ["campo", "obbligatorieta", "modale", "alert"];
+export const KINDS = ["campo", "obbligatorieta", "modale", "alert", "stato", "colonna", "calcolo", "permesso"];
 // Code signals: added or removed lines that match (git -G, extended regex).
 const PICKAXE = {
   campo: "addColumn|ADD COLUMN|add_column",
   obbligatorieta: "@NotNull|@NotBlank|addNotNullConstraint|nullable: false|\\.required\\(|nonempty\\(",
   modale: "<(Modal|Dialog|ConfirmDialog|ConfirmModal)\\b",
   alert: "<(Alert|Banner|Callout|MessageBar)\\b|toast\\(|useToast",
+  stato: "z\\.(enum|nativeEnum)\\(|CHECK \\(.* IN \\(",
+  permesso: "@PreAuthorize|@Secured|@RolesAllowed|hasAnyRole|hasRole\\(",
 };
 // Title signals: work item title, PR title or commit subject.
 const TITLE = {
   campo: /\b(nuov[oi] camp|aggiun\w* (il |un |i |dei )?camp|camp[oi] (nuov|aggiunt)|colonna|add(ed|s)? (a |new )?field|new field)/i,
   obbligatorieta: /obbligatori|facoltativ|\brequired\b|mandatory|\boptional\b/i,
   modale: /\b(modal[ei]?|popup|pop-up|dialog|finestra di conferma)\b/i,
+  stato: /\b(nuov[oa]|aggiun\w*|add(ed|s)?)\b.{0,30}\b(stato|status|causale|tipologia|voce|opzione|valore|motivo)\b/i,
+  colonna: /\b(colonn[ae]|filtr[oi]|ordinament\w+)\b.{0,40}\b(elenco|lista|griglia|tabella|ricerca|export)|\b(elenco|lista|griglia|export)\b.{0,40}\b(colonn[ae]|filtr[oi])/i,
+  calcolo: /\b(calcol\w+|formula|soglia|aliquota|percentuale|arrotondament\w+|scont[oi])\b/i,
+  permesso: /\b(permess[oi]|autorizzazion\w+|ruol[oi]|abilita\w*|profil[oi])\b/i,
   alert: /\b(alert|avvis[oi]|banner|toast|notifica|warning)\b/i,
 };
 // What kind of file a change touched: the base of the template statistics.
@@ -62,6 +68,7 @@ async function gitCommits(dir, repo, { since, ticketKind }) {
   const r = await git(dir, ["log", `--since=${since}`, "-n", "3000", "--no-merges", "--name-only", "--format=@@%H%x09%P%x09%ad%x09%s", "--date=short"]);
   const signals = {};
   for (const k of KINDS) {
+    if (!PICKAXE[k]) { signals[k] = new Set(); continue; }
     const p = await git(dir, ["log", `--since=${since}`, "-n", "3000", "--no-merges", "--format=%H", "-G", PICKAXE[k]]);
     signals[k] = new Set(p.out.split("\n").filter(Boolean));
   }
@@ -349,8 +356,10 @@ export function similarForPlan(root, plan, { limit = 3 } = {}) {
   const history = loadHistory(root);
   if (!history) return null;
   // From a template the todos are boilerplate: the request is in the title and the parameters.
-  const text = (plan.template ? [plan.title, ...paramWords(plan.template.params)] : [plan.title, plan.why, ...(plan.todos ?? []).map((t) => t.text)]).filter(Boolean).join(" ");
-  const files = (plan.todos ?? []).flatMap((t) => t.allowedFiles ?? []);
+  // A question has no todos: its own words, the reason and the files of the error
+  const places = plan.look ? [...(loadState(root, plan.id).look?.errors?.groups ?? []).flatMap((g) => g.places ?? []), ...(plan.look.rules ?? [])].filter((p) => p.file).slice(0, 6) : [];
+  const text = (plan.look ? [plan.title, plan.look.question, plan.look.cause] : plan.template ? [plan.title, ...paramWords(plan.template.params)] : [plan.title, plan.why, ...(plan.todos ?? []).map((t) => t.text)]).filter(Boolean).join(" ");
+  const files = [...(plan.todos ?? []).flatMap((t) => t.allowedFiles ?? []), ...places.map((p) => p.file)];
   const list = similar(history, { text, kind: plan.template?.id ?? null, files, exclude: [`plan:${plan.id}`], limit, glossary: loadTeam(root)?.glossary });
   const saved = { plan: plan.id, at: new Date().toISOString(), indexAt: history.builtAt, cases: list.map(compactCase) };
   fs.mkdirSync(planDir(root, plan.id), { recursive: true });

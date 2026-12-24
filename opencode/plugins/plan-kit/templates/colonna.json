@@ -1,0 +1,557 @@
+{
+  "id": "colonna",
+  "title": "Colonna o filtro in una lista",
+  "description": "In un elenco già esistente compare una colonna in più, un filtro in più, o tutti e due. Anche nell'export.",
+  "match": [
+    "colonna",
+    "colonna in elenco",
+    "filtro",
+    "filtrare per",
+    "ordinare per",
+    "elenco",
+    "lista",
+    "griglia",
+    "export"
+  ],
+  "params": [
+    {
+      "id": "screen",
+      "label": "Elenco",
+      "required": true,
+      "example": "Elenco clienti"
+    },
+    {
+      "id": "entity",
+      "label": "Entità di dominio",
+      "required": true,
+      "example": "Customer"
+    },
+    {
+      "id": "field",
+      "label": "Nome tecnico del dato",
+      "required": true,
+      "example": "sapCode"
+    },
+    {
+      "id": "label",
+      "label": "Intestazione",
+      "required": true,
+      "example": "Codice SAP"
+    },
+    {
+      "id": "what",
+      "label": "Cosa serve",
+      "options": [
+        "colonna",
+        "filtro",
+        "colonna e filtro"
+      ],
+      "default": "colonna"
+    },
+    {
+      "id": "inApi",
+      "label": "Il dato arriva già nella risposta dell'elenco?",
+      "options": [
+        "non so",
+        "sì",
+        "no"
+      ],
+      "default": "non so"
+    },
+    {
+      "id": "filterKind",
+      "label": "Che tipo di filtro",
+      "options": [
+        "testo contenuto",
+        "valore esatto",
+        "da una tendina",
+        "intervallo di date"
+      ],
+      "default": "valore esatto",
+      "if": {
+        "param": "what",
+        "ne": "colonna"
+      }
+    },
+    {
+      "id": "sortable",
+      "label": "Si può ordinare per questa colonna?",
+      "options": [
+        "no",
+        "sì"
+      ],
+      "default": "no",
+      "if": {
+        "param": "what",
+        "ne": "filtro"
+      }
+    },
+    {
+      "id": "inExport",
+      "label": "Anche nell'export?",
+      "options": [
+        "non c'è un export",
+        "sì",
+        "no"
+      ],
+      "default": "non c'è un export"
+    },
+    {
+      "id": "big",
+      "label": "Quante righe ha la tabella?",
+      "options": [
+        "non so",
+        "poche migliaia",
+        "tante"
+      ],
+      "default": "non so"
+    },
+    {
+      "id": "layers",
+      "label": "Dove",
+      "options": [
+        "fe+be",
+        "solo-fe",
+        "solo-be"
+      ],
+      "default": "fe+be"
+    },
+    {
+      "id": "why",
+      "label": "Perché serve (dal work item)",
+      "default": ""
+    },
+    {
+      "id": "beRepo",
+      "label": "Repo backend",
+      "required": true,
+      "if": {
+        "param": "layers",
+        "ne": "solo-fe"
+      }
+    },
+    {
+      "id": "feRepo",
+      "label": "Repo frontend",
+      "required": true,
+      "if": {
+        "param": "layers",
+        "ne": "solo-be"
+      }
+    }
+  ],
+  "derive": {
+    "filterRule": [
+      {
+        "if": {
+          "param": "what",
+          "eq": "colonna"
+        },
+        "value": ""
+      },
+      {
+        "value": " · filtro «{{label}}»: {{filterKind}}, si somma agli altri filtri e resta nell'indirizzo della pagina se gli altri lo fanno"
+      }
+    ],
+    "apiParam": [
+      {
+        "if": {
+          "param": "what",
+          "eq": "colonna"
+        },
+        "value": ""
+      },
+      {
+        "value": "\nparametro facoltativo {{field}} ({{filterKind}}): se manca l'elenco è quello di oggi"
+      }
+    ],
+    "sortRule": [
+      {
+        "if": {
+          "param": "sortable",
+          "eq": "sì"
+        },
+        "value": " · ordinabile, lato server"
+      },
+      {
+        "value": ""
+      }
+    ]
+  },
+  "next": "plan_look { what: \"trace\", args: { dto o entity, field: \"{{field}}\" } }: da quale tabella viene {{field}} e se arriva già nella risposta.",
+  "plan": {
+    "title": "«{{label}}» in «{{screen}}»",
+    "why": "{{why}}",
+    "risk": "low",
+    "acceptance": [
+      {
+        "id": "AC1",
+        "text": "In «{{screen}}» c'è la colonna «{{label}}», con il valore giusto per ogni riga e vuota se il dato manca",
+        "if": {
+          "param": "what",
+          "ne": "filtro"
+        }
+      },
+      {
+        "id": "AC2",
+        "text": "Filtrando per «{{label}}» restano solo le righe giuste, anche insieme agli altri filtri e cambiando pagina",
+        "if": {
+          "param": "what",
+          "ne": "colonna"
+        }
+      },
+      {
+        "id": "AC3",
+        "text": "Ordinando per «{{label}}» l'ordine vale su tutte le pagine, non solo su quella che si vede",
+        "if": {
+          "param": "sortable",
+          "eq": "sì"
+        }
+      },
+      {
+        "id": "AC4",
+        "text": "L'export contiene «{{label}}» e rispetta i filtri scelti",
+        "if": {
+          "param": "inExport",
+          "eq": "sì"
+        }
+      },
+      {
+        "id": "AC5",
+        "text": "L'elenco non diventa più lento"
+      }
+    ],
+    "constraints": [
+      {
+        "id": "V1",
+        "text": "Nessuna query in più per ogni riga",
+        "source": "team",
+        "verifiedBy": "test del repository o log SQL",
+        "if": {
+          "param": "layers",
+          "ne": "solo-fe"
+        }
+      },
+      {
+        "id": "V2",
+        "text": "Chi chiama già l'elenco non si accorge di niente",
+        "source": "team",
+        "verifiedBy": "contratto C-API",
+        "if": {
+          "param": "layers",
+          "ne": "solo-fe"
+        }
+      }
+    ],
+    "decisions": [
+      {
+        "id": "D1",
+        "layer": "API",
+        "auto": true,
+        "title": "Filtro e ordinamento li fa il database, non la pagina",
+        "why": "La pagina vede solo le righe che ha scaricato: filtrare lì darebbe un risultato sbagliato.",
+        "rejected": "Filtrare nel frontend.",
+        "covers": [
+          "AC2",
+          "AC3"
+        ],
+        "if": {
+          "all": [
+            {
+              "param": "layers",
+              "ne": "solo-fe"
+            },
+            {
+              "any": [
+                {
+                  "param": "what",
+                  "ne": "colonna"
+                },
+                {
+                  "param": "sortable",
+                  "eq": "sì"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "id": "D2",
+        "layer": "API",
+        "auto": true,
+        "title": "{{field}} si aggiunge al DTO dell'elenco",
+        "why": "Un campo in più nella risposta non rompe nessuno.",
+        "covers": [
+          "AC1",
+          "V2"
+        ],
+        "if": {
+          "all": [
+            {
+              "param": "layers",
+              "ne": "solo-fe"
+            },
+            {
+              "param": "inApi",
+              "ne": "sì"
+            },
+            {
+              "param": "what",
+              "ne": "filtro"
+            }
+          ]
+        }
+      }
+    ],
+    "contracts": [
+      {
+        "id": "C-API",
+        "kind": "api",
+        "title": "Elenco {{entity}}",
+        "body": "elenco {{entity}}: ogni riga ha \"{{field}}\" (null se manca){{apiParam}}{{sortRule}}\nnessun altro cambiamento nella risposta",
+        "producer": "T1",
+        "consumers": [
+          "T2"
+        ],
+        "if": {
+          "param": "layers",
+          "ne": "solo-fe"
+        }
+      },
+      {
+        "id": "C-UI",
+        "kind": "other",
+        "title": "«{{screen}}»",
+        "body": "«{{screen}}» · «{{label}}» ({{what}}){{filterRule}}{{sortRule}}\nexport: {{inExport}}",
+        "producer": "T2",
+        "consumers": []
+      }
+    ],
+    "impact": [
+      {
+        "repo": "be",
+        "layer": "API",
+        "note": "query dell'elenco e DTO",
+        "if": {
+          "param": "layers",
+          "ne": "solo-fe"
+        }
+      },
+      {
+        "repo": "fe",
+        "layer": "UI",
+        "note": "{{screen}}",
+        "if": {
+          "param": "layers",
+          "ne": "solo-be"
+        }
+      }
+    ],
+    "todos": [
+      {
+        "id": "T1",
+        "repo": "be",
+        "group": "Backend",
+        "if": {
+          "param": "layers",
+          "ne": "solo-fe"
+        },
+        "text": "Elenco {{entity}}: {{field}} nella risposta e nella ricerca",
+        "instructions": "Segui C-API. Trova la query dell'elenco: se il dato sta in un'altra tabella prendilo con una join nella stessa query, non riga per riga. Se il DTO lo riempie un mapper o una query «new …Dto(…)», aggiornali tutti. Test: valore presente, assente, filtro da solo e con un altro filtro.",
+        "refs": [
+          "D1",
+          "D2",
+          "C-API",
+          "V1",
+          "V2",
+          "AC1",
+          "AC2",
+          "AC3",
+          "AC5"
+        ],
+        "allowedFiles": [
+          "{{be.globs.dto}}",
+          "{{be.globs.mapper}}",
+          "{{be.globs.service}}",
+          "{{be.globs.controller}}",
+          "src/main/java/**/{{entity|pascal}}*Repository*.java",
+          "src/main/java/**/{{entity|pascal}}*Specification*.java",
+          "{{be.globs.tests}}"
+        ],
+        "doneWhen": [
+          {
+            "run": "{{be.compile}}",
+            "label": "compila"
+          },
+          {
+            "run": "{{be.unitTest}}",
+            "label": "test delle classi toccate"
+          },
+          {
+            "run": "{{be.checkstyle}}",
+            "label": "checkstyle",
+            "if": {
+              "stack": "be.checkstyle"
+            }
+          }
+        ],
+        "main": true
+      },
+      {
+        "id": "T2",
+        "repo": "fe",
+        "group": "Frontend",
+        "if": {
+          "param": "layers",
+          "ne": "solo-be"
+        },
+        "text": "«{{label}}» in «{{screen}}»: {{what}}",
+        "instructions": "Trova la schermata «{{screen}}». Segui C-UI e lo stile delle colonne e dei filtri che ci sono già. Aggiungi {{field}} allo schema della risposta (nullable). Etichette nei file di testo. Export: {{inExport}}.",
+        "refs": [
+          "D1",
+          "C-API",
+          "C-UI",
+          "AC1",
+          "AC2",
+          "AC3",
+          "AC4"
+        ],
+        "allowedFiles": [
+          "{{fe.featureRoot}}/**",
+          "{{fe.globs.api}}",
+          "{{fe.i18n.files}}"
+        ],
+        "doneWhen": [
+          {
+            "run": "{{fe.typecheck}}",
+            "label": "tipi",
+            "if": {
+              "stack": "fe.typecheck"
+            }
+          },
+          {
+            "run": "{{fe.lint}}",
+            "label": "lint dei file toccati",
+            "if": {
+              "stack": "fe.lint"
+            }
+          },
+          {
+            "run": "{{fe.unitTest}}",
+            "label": "test collegati",
+            "if": {
+              "stack": "fe.unitTest"
+            }
+          }
+        ],
+        "main": true
+      }
+    ],
+    "tests": [
+      {
+        "id": "E1",
+        "repo": "be",
+        "type": "new",
+        "text": "Il filtro per {{field}} dà solo le righe giuste, anche con un altro filtro",
+        "covers": [
+          "AC2"
+        ],
+        "if": {
+          "all": [
+            {
+              "param": "layers",
+              "ne": "solo-fe"
+            },
+            {
+              "param": "what",
+              "ne": "colonna"
+            }
+          ]
+        }
+      },
+      {
+        "id": "E2",
+        "repo": "fe",
+        "type": "new",
+        "text": "La colonna «{{label}}» mostra il valore e il vuoto",
+        "covers": [
+          "AC1"
+        ],
+        "if": {
+          "all": [
+            {
+              "param": "layers",
+              "ne": "solo-be"
+            },
+            {
+              "param": "what",
+              "ne": "filtro"
+            }
+          ]
+        }
+      }
+    ],
+    "evidence": [
+      {
+        "id": "EV1",
+        "claim": "L'elenco «{{screen}}» esiste nel frontend",
+        "type": "grep",
+        "repo": "fe",
+        "path": "src/**/*.{ts,tsx,json}",
+        "pattern": "{{screen}}",
+        "if": {
+          "param": "layers",
+          "ne": "solo-be"
+        }
+      }
+    ],
+    "finalChecks": {
+      "be": [
+        {
+          "run": "{{be.fullCheck}}",
+          "label": "build completa"
+        }
+      ],
+      "fe": [
+        {
+          "run": "{{fe.typecheck}}",
+          "label": "tipi"
+        }
+      ]
+    }
+  },
+  "checklist": [
+    {
+      "text": "La tabella è grande e si filtra o si ordina per {{field}}: c'è un indice? Si controlla con /plan lento.",
+      "if": {
+        "all": [
+          {
+            "param": "big",
+            "ne": "poche migliaia"
+          },
+          {
+            "any": [
+              {
+                "param": "what",
+                "ne": "colonna"
+              },
+              {
+                "param": "sortable",
+                "eq": "sì"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "text": "Il dato arriva già nella risposta dell'elenco? Se sì il backend non serve per la colonna.",
+      "if": {
+        "param": "inApi",
+        "eq": "non so"
+      }
+    },
+    "La colonna sta nella pagina anche su uno schermo piccolo?"
+  ]
+}

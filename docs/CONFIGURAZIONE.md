@@ -8,6 +8,8 @@
 | Node 20 o più recente | il plugin e gli script sono JavaScript senza dipendenze | `node --version` |
 | git | branch, commit per voce, storico | `git --version` |
 | Server MCP Azure DevOps in opencode | work item, PR, commenti di review, ricerca. Consigliato | vedi sotto |
+| Server MCP del database (PostgreSQL, Db2) | valori, elenchi in Excel, query lente, conteggi delle bonifiche. Facoltativo, **con un utente di sola lettura** | vedi `database` nella sezione 4 |
+| Server MCP di Dynatrace | errori nei log. Facoltativo, con un token di sola lettura | vedi `logs` nella sezione 4 |
 | Azure CLI (`az`) con estensione `azure-devops` | riserva se l'MCP manca, e per la CLI di plan-kit fuori da opencode. Facoltativo | `az account show` |
 | `semgrep` | regole di dominio nel controllo delle voci. Facoltativo | `semgrep --version` |
 
@@ -160,9 +162,18 @@ Altre opzioni:
   Valori: `idea`, `vscode`, `vscode-insiders`, `cursor`.
 - `ideaPath`: dov'è IntelliJ, solo se non viene trovato da solo (PATH, Toolbox, cartelle di installazione). Per esempio
   `"C:/Program Files/JetBrains/IntelliJ IDEA/bin/idea64.exe"`.
-- `database`: quale server MCP usare per contare le righe di una bonifica, se ne avete più d'uno o se plan-kit non lo riconosce dal
+- `database`: quale server MCP usare per leggere il database (bonifiche, valori, elenchi, query lente), se ne avete più d'uno o se plan-kit non lo riconosce dal
   nome. Per esempio `{ "postgres": "pg_collaudo", "db2": "db2_read" }`: basta una parte del nome dello strumento. Senza, li trova da
   solo e se sono più di uno chiede. Meglio indicare il collaudo.
+- `logs`: gli errori da Dynatrace. Per esempio `{ "via": "dynatrace", "maxGB": 20 }`.
+  - `maxGB` è il tetto di dati letti per ogni ricerca (di base 20, al massimo 50). Dynatrace fa pagare le ricerche nei log a GB letti: ogni query
+    senza un periodo o senza tetto viene rifiutata, anche se la scrive un agente.
+  - `via` serve solo se avete più collegamenti o se lo strumento ha un nome insolito. Di base plan-kit cerca `execute_dql`. Se non lo trova,
+    guarda il nome nell'elenco degli strumenti MCP di opencode e scrivilo qui.
+  - Il server locale `@dynatrace-oss/dynatrace-mcp-server` è segnato come superato dagli autori, che indicano quello remoto di Dynatrace. Date al
+    token solo i permessi di lettura dei log.
+- `tools`: `"all"` fa vedere a ogni agente tutti gli strumenti di plan-kit, come prima. Serve solo se un agente dice che gli manca uno
+  strumento; costa circa 3.500 token in più per sessione.
 - `blast`: la ricerca «Dove si sente». `false` la spegne; `{ "timeout": 180 }` cambia il tempo massimo in secondi (90).
 
 Le stesse opzioni si possono passare come `options` del plugin in `opencode.json`. Se ci sono entrambe, vince
@@ -183,6 +194,7 @@ In più, il plugin controlla ogni richiesta di permesso dei propri agenti e rifi
 - gli strumenti MCP che scrivono (Azure DevOps o altri);
 - i programmi che aprono un database (`psql`, `db2`, `clpplus`, `sqlplus`…) e ogni query di un server MCP che non sia di sola lettura
   (`SELECT`, `WITH`, `EXPLAIN`…), compresi `SELECT … INTO`, `FOR UPDATE` e le funzioni che cambiano qualcosa;
+- le ricerche nei log di Dynatrace senza un periodo o senza un tetto di GB, e ogni comando che non sia di lettura;
 - i comandi che escono dal PC: `az`, `gh`, `curl`, `git push`, `npm publish`, `mvn deploy` e simili.
 
 Lo stesso blocco vale per i comandi scritti nel piano (controlli, test, prove), che lancia plan-kit: un piano che ne
@@ -258,6 +270,8 @@ committarli.
 | "è già in lavorazione in un'altra finestra" | lo stesso piano gira in un altro opencode | usa quella finestra; se è stata chiusa di forza, riprova dopo un minuto |
 | `plan_report` risponde "nessuna attività plan-kit collegata a questa sessione" | versione vecchia del plugin: opencode ne carica una copia per ogni repo e le copie non si parlavano | aggiorna (`git pull`, `node installa.mjs …`) e riavvia opencode |
 | Un controllo fallisce su Windows con `mvnw` | il comando nel profilo è sbagliato | `/plan calibra` usa `mvnw.cmd` su Windows; correggi in `overrides` di `.plans\stack.json` |
+| Per un errore ti chiede di incollare lo stack trace invece di guardare nei log | il server MCP non è collegato o lo strumento ha un nome che plan-kit non conosce | incolla lo stack trace; poi scrivi `"logs": { "via": "<nome dello strumento>" }` |
+| "Ho letto 500 righe su 1.063: non faccio un file incompleto" | il server MCP del database taglia i risultati e non accetta di leggerli a pagine, oppure i dati stanno cambiando | alza il limite di righe del server, oppure copia la query e lanciala nel tuo programma |
 | «Scrivi su Azure» dice che non può scrivere | l'MCP non ha gli strumenti di scrittura, o la pagina è rimasta aperta dopo un riavvio di opencode | riapri con `/plan <id>`; controlla i domini `repositories` e `work-items` |
 | «Scrivi su Azure» si ferma al push | credenziali git scadute o branch protetto | fai un push a mano da quel repo, poi «Riprova» |
 

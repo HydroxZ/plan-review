@@ -1,0 +1,419 @@
+{
+  "id": "permesso",
+  "title": "Cambio di permessi",
+  "description": "Un ruolo può fare qualcosa in più o in meno. Una griglia mostra chi può fare cosa, oggi e dopo, su backend e pagina.",
+  "match": [
+    "permesso",
+    "permessi",
+    "ruolo",
+    "autorizzazione",
+    "abilitare",
+    "profilo",
+    "può vedere",
+    "può modificare"
+  ],
+  "params": [
+    {
+      "id": "role",
+      "label": "Ruolo",
+      "required": true,
+      "example": "operatore"
+    },
+    {
+      "id": "action",
+      "label": "Cosa deve poter fare, o non fare più",
+      "required": true,
+      "example": "modificare il codice SAP"
+    },
+    {
+      "id": "direction",
+      "label": "Cambio",
+      "options": [
+        "ora può",
+        "non può più"
+      ],
+      "default": "ora può"
+    },
+    {
+      "id": "entity",
+      "label": "Entità di dominio",
+      "required": true,
+      "example": "Customer"
+    },
+    {
+      "id": "screen",
+      "label": "Schermata",
+      "required": true,
+      "example": "Scheda cliente",
+      "if": {
+        "param": "layers",
+        "ne": "solo-be"
+      }
+    },
+    {
+      "id": "hidden",
+      "label": "Chi non può, nella pagina",
+      "options": [
+        "non vede il comando",
+        "lo vede spento"
+      ],
+      "default": "non vede il comando",
+      "if": {
+        "param": "layers",
+        "ne": "solo-be"
+      }
+    },
+    {
+      "id": "scope",
+      "label": "Su quali dati",
+      "options": [
+        "tutti",
+        "solo i suoi"
+      ],
+      "default": "tutti"
+    },
+    {
+      "id": "layers",
+      "label": "Dove",
+      "options": [
+        "fe+be",
+        "solo-fe",
+        "solo-be"
+      ],
+      "default": "fe+be"
+    },
+    {
+      "id": "why",
+      "label": "Perché serve (dal work item)",
+      "default": ""
+    },
+    {
+      "id": "beRepo",
+      "label": "Repo backend",
+      "required": true,
+      "if": {
+        "param": "layers",
+        "ne": "solo-fe"
+      }
+    },
+    {
+      "id": "feRepo",
+      "label": "Repo frontend",
+      "required": true,
+      "if": {
+        "param": "layers",
+        "ne": "solo-be"
+      }
+    }
+  ],
+  "derive": {},
+  "next": "plan_look { what: \"roles\", args: { path: \"parte dell'indirizzo\" } } sulle rotte di {{entity}}, poi plan_patch di roles/roles (i nomi veri dei ruoli) e roles/rows [{ id, action: \"in parole semplici\", api: \"PUT /…\", before: [chi può oggi], after: [chi potrà] }]: le righe che cambiano e quelle vicine che devono restare uguali.",
+  "plan": {
+    "title": "{{role}} {{direction}} {{action}}",
+    "why": "{{why}}",
+    "risk": "medium",
+    "acceptance": [
+      {
+        "id": "AC1",
+        "text": "Ogni riga della griglia vale davvero: chi può ci riesce, chi non può no"
+      },
+      {
+        "id": "AC2",
+        "text": "Chi non può e chiama il servizio direttamente, senza passare dalla pagina, riceve un rifiuto",
+        "if": {
+          "param": "layers",
+          "ne": "solo-fe"
+        }
+      },
+      {
+        "id": "AC3",
+        "text": "In «{{screen}}» chi non può: {{hidden}}",
+        "if": {
+          "param": "layers",
+          "ne": "solo-be"
+        }
+      },
+      {
+        "id": "AC4",
+        "text": "{{role}} lavora solo sui suoi dati, non su quelli degli altri",
+        "if": {
+          "param": "scope",
+          "eq": "solo i suoi"
+        }
+      }
+    ],
+    "constraints": [
+      {
+        "id": "V1",
+        "text": "Il controllo vero è nel backend, la pagina nasconde soltanto",
+        "source": "sicurezza",
+        "verifiedBy": "test sull'API con ogni ruolo",
+        "if": {
+          "param": "layers",
+          "ne": "solo-fe"
+        }
+      },
+      {
+        "id": "V2",
+        "text": "Nessun altro ruolo guadagna o perde qualcosa",
+        "source": "sicurezza",
+        "verifiedBy": "righe della griglia che non cambiano"
+      }
+    ],
+    "decisions": [
+      {
+        "id": "D1",
+        "layer": "Backend",
+        "auto": true,
+        "title": "Permesso sul metodo dell'API, come per gli altri",
+        "why": "Vale per chiunque chiami, anche senza la pagina.",
+        "covers": [
+          "AC2",
+          "V1"
+        ],
+        "if": {
+          "param": "layers",
+          "ne": "solo-fe"
+        }
+      },
+      {
+        "id": "D2",
+        "layer": "Backend",
+        "title": "«Solo i suoi»: il backend confronta il proprietario del dato con chi chiama",
+        "why": "Il ruolo da solo non basta: chiunque lo abbia potrebbe cambiare l'identificativo nell'indirizzo.",
+        "rejected": "Filtrare solo nell'elenco.",
+        "covers": [
+          "AC4"
+        ],
+        "if": {
+          "all": [
+            {
+              "param": "layers",
+              "ne": "solo-fe"
+            },
+            {
+              "param": "scope",
+              "eq": "solo i suoi"
+            }
+          ]
+        }
+      }
+    ],
+    "questions": [
+      {
+        "id": "Q1",
+        "decision": "D2",
+        "text": "Come si capisce che un dato è «suo»?",
+        "options": [
+          {
+            "label": "Da chi lo ha creato",
+            "effect": "il backend confronta chi lo ha creato con chi ha fatto l'accesso",
+            "recommended": true
+          },
+          {
+            "label": "Da un'assegnazione",
+            "effect": "un agente prepara la variante: dal gruppo, dalla filiale o da chi lo ha in carico",
+            "alt": true
+          }
+        ]
+      }
+    ],
+    "roles": {
+      "id": "RUOLI",
+      "roles": [
+        "{{role}}"
+      ],
+      "rows": [
+        {
+          "id": "P1",
+          "action": "{{action|title}}",
+          "before": [],
+          "after": []
+        }
+      ]
+    },
+    "contracts": [
+      {
+        "id": "C-PERM",
+        "kind": "permission",
+        "title": "Chi può {{action}}",
+        "body": "{{role}}: {{direction}} {{action}} ({{scope}})\nl'elenco completo è la griglia dei permessi del piano\nrifiuto: 403, senza dire se il dato esiste",
+        "producer": "T1",
+        "consumers": [
+          "T2"
+        ]
+      }
+    ],
+    "impact": [
+      {
+        "repo": "be",
+        "layer": "API",
+        "note": "permesso sull'API",
+        "if": {
+          "param": "layers",
+          "ne": "solo-fe"
+        }
+      },
+      {
+        "repo": "fe",
+        "layer": "UI",
+        "note": "{{screen}}",
+        "if": {
+          "param": "layers",
+          "ne": "solo-be"
+        }
+      }
+    ],
+    "todos": [
+      {
+        "id": "T1",
+        "repo": "be",
+        "group": "Backend",
+        "if": {
+          "param": "layers",
+          "ne": "solo-fe"
+        },
+        "text": "Permesso su {{entity}}: {{role}} {{direction}} {{action}}",
+        "instructions": "Applica la griglia dei permessi sui metodi indicati, nello stesso modo degli altri. Test per ogni riga toccata: un ruolo che può e uno che non può, più una chiamata senza accesso. Non allargare altre rotte.",
+        "refs": [
+          "D1",
+          "D2",
+          "C-PERM",
+          "RUOLI",
+          "V1",
+          "V2",
+          "AC1",
+          "AC2",
+          "AC4"
+        ],
+        "allowedFiles": [
+          "{{be.globs.controller}}",
+          "{{be.globs.service}}",
+          "src/main/java/**/*Security*.java",
+          "src/main/java/**/security/**",
+          "{{be.globs.tests}}"
+        ],
+        "doneWhen": [
+          {
+            "run": "{{be.compile}}",
+            "label": "compila"
+          },
+          {
+            "run": "{{be.unitTest}}",
+            "label": "test delle classi toccate"
+          },
+          {
+            "run": "{{be.checkstyle}}",
+            "label": "checkstyle",
+            "if": {
+              "stack": "be.checkstyle"
+            }
+          }
+        ],
+        "main": true
+      },
+      {
+        "id": "T2",
+        "repo": "fe",
+        "group": "Frontend",
+        "if": {
+          "param": "layers",
+          "ne": "solo-be"
+        },
+        "text": "«{{screen}}» segue la griglia dei permessi",
+        "instructions": "Usa lo stesso controllo dei ruoli che c'è già nell'app. Chi non può: {{hidden}}. Se il backend risponde 403, un messaggio chiaro e non un errore generico. Test con un ruolo che può e uno che non può.",
+        "refs": [
+          "C-PERM",
+          "RUOLI",
+          "V2",
+          "AC1",
+          "AC3"
+        ],
+        "allowedFiles": [
+          "{{fe.featureRoot}}/**",
+          "{{fe.globs.api}}",
+          "{{fe.i18n.files}}"
+        ],
+        "doneWhen": [
+          {
+            "run": "{{fe.typecheck}}",
+            "label": "tipi",
+            "if": {
+              "stack": "fe.typecheck"
+            }
+          },
+          {
+            "run": "{{fe.lint}}",
+            "label": "lint dei file toccati",
+            "if": {
+              "stack": "fe.lint"
+            }
+          },
+          {
+            "run": "{{fe.unitTest}}",
+            "label": "test collegati",
+            "if": {
+              "stack": "fe.unitTest"
+            }
+          }
+        ],
+        "main": true
+      }
+    ],
+    "tests": [
+      {
+        "id": "E1",
+        "repo": "be",
+        "type": "new",
+        "text": "Ogni riga toccata della griglia, con un ruolo che può e uno che non può",
+        "covers": [
+          "AC1",
+          "AC2"
+        ],
+        "if": {
+          "param": "layers",
+          "ne": "solo-fe"
+        }
+      },
+      {
+        "id": "E2",
+        "repo": "fe",
+        "type": "new",
+        "text": "Il comando c'è per chi può e non c'è per gli altri",
+        "covers": [
+          "AC3"
+        ],
+        "if": {
+          "param": "layers",
+          "ne": "solo-be"
+        }
+      }
+    ],
+    "evidence": [],
+    "finalChecks": {
+      "be": [
+        {
+          "run": "{{be.fullCheck}}",
+          "label": "build completa"
+        }
+      ],
+      "fe": [
+        {
+          "run": "{{fe.typecheck}}",
+          "label": "tipi"
+        }
+      ]
+    }
+  },
+  "checklist": [
+    "Il ruolo «{{role}}» arriva dal sistema di accesso con questo nome esatto?",
+    "Le persone che hanno già questo ruolo sono quelle giuste? Il cambio vale per tutte da subito.",
+    {
+      "text": "Altri servizi chiamano queste rotte con un'utenza tecnica: hanno ancora il permesso?",
+      "if": {
+        "param": "layers",
+        "ne": "solo-fe"
+      }
+    }
+  ]
+}

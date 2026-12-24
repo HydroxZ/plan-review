@@ -23,6 +23,8 @@ export function screensOf(plan) {
       return p.placement === "in cima alla pagina" ? one(a, rest) : one(rest, a);
     }
     case "modale": return one(rest, { kind: "button", label: p.trigger, state: "same" }, { kind: "modal", label: p.title, state: "new", note: [p.body, p.confirmLabel].filter(Boolean).join(" · ") });
+    case "stato": return p.screen ? one(rest, { kind: "field", label: `${p.label} · c'è anche «${p.valueLabel}»`, state: "changed" }, { kind: "button", label: "Salva", state: "same" }) : [];
+    case "colonna": return one(...(p.what !== "colonna" ? [{ kind: "field", label: `Filtro: ${p.label}`, state: "new" }] : []), { kind: "list", label: p.screen, state: "same", columns: [{ label: "…" }, { label: "…" }, ...(p.what !== "filtro" ? [{ label: p.label, state: "new" }] : []), { label: "…" }] }, ...(p.inExport === "sì" ? [{ kind: "button", label: `Esporta, con «${p.label}»`, state: "changed" }] : []));
     default: return [];
   }
 }

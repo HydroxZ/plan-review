@@ -1,7 +1,8 @@
 // Checks a plan without any AI. Returns short messages, so an agent can fix them cheaply.
 import { commandProblem } from "./safety.mjs";
 import { dataProblems } from "./dml.mjs";
-const COLLECTIONS = ["acceptance", "constraints", "decisions", "contracts", "todos", "tests", "rules", "assumptions", "evidence", "questions", "data"];
+import { lookProblems, gridProblems } from "./look.mjs";
+const COLLECTIONS = ["acceptance", "constraints", "decisions", "contracts", "todos", "tests", "rules", "assumptions", "evidence", "questions", "data", "extracts"];
 
 export function validatePlan(plan) {
   const errors = [];
@@ -24,6 +25,7 @@ export function validatePlan(plan) {
       ids.set(item.id, c);
     });
   }
+  for (const k of ["cases", "roles"]) if (plan[k]?.id) ids.set(plan[k].id, k);
   const exists = (ref) => ids.has(ref);
   const repos = new Set(Object.keys(plan.repos ?? {}));
 
@@ -49,7 +51,7 @@ export function validatePlan(plan) {
   }
 
   const todos = plan.todos ?? [];
-  if (!todos.length && !plan.data?.length) warn("todos", "nessuna voce da eseguire");
+  if (!todos.length && !plan.data?.length && !plan.look) warn("todos", "nessuna voce da eseguire");
   for (const t of todos) {
     const p = `todos/${t.id}`;
     if (!t.text) err(p, "manca text");
@@ -69,7 +71,7 @@ export function validatePlan(plan) {
   }
   for (const s of plan.screens ?? []) {
     if (!s.id || !s.title || !Array.isArray(s.items)) { err("screens", "ogni schermata vuole { id, title, items }"); continue; }
-    for (const i of s.items) if (!i.label || !["field", "button", "alert", "modal", "text"].includes(i.kind) || !["same", "new", "changed", "removed"].includes(i.state ?? "same")) err(`screens/${s.id}`, "items: { kind: field|button|alert|modal|text, label, state: same|new|changed|removed }");
+    for (const i of s.items) if (!i.label || !["field", "button", "alert", "modal", "text", "list"].includes(i.kind) || !["same", "new", "changed", "removed"].includes(i.state ?? "same")) err(`screens/${s.id}`, "items: { kind: field|button|alert|modal|text|list, label, state: same|new|changed|removed }");
   }
   for (const r of plan.rules ?? []) {
     if (!["semgrep", "eslint"].includes(r.engine)) err(`rules/${r.id}/engine`, "semgrep|eslint");
@@ -83,6 +85,7 @@ export function validatePlan(plan) {
     if (e.type === "cmd" && !e.run) err(`evidence/${e.id}`, "manca run");
   }
   if (Array.isArray(plan.data)) for (const [p, m] of dataProblems(plan)) err(p, m);
+  for (const [p, m] of [...lookProblems(plan), ...gridProblems(plan)]) err(p, m);
   for (const c of planCommands(plan)) { const no = commandProblem(c.run); if (no) err(c.path, no); }
   for (const a of plan.acceptance ?? []) {
     const covered = todos.some((t) => t.refs?.includes(a.id)) || (plan.tests ?? []).some((t) => t.covers?.includes(a.id));

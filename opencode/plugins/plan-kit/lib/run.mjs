@@ -19,6 +19,8 @@ import { lessonsFor } from "./history.mjs";
 import { approvalProblem } from "./approval.mjs";
 import { verifyAcceptance, writeOutcome } from "./outcome.mjs";
 import { runContractCheck } from "./contract.mjs";
+import { gridGaps } from "./look.mjs";
+import { askCode } from "./blast-run.mjs";
 import { businessRulesFor } from "./insight.mjs";
 
 const RUNNABLE = new Set(["pending", "stale", "running"]);
@@ -34,6 +36,7 @@ export function readiness(plan, { approval = true } = {}) {
   // Placeholders a template could not fill ("⟨…⟩") must be completed before anyone writes code.
   const gaps = [...(plan.contracts ?? []), ...(plan.todos ?? [])].filter((x) => JSON.stringify(x).includes("⟨")).map((x) => x.id);
   if (gaps.length) problems.push(`Da completare prima di eseguire: ${gaps.join(", ")}`);
+  problems.push(...gridGaps(plan));
   if (!plan.todos?.length && !plan.data?.length) problems.push("Nessun passo da eseguire: il piano è ancora da completare");
   if (approval && !problems.length) { const a = approvalProblem(plan); if (a) problems.push(a); }
   return problems;
@@ -245,6 +248,7 @@ async function execute({ root, id, executor, parallel = 3, only, maxAttempts = 3
     const testsGreen = (plan.tests ?? []).filter((t) => t.run).every((t) => before.tests?.[t.id]?.status === "ok");
     if (acceptance && (touched.size || !testsGreen)) red = (await verifyAcceptance(root, id, { signal, onLog: log, onCheck: finalCheck("Prova") })).filter((a) => a.status === "fail").map((a) => a.id);
     if (red.length) log(`criteri non soddisfatti: ${red.join(", ")}`);
+    try { const p = loadState(root, id).places; if (p?.add) { const r = await askCode(root, "values", { name: p.name, values: p.values, add: p.add }, { wait: 20_000 }); if (r) { updateState(root, id, (s) => { s.places = { ...r, at: now() }; }); const left = r.places.filter((x) => x.sure && !x.test && !x.done).length; if (left) log(`«${p.add}» · manca ancora in ${left === 1 ? "un posto" : `${left} posti`}`); } } } catch { /* the page says when it was last looked at */ }
     try { const c = await runContractCheck(root, id, { wait: 20_000 }); if (c?.open) log(`contratto BE/FE · ${c.open === 1 ? "una differenza" : `${c.open} differenze`} sui campi del piano`); } catch (err) { log(`contratto BE/FE non controllato: ${clip(err.message, 120)}`); }
   }
 

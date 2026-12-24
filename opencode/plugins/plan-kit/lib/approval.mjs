@@ -16,6 +16,7 @@ export function approvalHash(plan, v = 2) {
     todos: pick(plan.todos, ["id", "repo", "text", "allowedFiles", "verifyOnly"]),
     ...(v >= 2 ? { commands: planCommands(plan) } : {}),
     ...(plan.data?.length ? { data: plan.data } : {}), // what will be written in a database
+    ...(plan.cases ? { cases: plan.cases } : {}), ...(plan.roles ? { roles: plan.roles } : {}),
   });
 }
 
