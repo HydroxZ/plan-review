@@ -28,7 +28,8 @@ export default {
   id: "plan-kit",
   async setup(ctx) {
     // Options: opencode config ("options" of the plugin entry) or .plans/config.json, the file wins.
-    const base = ctx.options?.root ? path.resolve(ctx.location.directory, ctx.options.root) : ctx.location.directory;
+    // opencode loads this plugin once per folder, also inside each repo where an agent works: all copies use one root and one hub.
+    const base = ctx.options?.root ? path.resolve(ctx.location.directory, ctx.options.root) : K.findRoot(ctx.location.directory);
     const o = { ...(ctx.options ?? {}), ...K.readJson(path.join(base, ".plans", "config.json"), {}) };
     const root = o.root && o.root !== ctx.options?.root ? path.resolve(ctx.location.directory, o.root) : base;
     const opts = {
@@ -45,12 +46,13 @@ export default {
     };
 
     // sessionID → { planId, kind, target, runId, onLog, report }
-    const tracked = new Map();
-    const executions = new Map(); // planId → AbortController
-    const again = new Set(); // plans to run once more when the current execution ends
+    const hub = K.hubOf(root), { tracked, executions, again } = hub; // executions: planId → AbortController · again: to run once more
+    const started = new Set(); // executions this copy started: they end with it
     let lastContext = null;  // context of the latest plan_* call: the page's buttons reach the MCP server through it
-    let server = null;
+    let ownServer = null;
+    if (!executions.size) K.settleExecutions(root); // left half done by an opencode that was closed
 
+    const calls = hub.calls;
     // ---------- what the agents do, live on the page (no extra tokens). key(): the feed to write to, now.
     function feedFor({ id, key, dir }) {
       const words = new Map(); // message part → { key, text, timer }
@@ -72,12 +74,12 @@ export default {
         },
       };
     }
-    const calls = new Map();
 
     // ---------- sessions
     async function openSession({ agent, title, cwd, prompt, permissions, model, info }) {
       const s = await ctx.session.create({ agent, title, location: { directory: cwd }, permissions, model: parseModel(model) });
       tracked.set(s.id, { ...info, report: null });
+      K.rememberSession(root, s.id, { planId: info.planId, kind: info.kind, target: info.target, runId: info.runId });
       await ctx.session.prompt({ sessionID: s.id, text: prompt });
       return s.id;
     }
@@ -110,10 +112,10 @@ export default {
         });
         unit.sessionID = sid;
         await waitFor(sid, signal);
-        // Stopped without closing the current todo: one reminder, then the orchestrator takes over.
-        const cur = unit.currentId;
-        if (!signal?.aborted && !unit.handoff && cur && K.todoState(K.loadState(root, planId), cur).status === "running") {
-          await ctx.session.prompt({ sessionID: sid, text: `You stopped before finishing ${cur}. Finish it and call plan_report with todo "${cur}".` });
+        while (!signal?.aborted) {
+          const say = await unit.quiet(); // stopped without closing the step: ask once, then the checks decide
+          if (!say) break;
+          await ctx.session.prompt({ sessionID: sid, text: say });
           await waitFor(sid, signal);
         }
       },
@@ -159,7 +161,7 @@ export default {
       async run({ id, only }) {
         if (executions.has(id)) { again.add(id); return null; } // e.g. a step unblocked while the other repo works
         const ac = new AbortController();
-        executions.set(id, ac);
+        executions.set(id, ac); started.add(ac);
         try {
           return await K.runPlan({
             root, id, executor: executorFor(id), only, signal: ac.signal,
@@ -168,7 +170,7 @@ export default {
             model: opts.models.worker, escalateModel: opts.models.escalate,
           });
         } finally {
-          executions.delete(id);
+          executions.delete(id); started.delete(ac);
           K.writeStatic(root, id);
           if (again.delete(id) && !ac.signal.aborted) agentApi.run({ id }).catch((err) => K.bus.emit("toast", { level: "error", text: err.message }));
         }
@@ -180,8 +182,8 @@ export default {
     // ---------- live answers: opencode streams the text, the page shows it while it is written
     let listening = null;
     function listen() {
-      if (listening || !ctx.event?.subscribe) return;
-      const ac = listening = new AbortController();
+      if (hub.listening || !ctx.event?.subscribe) return; // one copy listens for all: opencode sends every session's events to each
+      const ac = listening = hub.listening = new AbortController();
       (async () => {
         while (!ac.signal.aborted) {
           try {
@@ -256,8 +258,11 @@ export default {
 
     const ensureServer = async () => {
       listen();
-      server ??= await K.startServer({ root, port: opts.port, agent: agentApi, azureWrite: opts.azureWrite, onError: () => {} });
-      return server;
+      if (!hub.server) {
+        const mine = hub.server = K.startServer({ root, port: opts.port, agent: agentApi, azureWrite: opts.azureWrite, onError: () => {} });
+        try { ownServer = await mine; } catch (err) { if (hub.server === mine) hub.server = null; throw err; }
+      }
+      return await hub.server;
     };
 
     const startRun = async ({ id, only }) => {
@@ -287,13 +292,33 @@ export default {
     });
 
     // ---------- tool activity → live log in the HTML (no extra tokens)
-    await ctx.tool.hook("execute.before", (e) => { try { tracked.get(e.sessionID)?.feed?.tool(e, "running"); } catch { /* the page must never stop the work */ } });
+    await ctx.tool.hook("execute.before", (e) => { try { const t = tracked.get(e.sessionID); t?.unit?.saw({ ...e, status: "running" }); t?.feed?.tool(e, "running"); } catch { /* the page must never stop the work */ } });
     await ctx.tool.hook("execute.after", (e) => {
       const t = tracked.get(e.sessionID);
-      try { t?.feed?.tool(e, e.status === "error" ? "error" : "ok"); } catch { /* idem */ }
+      try { t?.unit?.saw(e); t?.feed?.tool(e, e.status === "error" ? "error" : "ok"); } catch { /* idem */ }
       t?.live?.step(e);
       if (t?.onLog && !String(e.tool).startsWith("plan_")) t.onLog(describeCall(e));
     });
+
+    // A report from a session nobody is following: opencode was restarted, or the user finished the step by hand.
+    async function late(input, context) {
+      const was = K.recallSession(root, context?.sessionID), again = "To resume the work the user writes /plan <id> riprendi, or presses «Riprendi» in the page.";
+      if (was && was.kind !== "worker") {
+        if (was.runId && K.loadRun(root, was.planId, was.runId)) K.finishRun(root, was.planId, was.runId, { status: { fail: "fail", blocked: "blocked", answer: "answer" }[input.status] ?? "ok", summary: input.summary, findings: (input.findings ?? []).slice(0, 20), report: input, sessionID: context.sessionID });
+        return "Report salvato. Hai finito: non aggiungere altro.";
+      }
+      const id = was?.planId ?? K.planOfReport(root, input);
+      if (!id) return `Not recorded: I cannot tell which plan this is about. Call plan_report again with plan and todo. ${again}`;
+      if (!input.todo) return `Not recorded: say which todo of plan ${id} you finished (todo: "T2").`;
+      if (!["done", "blocked"].includes(input.status)) return `Not recorded: for a todo the status is "done" or "blocked".`;
+      const { text: said, done } = await K.lateReport({ root, id, input, maxAttempts: opts.maxAttempts, mode: opts.checkpoint });
+      K.writeStatic(root, id);
+      if (!done) return said;
+      const rest = K.loadPlan(root, id).todos.some((x) => !["done", "skipped"].includes(K.todoState(K.loadState(root, id), x.id).status));
+      await ensureServer();
+      agentApi.run({ id }).catch((err) => K.bus.emit("toast", { level: "error", text: err.message }));
+      return `✓ ${input.todo} recorded and committed. ${rest ? "The other todos go on by themselves, with their own agents." : "The final checks are running."} Stop now.`;
+    }
 
     // ---------- tools
     await ctx.tool.transform((editor) => {
@@ -391,6 +416,7 @@ export default {
 
       add("plan_report", "Report the outcome. Workers: after EACH todo, { todo, status: done|blocked } — the answer is the next todo or the error to fix. Checkers: ok|fail + findings. ",
         {
+          plan: { type: "string", description: "Workers: the plan id" },
           todo: { type: "string", description: "Workers: the todo you just finished, e.g. T2" },
           status: { type: "string", enum: ["done", "blocked", "ok", "fail", "answer"] },
           summary: { type: "string", description: "At most 5 lines (answers: up to 15)" },
@@ -399,7 +425,7 @@ export default {
         }, ["status", "summary"],
         async (input, context) => {
           const t = tracked.get(context?.sessionID);
-          if (!t) return "Report ricevuto (nessuna attività plan-kit collegata a questa sessione).";
+          if (!t || t.unit?.closed) return await late(input, context);
           t.report = input;
           if (t.kind === "worker" && t.unit) t.unit.meter(context.sessionID, await usageOf(context.sessionID));
           if (t.kind === "worker" && t.unit) return await t.unit.report(input); // runs the gate, answers with the next step
@@ -624,9 +650,9 @@ export default {
     });
 
     return async () => {
-      for (const ac of executions.values()) ac.abort();
-      listening?.abort();
-      if (server) await server.close();
+      for (const ac of started) ac.abort();
+      if (listening) { listening.abort(); if (hub.listening === listening) hub.listening = null; }
+      if (ownServer) { const mine = ownServer; ownServer = hub.server = null; await mine.close(); }
     };
   },
 };

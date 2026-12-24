@@ -4,6 +4,15 @@ const WRITES = /(^|[_-])(write|create|update|edit|add|link|unlink|delete|remove|
 // Commands that reach outside the PC.
 const OUTSIDE = /(^|[\s;&|("'`])((az|gh|curl|wget|scp|ssh|ftp)(\.exe|\.cmd)?\s|iwr\s|irm\s|Invoke-(WebRequest|RestMethod)|git\s+(-\S+\s+(\S+\s+)?)*(push|remote\s+(add|set-url))|(npm|pnpm|yarn)\s+publish|docker\s+push)|\b(mvnw?|gradlew?)(\.\w+)?\b[^;&|]*\s(deploy|publish)\b/i;
 
+// The commands written in the plan (checks, tests, proofs) are run by plan-kit itself: same limits, or an agent
+// could write there what it may not run.
+export function commandProblem(command) {
+  return OUTSIDE.test(`${command ?? ""} `) ? "comando che esce dal PC (push, az, curl, deploy…): in un piano non è permesso" : null;
+}
+// Before the user's yes only commands that just look run by themselves.
+const LOOKS = /^(git\s+(log|show|diff|status|ls-files|rev-parse|grep|blame)\b(?!.*(--output|--ext-diff|--open-files-in-pager|\s-O))|(node|java|mvn|mvnw|npm|git)\s+(-v|--version|-version)$)[^;&|<>`$\r\n]*$/;
+export const onlyLooks = (command) => LOOKS.test(String(command ?? "").trim());
+
 // → a reason when the request must be refused, else null
 export function forbidden({ action = "", resources = [] }) {
   if (action === "shell") { const bad = resources.find((r) => OUTSIDE.test(`${r} `)); return bad ? "plan-kit: gli agenti non possono usare comandi che escono dal PC (az, push, curl, deploy…)" : null; }

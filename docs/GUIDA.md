@@ -240,9 +240,23 @@ Una voce dichiarata fatta senza nessun file modificato fallisce. Se deve solo ve
 | Tutti i tentativi falliti | Con `models.escalate`, una **sessione nuova con il modello più forte** riprova solo quella voce |
 | Contratto che non regge | L'agente si ferma (**bloccata**) e propone il nuovo testo del contratto |
 
-Le modifiche di una voce fallita o bloccata vanno in uno **stash con nome** (`git stash list`), così il repo
-resta pulito per le voci successive e il tentativo non si perde. Le voci che non dipendono da quella
-continuano.
+Il lavoro di una voce fallita, bloccata o interrotta va in uno **stash con nome** (`git stash list`), così il repo
+resta pulito per le voci successive. Quando la voce riparte **il lavoro torna al suo posto** e l'agente continua da lì.
+«Ricomincia da capo» riparte invece da zero (lo stash resta). Le voci che non dipendono da quella continuano.
+
+## Quando il lavoro si interrompe
+
+- **L'agente finisce ma non lo dice** (sessione caduta, limite di passi): plan-kit glielo chiede una volta, poi fa decidere
+  i controlli. Se passano, la voce è fatta e si va avanti. Senza comandi di controllo la voce resta da guardare.
+- **opencode chiuso a metà:** riaprendolo la pagina dice «Il lavoro si è interrotto a metà». Le voci finite restano, quella
+  a metà riprende dai file rimasti. Oppure scrivi `/plan 4821 riprendi`.
+- **Finisci tu una voce** in una sessione qualsiasi: chiedi all'agente di chiamare `plan_report` con piano e voce. Passa gli
+  stessi controlli, viene committata e il resto riparte.
+- **Modifiche tue nel repo:** se sono fuori dai file del piano il lavoro parte e non le tocca. Se sono in mezzo scegli:
+  «Mettile da parte e parti» (la pagina ti dà il comando per riprenderle) o «Tienile: fanno parte del lavoro».
+- **Modifichi un file mentre l'agente lavora:** se non è tra quelli della voce resta dov'è, fuori dal commit, e la pagina
+  te lo dice. Se è tra quelli della voce le due modifiche non si distinguono: finiscono insieme nel commit.
+- **Due piani sullo stesso repo:** il secondo aspetta il primo, poi parte dal ramo di partenza e non dal suo lavoro.
 
 Dalla scheda in «Segui», o dai dettagli del passo, puoi:
 1. **Modificare la voce**: istruzioni, file consentiti, comandi, dipendenze.
@@ -297,7 +311,6 @@ In `.plans/config.json` (oppure come `options` del plugin nella configurazione d
   - `current`
   - un nome tipo `"feature/PLAN-{id}"`
 - `checkpoint`: `commit` (un commit per voce, potete fare squash) oppure `stage` (solo `git add`, niente commit).
-- Se un repo ha modifiche non committate, l'esecuzione su quel repo non parte: non si saprebbe di chi sono.
 
 ## File
 
@@ -341,6 +354,7 @@ node .opencode/plugins/plan-kit/bin/plan.mjs <comando>
 Il plugin è scritto sull'API plugin V2 di opencode (`@opencode/plugin` 2.6.6). È testato con un contesto
 opencode simulato. Il test end-to-end copre:
 - git vero, controlli, commit, stash, escalation, ondate, ripresa
+- interruzioni, riavvio, modifiche dell'utente, due piani sullo stesso repo, una copia del plugin per cartella
 - template, bootstrap (convenzioni, git e Azure, esempi accoppiati per ticket, extra, conoscenza del team)
 - server e HTML
 

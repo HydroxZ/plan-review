@@ -1,9 +1,11 @@
 // The user's explicit "yes" to a plan. It covers what the user decides on (goal, criteria, constraints,
-// decisions, contracts, scope of each todo), not how a todo is checked: fixing a command needs no new yes.
+// decisions, contracts, scope of each todo) and every command plan-kit will run: an agent that changes one needs a new yes.
 import { loadPlan, savePlan } from "./store.mjs";
+import { planCommands } from "./validate.mjs";
 import { hash, now } from "./util.mjs";
 
-export function approvalHash(plan) {
+// v 1: approvals given before commands were part of the yes. They stay valid until the plan is approved again.
+export function approvalHash(plan, v = 2) {
   const pick = (list, keys) => (list ?? []).map((x) => Object.fromEntries(keys.map((k) => [k, x[k] ?? null])));
   return hash({
     title: plan.title, repos: plan.repos,
@@ -12,10 +14,11 @@ export function approvalHash(plan) {
     decisions: pick(plan.decisions, ["id", "title", "status"]),
     contracts: pick(plan.contracts, ["id", "body"]),
     todos: pick(plan.todos, ["id", "repo", "text", "allowedFiles", "verifyOnly"]),
+    ...(v >= 2 ? { commands: planCommands(plan) } : {}),
   });
 }
 
-export const isApproved = (plan) => !!plan.approval && plan.approval.hash === approvalHash(plan);
+export const isApproved = (plan) => !!plan.approval && plan.approval.hash === approvalHash(plan, plan.approval.v ?? 1);
 
 // null when approved, else the reason to show.
 export function approvalProblem(plan) {
@@ -25,7 +28,7 @@ export function approvalProblem(plan) {
     : "Piano da approvare: aprilo e premi «Approva piano»";
 }
 
-export const stamp = (plan, by) => ({ version: plan.version, at: now(), by, hash: approvalHash(plan) });
+export const stamp = (plan, by) => ({ version: plan.version, at: now(), by, v: 2, hash: approvalHash(plan) });
 
 // problems: what else stops the plan (readiness without the approval itself).
 export function approvePlan(root, id, { by = "user", problems = [] } = {}) {

@@ -125,12 +125,13 @@ function fakeAgent(sessions) {
   const last = K.loadPlan(root, "4821").history.at(-1).changes[0];
   assert.deepEqual([last.before, last.after], ["colonna", "colonna SAP"], "prima e dopo nella linea delle versioni");
 
-  step("repo con modifiche non committate: non parte su quel repo");
-  write(path.join(root, "web-portal"), "scratch.txt", "wip\n");
+  step("modifiche tue in file del piano: chiede; altrove: parte e non le tocca");
+  write(path.join(root, "web-portal"), "src/features/mio.tsx", "wip\n");
   let r = await K.runPlan({ root, id: "4821", executor, only: ["T4"] });
-  assert.match(K.loadState(root, "4821").execution.error, /web-portal: modifiche non committate/);
+  assert.deepEqual(K.loadState(root, "4821").execution.problems.map((p) => [p.repo, p.kind, p.files]), [["web-portal", "dirty", ["src/features/mio.tsx"]]]);
+  assert.deepEqual(K.stopsOf(root, K.loadPlan(root, "4821"), K.loadState(root, "4821"))[0].choices, ["aside", "keep", "run"]);
   assert.equal(st("T4"), "pending");
-  fs.rmSync(path.join(root, "web-portal", "scratch.txt"));
+  fs.rmSync(path.join(root, "web-portal", "src/features/mio.tsx"));
 
   step("esecuzione: retry con solo l'errore, escalation, cambio sessione, blocco, seconda ondata");
   r = await K.runPlan({ root, id: "4821", executor, parallel: 2, maxAttempts: 2, rollAfter: 2, model: "fast/model", escalateModel: "strong/model" });
@@ -168,6 +169,8 @@ function fakeAgent(sessions) {
   assert.deepEqual(acc(), { AC1: "ok", AC2: "fail" });
   assert.deepEqual(K.loadState(root, "4821").tests.E1.shots, ["E1-1.png"], "immagini del test accanto al piano");
   K.patchPlan(root, "4821", [{ op: "set", path: "tests/E2/run", value: "node -e 0" }], { reason: "test corretto" });
+  await assert.rejects(K.runPlan({ root, id: "4821", executor }), /Piano da riapprovare/, "un comando cambiato da un agente vuole un nuovo ok");
+  approve();
   r = await K.runPlan({ root, id: "4821", executor });
   assert.equal(r.status, "done", JSON.stringify(K.loadState(root, "4821").todos));
   assert.deepEqual(acc(), { AC1: "ok", AC2: "ok" });
@@ -208,6 +211,116 @@ function fakeAgent(sessions) {
   fs.renameSync(K.stateFile(root, "4821") + ".bak", K.stateFile(root, "4821"));
   git(cs, "switch", "-q", "feature/4821");
   console.log("✓ orchestratore");
+}
+
+// ======================= 1b. interruptions, the user's own changes, two plans, commands that leave the PC
+{
+  const small = (id, todo = {}, more = {}) => ({ id, version: 1, title: `piano ${id}`, why: "x", repos: { app: "app" }, acceptance: [{ id: "AC1", text: "va" }], constraints: [], decisions: [], contracts: [], todos: [{ id: "T1", repo: "app", text: "fai", refs: ["AC1"], allowedFiles: ["src/**"], doneWhen: [{ run: has("src/b.txt", "finito"), label: "finito" }], ...todo }], ...more });
+  const make = () => { const root = fs.mkdtempSync(path.join(os.tmpdir(), "plan-kit-stop-")); return { root, dir: repo(root, "app", { "src/a.txt": "a\n", "other/o.txt": "o\n" }) }; };
+  const put = (root, p) => { write(root, `.plans/${p.id}/plan.json`, JSON.stringify(p)); K.approvePlan(root, p.id, { problems: K.readiness(K.loadPlan(root, p.id), { approval: false }) }); };
+  const agent = (fn, report = { todo: "T1", status: "done", summary: "s" }) => ({ work: async ({ unit, signal }) => { await fn(unit, signal); if (report) await unit.report(report); } });
+  const text = (d, f) => fs.readFileSync(path.join(d, f), "utf8"), T1 = (root, id = "1") => K.loadState(root, id).todos.T1;
+
+  step("passo fallito: il lavoro è al sicuro e il nuovo tentativo riparte da lì");
+  {
+    const { root, dir } = make(); put(root, small("1"));
+    await K.runPlan({ root, id: "1", maxAttempts: 1, executor: agent((u) => { write(u.dir, "src/b.txt", "a meta"); write(u.dir, "src/nuovo.txt", "n"); }) });
+    assert.equal(T1(root).status, "failed"); assert.match(T1(root).saved.sha, /^[0-9a-f]{40}$/); assert.equal(git(dir, "status", "--porcelain"), "");
+    git(dir, "stash", "list"); write(dir, "other/o.txt", "x"); git(dir, "stash", "push", "-m", "altro"); // stash@{0} is another one now
+    assert.ok(K.stopsOf(root, K.loadPlan(root, "1"), K.loadState(root, "1"))[0].choices.includes("fresh"));
+    K.todoAction(root, "1", "T1", "retry"); let prompt;
+    await K.runPlan({ root, id: "1", executor: agent((u) => { prompt = u.prompt; assert.equal(text(dir, "src/b.txt"), "a meta"); write(dir, "src/b.txt", "finito"); }) });
+    assert.match(prompt, /earlier work on T1 is already in the repo: .*src\/b\.txt/); assert.equal(T1(root).status, "done");
+    assert.equal(git(dir, "show", "--name-only", "--format=", "HEAD"), "src/b.txt\nsrc/nuovo.txt"); assert.match(git(dir, "stash", "list"), /^stash@\{0\}: On feature\/1: altro$/, "resta solo lo stash dell'utente");
+  }
+  step("ricominciare da capo lascia il vecchio tentativo nello stash");
+  {
+    const { root, dir } = make(); put(root, small("1"));
+    await K.runPlan({ root, id: "1", maxAttempts: 1, executor: agent(() => write(dir, "src/b.txt", "no")) });
+    K.todoAction(root, "1", "T1", "retry", { fresh: true });
+    await K.runPlan({ root, id: "1", executor: agent(() => { assert.ok(!fs.existsSync(path.join(dir, "src/b.txt"))); write(dir, "src/b.txt", "finito"); }) });
+    assert.equal(T1(root).status, "done"); assert.match(git(dir, "stash", "list"), /plan 1 T1 fallita/);
+  }
+  step("il lavoro messo da parte non si applica più: repo pulito, si riparte");
+  {
+    const { root, dir } = make(); put(root, small("1"));
+    await K.runPlan({ root, id: "1", maxAttempts: 1, executor: agent(() => write(dir, "src/a.txt", "agente\n")) });
+    write(dir, "src/a.txt", "altro\n"); git(dir, "commit", "-qam", "altro"); K.todoAction(root, "1", "T1", "retry");
+    let prompt; await K.runPlan({ root, id: "1", executor: agent((u) => { prompt = u.prompt; assert.equal(text(dir, "src/a.txt"), "altro\n"); assert.equal(git(dir, "status", "--porcelain"), ""); write(dir, "src/b.txt", "finito"); }) });
+    assert.match(prompt, /no longer applies cleanly/); assert.equal(T1(root).status, "done"); assert.match(git(dir, "stash", "list"), /plan 1 T1/);
+  }
+  step("fermato dall'utente: riprende");
+  {
+    const { root, dir } = make(); put(root, small("1")); const ac = new AbortController();
+    const r = await K.runPlan({ root, id: "1", signal: ac.signal, executor: agent(() => { write(dir, "src/b.txt", "a meta"); ac.abort(); }, null) });
+    assert.equal(r.status, "stopped"); assert.equal(T1(root).status, "pending");
+    await K.runPlan({ root, id: "1", executor: agent(() => { assert.equal(text(dir, "src/b.txt"), "a meta"); write(dir, "src/b.txt", "finito"); }) });
+    assert.equal(T1(root).status, "done");
+  }
+  step("opencode chiuso a metà: la pagina lo dice e il passo riprende dai file rimasti");
+  {
+    const { root, dir } = make(); put(root, small("1")); git(dir, "switch", "-q", "-c", "feature/1"); write(dir, "src/b.txt", "a meta");
+    K.updateState(root, "1", (s) => { s.execution = { status: "running", repos: { app: { branch: "feature/1", base: git(dir, "rev-parse", "HEAD"), from: "main" } } }; s.todos.T1 = { status: "running", attempts: 1 }; });
+    assert.deepEqual(K.settleExecutions(root), ["1"]); assert.equal(K.loadState(root, "1").execution.status, "interrupted");
+    assert.match(K.stopsOf(root, K.loadPlan(root, "1"), K.loadState(root, "1"))[0].title, /interrotto a metà/); assert.match((await K.archive(root))[0].text, /Interrotto a metà/);
+    let prompt; await K.runPlan({ root, id: "1", executor: agent((u) => { prompt = u.prompt; write(dir, "src/b.txt", "finito"); }) });
+    assert.match(prompt, /already in the repo: src\/b\.txt/); assert.equal(K.loadState(root, "1").execution.status, "done");
+  }
+  step("l'agente non manda il report: decide il controllo");
+  {
+    const { root, dir } = make(); put(root, small("1")); const said = [];
+    await K.runPlan({ root, id: "1", executor: { work: async ({ unit }) => { write(dir, "src/b.txt", "a meta"); for (let s; (s = await unit.quiet());) { said.push(s); if (/Check failed/.test(s)) write(dir, "src/b.txt", "finito"); } } } });
+    assert.match(said[0], /plan_report/); assert.match(said[1], /Check failed/); assert.equal(said.length, 2); assert.equal(T1(root).status, "done");
+  }
+  step("mentre l'agente lavora l'utente modifica un altro file: resta dov'è, fuori dal commit");
+  {
+    const { root, dir } = make(); put(root, small("1", { doneWhen: [{ run: has("src/b.txt", "finito") }, { run: `node -e "require('fs').writeFileSync('other/gen.txt','x')"` }] }));
+    write(dir, "nota.txt", "mia"); git(dir, "add", "nota.txt"); // already there, and staged
+    await K.runPlan({ root, id: "1", executor: agent((u) => { u.saw({ tool: "write", status: "ok", input: { path: path.join(dir, "src/b.txt") } }); write(dir, "src/b.txt", "finito"); write(dir, "other/o.txt", "mia\n"); }) });
+    assert.equal(T1(root).status, "done"); assert.equal(text(dir, "other/o.txt"), "mia\n"); assert.equal(git(dir, "show", "--name-only", "--format=", "HEAD"), "src/b.txt", "nel commit solo i file del passo");
+    assert.deepEqual([...K.loadState(root, "1").execution.repos.app.foreign].sort(), ["nota.txt", "other/gen.txt", "other/o.txt"]); assert.match(git(dir, "status", "--porcelain"), /^A  nota\.txt/m);
+    K.updateState(root, "1", (s) => { s.todos.T1.status = "stale"; s.execution.status = "needs-attention"; });
+    const cmd = await K.runPlan({ root, id: "1", maxAttempts: 1, executor: agent((u) => { u.saw({ tool: "shell", status: "running", input: { command: "x" } }); write(dir, "other/altro.txt", "agente"); u.saw({ tool: "shell", status: "ok", input: {} }); }) });
+    assert.equal(T1(root).failure.kind, "allowlist", "un file scritto da un comando dell'agente non passa"); assert.deepEqual(T1(root).failure.files, ["other/altro.txt"]); assert.equal(cmd.status, "needs-attention"); assert.equal(text(dir, "other/o.txt"), "mia\n");
+  }
+  step("modifiche tue nei file del piano: da parte, oppure dentro il lavoro");
+  {
+    for (const choice of ["aside", "keep"]) {
+      const { root, dir } = make(); put(root, small("1")); write(dir, "src/a.txt", "mia\n"); let seen;
+      const executor = agent(() => { seen = text(dir, "src/a.txt"); write(dir, "src/b.txt", "finito"); });
+      await K.runPlan({ root, id: "1", executor }); assert.equal(seen, undefined); assert.equal(text(dir, "src/a.txt"), "mia\n");
+      const srv = await K.startServer({ root, port: 7500 + Math.floor(Math.random() * 90), agent: { run: () => K.runPlan({ root, id: "1", executor }) } });
+      const u = new URL(srv.url("1")); const res = await fetch(`${u.origin}/api/plans/1/resolve`, { method: "POST", headers: { "x-plan-token": srv.token }, body: JSON.stringify({ choice, repo: "app" }) });
+      assert.equal(res.status, 200); for (let i = 0; i < 100 && K.loadState(root, "1").execution.status !== "done"; i++) await new Promise((r) => setTimeout(r, 50));
+      await srv.close(); assert.equal(K.loadState(root, "1").execution.status, "done", JSON.stringify(K.loadState(root, "1").execution));
+      const aside = K.loadState(root, "1").execution.repos.app.aside;
+      if (choice === "aside") { assert.equal(seen, "a\n"); git(dir, "stash", "apply", aside[0].sha); assert.equal(text(dir, "src/a.txt"), "mia\n"); }
+      else { assert.equal(seen, "mia\n"); assert.equal(git(dir, "show", "--name-only", "--format=", "HEAD"), "src/a.txt\nsrc/b.txt"); }
+    }
+  }
+  step("due piani sullo stesso repo: uno aspetta, ognuno sul suo branch");
+  {
+    const { root, dir } = make(); put(root, small("1")); put(root, small("2", { allowedFiles: ["other/**"], doneWhen: [{ run: has("other/n.txt", "n") }] })); let waited;
+    const slow = (f, t) => agent(async () => { await new Promise((r) => setTimeout(r, 300)); waited ??= K.loadState(root, "2").execution.waiting?.plan; write(dir, f, t); await new Promise((r) => setTimeout(r, 200)); });
+    const out = await Promise.all([K.runPlan({ root, id: "1", executor: slow("src/b.txt", "finito") }), K.runPlan({ root, id: "2", executor: slow("other/n.txt", "n") })]);
+    assert.deepEqual(out.map((o) => o.status), ["done", "done"]); assert.equal(waited, "1");
+    assert.equal(git(dir, "log", "--format=%s", "main..feature/1"), "[plan 1] T1: fai"); assert.equal(git(dir, "log", "--format=%s", "main..feature/2"), "[plan 2] T1: fai", "il secondo non parte dal lavoro del primo");
+    const again = K.runPlan({ root, id: "1", executor: agent(() => {}) }); await assert.rejects(K.runPlan({ root, id: "1", executor: agent(() => {}) }), /già in lavorazione/); await again;
+    assert.equal(git(dir, "branch", "--show-current"), "feature/2", "senza passi da fare il repo non si tocca");
+  }
+  step("comandi che escono dal PC: rifiutati nel piano, mai eseguiti prima dell'ok");
+  {
+    const { root, dir } = make(); const bare = path.join(root, "remoto.git"); execFileSync("git", ["init", "-q", "--bare", bare]); git(dir, "remote", "add", "origin", bare);
+    const push = "git push origin main";
+    for (const p of [small("1", { doneWhen: [{ run: push }] }), small("1", {}, { finalChecks: { app: [{ run: push }] } }), small("1", {}, { tests: [{ id: "E1", repo: "app", text: "x", run: push }] }), small("1", {}, { evidence: [{ id: "EV1", claim: "c", type: "cmd", run: push }] })]) assert.match(K.formatErrors(K.validatePlan(p)), /esce dal PC/);
+    const p = small("1", {}, { evidence: [{ id: "EV1", claim: "c", type: "cmd", run: push }, { id: "EV2", claim: "c", type: "cmd", run: "node -e 0" }, { id: "EV3", claim: "c", type: "cmd", run: "git log -1" }, { id: "EV4", claim: "c", type: "cmd", run: "git log -1 > x" }], tests: [{ id: "E1", repo: "app", text: "x", run: "node -e 0" }] });
+    write(root, ".plans/1/plan.json", JSON.stringify(p)); const st = async () => Object.values(await K.checkEvidence(root, K.loadPlan(root, "1"))).map((x) => x.status).join();
+    assert.equal(await st(), "fail,skipped,ok,skipped"); await assert.rejects(K.runTest(root, K.loadPlan(root, "1"), "E1"), /prima approva/);
+    p.evidence.shift(); put(root, p); assert.equal(await st(), "ok,ok,ok"); assert.equal(git(bare, "for-each-ref"), "", "niente è uscito");
+  }
+  step("un timeout ferma anche i processi figli");
+  { const t = Date.now(), r = await K.sh(`node -e "setTimeout(()=>{},8000)" && echo fine`, { timeoutMs: 500 }); assert.notEqual(r.code, 0); assert.ok(Date.now() - t < 4000, `${Date.now() - t} ms`); }
+  console.log("✓ interruzioni e ripresa");
 }
 
 // ======================= 2. checkpoint "stage": attribution without commits
@@ -676,6 +789,16 @@ function richWorkspace() {
   const sessions = new Map();
   let n = 0;
   const listeners = new Set(), emit = (e) => { for (const l of listeners) l(e); };
+  // Like opencode: one copy of the plugin per folder. A session in a repo talks to the copy of that repo, not to ours.
+  const copies = new Map(), copyOf = async (dir) => {
+    if (path.resolve(dir) === root) return { tools, hooks };
+    if (!copies.has(dir)) {
+      const own = { tools: {}, hooks: {} };
+      own.cleanup = await plugin.setup({ ...ctx, location: { directory: dir }, tool: { ...ctx.tool, hook: async (name, cb) => { own.hooks[name] = cb; }, transform: async (cb) => { cb({ add: (x) => { own.tools[x.name] = x; } }); } }, permission: { hook: async (name, cb) => { own.hooks[name] = cb; } } });
+      copies.set(dir, own);
+    }
+    return copies.get(dir);
+  };
   const ctx = {
     event: { subscribe: ({ types, signal }) => (async function* () { const q = []; let wake; const l = (e) => { if (types.includes(e.type)) { q.push(e); wake?.(); } }; listeners.add(l); signal.addEventListener("abort", () => wake?.()); try { while (!signal.aborted) { if (q.length) yield q.shift(); else await new Promise((r) => { wake = r; }); } } finally { listeners.delete(l); } })() },
     location: { directory: root },
@@ -693,7 +816,8 @@ function richWorkspace() {
         (s.prompts ??= []).push(text);
         s.done = (async () => {
           await new Promise((r) => setTimeout(r, 10));
-          const call = async (name, input) => (await tools[name].execute(input, { sessionID, agent: s.agent })).content;
+          const { tools: mine, hooks } = await copyOf(s.location.directory);
+          const call = async (name, input) => (await mine[name].execute(input, { sessionID, agent: s.agent })).content;
           hooks["execute.before"]({ id: `c${n}`, sessionID, tool: "read", input: { path: "README.md" } });
           hooks["execute.after"]({ id: `c${n}`, sessionID, tool: "read", input: { filePath: "README.md" }, status: "completed" });
           if (s.agent === "plan-worker") {
@@ -840,7 +964,31 @@ function richWorkspace() {
   assert.match(await T("plan_history", { azure: false }), /✓ \.plans\/history\.json · \d+ casi .*Azure: non usato/);
   assert.match(await T("plan_similar", { text: "codice SAP cliente" }), /Codice cliente SAP|SAP/);
   r = await req("POST", "/api/plans/7000/similar", {}); assert.equal(r.code, 200); assert.ok(Array.isArray(r.body.cases));
-  await cleanup();
+  step("plugin: una copia per cartella, un solo server e un solo ascolto");
+  assert.equal(copies.size, 2); assert.equal(listeners.size, 1);
+  for (const c of copies.values()) await c.cleanup();
+  assert.equal((await req("GET", "/plans/4821?t=" + token)).code, 200, "chiudere la copia di un repo non chiude la pagina");
+  await cleanup(); assert.equal(listeners.size, 0);
+
+  step("plugin: opencode riavviato, la vecchia sessione finisce il passo e il resto va avanti");
+  const cs = path.join(root, "customer-service"), hubs = globalThis[Symbol.for("plan-kit.hubs")];
+  K.updateState(root, "4821", (s) => { s.execution.status = "running"; s.todos.T3 = { status: "running", attempts: 1 }; s.todos.T5 = { status: "pending", attempts: 0 }; });
+  K.patchOutcome(root, "4821", { closedAt: undefined });
+  const before = [...sessions].find(([, s]) => s.agent === "plan-worker" && s.location.directory === cs)[0];
+  hubs.clear(); copies.clear(); // a new process: nothing left in memory
+  const be = await copyOf(cs), late = async (input, sessionID = before) => (await be.tools.plan_report.execute(input, { sessionID, agent: "plan-worker" })).content;
+  assert.equal(K.loadState(root, "4821").execution.status, "interrupted"); assert.ok(!fs.existsSync(path.join(cs, ".plans")), "la radice è la cartella dei repo");
+  assert.match(await late({ todo: "T9", status: "done", summary: "x" }), /no todo T9/); assert.match(await late({ status: "done", summary: "x" }), /say which todo/);
+  assert.match(await late({ todo: "T1", status: "done", summary: "x" }), /already done/);
+  assert.match(await late({ todo: "T3", status: "done", summary: "x" }), /Check failed \(empty\)/); assert.equal(K.loadState(root, "4821").todos.T3.status, "pending");
+  assert.match(await late({ status: "done", todo: "T77", summary: "x" }, "mai vista"), /cannot tell which plan/);
+  write(path.join(root, "web-portal"), "src/pages/x.tsx", "vecchio\n"); git(path.join(root, "web-portal"), "commit", "-qam", "x");
+  write(cs, "src/main/java/app/CustomerDto.java", "code e altro\n");
+  assert.match(await late({ todo: "T3", status: "done", summary: "fatto" }, "mai vista"), /recorded and committed\. The other todos go on/, "anche da una sessione qualsiasi, se il piano è uno solo");
+  assert.equal(git(cs, "log", "-1", "--format=%s"), "[plan 4821] T3: dto");
+  for (let i = 0; i < 100 && K.loadState(root, "4821").execution.status !== "done"; i++) await new Promise((res) => setTimeout(res, 100));
+  assert.equal(K.loadState(root, "4821").todos.T5.status, "done", JSON.stringify(K.loadState(root, "4821").todos.T5)); assert.equal(K.loadState(root, "4821").execution.status, "done");
+  for (const c of copies.values()) await c.cleanup();
   console.log("✓ plugin");
 }
 console.log("TUTTO OK");

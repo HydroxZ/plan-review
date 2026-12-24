@@ -4,11 +4,14 @@
 // the next todo or only the error to fix. Repos run in parallel; a todo that needs another
 // repo's todo waits for the next wave.
 import { startFeed, putFeed } from "./activity.mjs";
-import { loadPlan, loadState, updateState, setTodo, todoState, repoDir, startRun, appendRunLog, finishRun, saveProposal } from "./store.mjs";
+import { listPlans, loadPlan, loadState, updateState, setTodo, todoState, repoDir, startRun, appendRunLog, finishRun, saveProposal } from "./store.mjs";
 import { validatePlan, formatErrors } from "./validate.mjs";
 import { buildPacket, packetHash, unitPrompt, stepText, retryPrompt } from "./packet.mjs";
 import { runGate, runFinalChecks } from "./gate.mjs";
-import { prepareRepo, checkpoint, shelve, changedFiles, diffNames } from "./git.mjs";
+import fs from "node:fs";
+import path from "node:path";
+import { prepareRepo, checkpoint, shelve, unshelve, dropShelf, findShelf, currentBranch, changedFiles, diffNames } from "./git.mjs";
+import { takeLock, lockHolder, planLock, repoLock, interrupted } from "./hub.mjs";
 import { matchesAny, now, clip, byId } from "./util.mjs";
 import { loadStack, exampleText } from "./stack.mjs";
 import { loadTeam, teamForUnit } from "./bootstrap.mjs";
@@ -68,19 +71,45 @@ export function planWaves(plan, ids) {
  * executor.work({ unit, signal }) → resolves when the agent session has ended.
  * The agent (or a test double) calls unit.report({ todo, status, summary, contractChange }) after each todo.
  */
-export async function runPlan({ root, id, executor, parallel = 3, only, maxAttempts = 3, signal, onLog = () => {},
-  branch = "auto", branchPattern = "feature/{id}", checkpointMode = "commit", rollAfter = 6, model, escalateModel, acceptance = true }) {
-  const plan = loadPlan(root, id);
-  const problems = readiness(plan);
+export async function runPlan(options) {
+  const { root, id } = options, locks = [];
+  const problems = readiness(loadPlan(root, id));
   if (problems.length) throw new Error(problems.join("\n"));
+  const mine = takeLock(root, planLock(id), { plan: id });
+  if (!mine) throw new Error(`Il piano ${id} è già in lavorazione in un'altra finestra di opencode`);
+  locks.push(mine);
+  try { return await execute(options, locks); }
+  catch (err) {
+    // Never leave a plan "running" with nobody working on it.
+    updateState(root, id, (s) => { interrupted(s); s.execution.problems = [{ kind: "error", text: clip(err.message, 600) }]; });
+    throw err;
+  } finally { for (const release of locks.reverse()) release(); }
+}
+
+// Branches made by the other plans in this repo: { branch: where it started }.
+function branchesOfOthers(root, id, dir) {
+  const out = {};
+  for (const other of listPlans(root)) {
+    if (other === String(id)) continue;
+    try {
+      const p = loadPlan(root, other);
+      for (const [repo, i] of Object.entries(loadState(root, other).execution?.repos ?? {})) if (i.branch && i.from && i.from !== i.branch && repoDir(root, p, repo) === dir) out[i.branch] = i.from;
+    } catch { /* unreadable plan */ }
+  }
+  return out;
+}
+
+async function execute({ root, id, executor, parallel = 3, only, maxAttempts = 3, signal, onLog = () => {},
+  branch = "auto", branchPattern = "feature/{id}", checkpointMode = "commit", rollAfter = 6, model, escalateModel, acceptance = true }, locks) {
+  const plan = loadPlan(root, id);
   const stack = loadStack(root);
 
   const execRun = startRun(root, id, { kind: "execution", target: "plan", label: `Esecuzione piano v${plan.version}` });
   const log = (line) => { appendRunLog(root, id, execRun.id, line); onLog(line); };
   updateState(root, id, (s) => {
-    s.execution = { ...s.execution, status: "running", runId: execRun.id, version: plan.version, startedAt: now(), repos: s.execution.repos ?? {}, final: {}, error: undefined };
+    s.execution = { ...s.execution, status: "running", runId: execRun.id, version: plan.version, startedAt: now(), repos: s.execution.repos ?? {}, final: {}, error: undefined, problems: undefined, waiting: undefined };
     for (const t of plan.todos) s.todos[t.id] ??= { status: "pending", attempts: 0 };
-    for (const ts of Object.values(s.todos)) if (ts.status === "running") ts.status = "pending";
+    for (const ts of Object.values(s.todos)) if (ts.status === "running") Object.assign(ts, { status: "pending", resume: true });
   });
 
   // What can run now: runnable, and every dependency either satisfied or itself running now.
@@ -95,20 +124,51 @@ export async function runPlan({ root, id, executor, parallel = 3, only, maxAttem
     }
   }
 
-  // Prepare each repo once: clean tree, right branch.
-  const dirs = {};
-  for (const repo of new Set(selected.map((tid) => byId(plan.todos, tid).repo))) {
+  // Prepare each repo once: ours alone, on the right branch, and with every change already there given to someone.
+  const dirs = {}, spare = {};
+  const drop = (repo) => { selected = selected.filter((tid) => byId(plan.todos, tid).repo !== repo); };
+  const problem = (p) => { log(`${p.repo} ✗ ${p.text}`); updateState(root, id, (s) => { (s.execution.problems ??= []).push(p); }); drop(p.repo); };
+  const wanted = [...new Set(selected.map((tid) => byId(plan.todos, tid).repo))].map((repo) => { try { return { repo, dir: repoDir(root, plan, repo) }; } catch (err) { problem({ repo, kind: "error", text: err.message }); return null; } }).filter(Boolean);
+  for (const { repo, dir } of wanted.sort((a, b) => (a.dir < b.dir ? -1 : 1))) { // always the same order: two plans never wait for each other
+    if (signal?.aborted) break;
+    if (!fs.existsSync(dir)) { problem({ repo, kind: "error", text: `cartella non trovata: ${dir}` }); continue; }
+    const release = await waitRepo(dir, repo);
+    if (!release) break;
+    locks.push(release);
+    const st = loadState(root, id), prev = st.execution.repos?.[repo], answer = prev?.dirty;
+    const todos = selected.map((tid) => byId(plan.todos, tid)).filter((t) => t.repo === repo);
+    const dirty = await changedFiles(dir, { mode: checkpointMode });
+    const own = dirty.filter((f) => todos.some((t) => todoState(st, t.id).resume && matchesAny(f, t.allowedFiles))); // half written when opencode closed
+    const inTheWay = dirty.filter((f) => !own.includes(f) && matchesAny(f, todos.flatMap((t) => t.allowedFiles)));
+    const say = (l) => `${l.slice(0, 3).join(", ")}${l.length > 3 ? "…" : ""}`;
+    let aside = prev?.aside, adopted = [];
+    if (answer?.choice === "aside") {
+      const files = answer.files.filter((f) => dirty.includes(f) && !own.includes(f)), sha = await shelve(dir, `modifiche tue prima del piano ${id}`, files);
+      if (files.length && !sha) { problem({ repo, kind: "dirty", files, text: `non riesco a mettere da parte ${say(files)}` }); continue; }
+      if (sha) { aside = [...(aside ?? []), { sha, files }]; log(`${repo} · modifiche tue messe da parte: ${say(files)}`); }
+    } else if (answer?.choice === "keep") adopted = inTheWay;
+    const left = (await changedFiles(dir, { mode: checkpointMode })).filter((f) => !own.includes(f));
+    const open = left.filter((f) => inTheWay.includes(f) && !adopted.includes(f));
+    updateState(root, id, (s) => { s.execution.repos[repo] = { ...s.execution.repos[repo], dirty: undefined, ...(aside ? { aside } : {}) }; });
+    if (open.length) { problem({ repo, kind: "dirty", files: open, text: `modifiche non committate in file che il piano deve toccare: ${say(open)}` }); continue; }
     try {
-      dirs[repo] = repoDir(root, plan, repo);
-      const prev = loadState(root, id).execution.repos?.[repo];
-      const r = await prepareRepo(dirs[repo], { planId: id, branch, pattern: branchPattern });
-      updateState(root, id, (s) => { s.execution.repos[repo] = { branch: r.branch, base: prev?.base ?? r.base, from: prev?.from ?? r.from }; });
-      log(`${repo} · branch ${r.branch}${r.from !== r.branch ? ` (creato da ${r.from})` : ""}`);
-    } catch (err) {
-      log(`${repo} ✗ ${err.message}`);
-      updateState(root, id, (s) => { s.execution.error = `${repo}: ${err.message}`; });
-      selected = selected.filter((tid) => byId(plan.todos, tid).repo !== repo);
+      const r = await prepareRepo(dir, { planId: id, branch, pattern: branchPattern, prev, others: branchesOfOthers(root, id, dir) });
+      const same = prev?.branch === r.branch;
+      dirs[repo] = dir; spare[repo] = { files: new Set(left), adopted: new Set(adopted) };
+      const foreign = left.filter((f) => !adopted.includes(f));
+      updateState(root, id, (s) => { s.execution.repos[repo] = { ...s.execution.repos[repo], branch: r.branch, base: (same && prev.base) || r.base, from: (same && prev.from) || r.from, foreign: foreign.length ? foreign.slice(0, 50) : undefined }; });
+      log(`${repo} · branch ${r.branch}${r.from !== r.branch ? ` (creato da ${r.from})` : ""}${own.length ? ` · riprendo ${say(own)}` : ""}${foreign.length ? ` · lascio stare le modifiche tue: ${say(foreign)}` : ""}`);
+    } catch (err) { problem({ repo, kind: left.length ? "branch" : "error", files: left, text: clip(err.message, 400) }); }
+  }
+
+  async function waitRepo(dir, repo) {
+    for (let told = false; !signal?.aborted;) {
+      const release = takeLock(root, repoLock(dir), { plan: id });
+      if (release) { if (told) updateState(root, id, (s) => { s.execution.waiting = undefined; }); return release; }
+      if (!told) { const plan = lockHolder(root, repoLock(dir))?.plan; log(`${repo} · occupato dal piano ${plan}: aspetto`); updateState(root, id, (s) => { s.execution.waiting = { repo, plan }; }); told = true; }
+      await new Promise((r) => setTimeout(r, 400));
     }
+    return null;
   }
 
   const waves = planWaves(plan, selected);
@@ -141,13 +201,13 @@ export async function runPlan({ root, id, executor, parallel = 3, only, maxAttem
     const team = teamForUnit(loadTeam(root), role, plan, todoIds);
     const lessons = lessonsFor(root, id, repo);
     const business = businessRulesFor(root, plan).filter((r) => r.status === "confirmed").map((r) => r.text);
-    const unit = new Unit({ root, id, plan, repo, dir, todoIds, maxAttempts, mode: checkpointMode, log: ulog, example, versions, team, lessons, business,
+    const unit = new Unit({ root, id, plan, repo, dir, todoIds, maxAttempts, mode: checkpointMode, spare: spare[repo], log: ulog, example, versions, team, lessons, business,
       model: byId(plan.todos, todoIds[0]).model ?? model, escalateModel, rollAfter });
     let completed = 0;
     try {
       // One session at a time; a new one after rollAfter todos, or for an escalated todo.
       for (let round = 0; round <= todoIds.length * 2 + 1; round++) {
-        unit.start();
+        await unit.start();
         if (!unit.prompt) break;
         ulog(`sessione ${round + 1}${unit.model ? ` · modello ${unit.model}` : ""} · da ${unit.currentId}`);
         await executor.work({ unit, signal });
@@ -161,7 +221,7 @@ export async function runPlan({ root, id, executor, parallel = 3, only, maxAttem
       ulog(`errore: ${clip(err.message, 200)}`);
       await unit.close(signal, err);
       finishRun(root, id, run.id, { status: "failed", summary: err.message, sessionID: unit.sessionID });
-    }
+    } finally { unit.closed = true; } // a later report from its session goes through lateReport
     return completed > 0;
   }
 
@@ -189,15 +249,17 @@ export async function runPlan({ root, id, executor, parallel = 3, only, maxAttem
   const s = loadState(root, id);
   const reconcile = {};
   for (const [repo, info] of Object.entries(s.execution.repos ?? {})) {
+    if (!info.base) continue;
     const dir = dirs[repo] ?? repoDir(root, plan, repo);
     const files = await diffNames(dir, info.base);
     const allowed = plan.todos.filter((t) => t.repo === repo).flatMap((t) => t.allowedFiles);
-    reconcile[repo] = { files: files.length, outOfPlan: files.filter((f) => !matchesAny(f, allowed)), branch: info.branch };
+    const foreign = info.foreign ?? [];
+    reconcile[repo] = { files: files.length, outOfPlan: files.filter((f) => !matchesAny(f, allowed) && !foreign.includes(f)), branch: info.branch };
   }
   const statuses = plan.todos.map((t) => todoState(s, t.id).status);
   const finalFailed = Object.keys(s.execution.final ?? {}).length > 0;
-  const status = signal?.aborted ? "stopped" : statuses.every((x) => SATISFIED.has(x)) && !finalFailed && !red.length && !s.execution.error ? "done" : "needs-attention";
-  updateState(root, id, (st) => { st.execution = { ...st.execution, status, finishedAt: now(), reconcile }; });
+  const status = signal?.aborted ? "stopped" : statuses.every((x) => SATISFIED.has(x)) && !finalFailed && !red.length && !s.execution.problems?.length ? "done" : "needs-attention";
+  updateState(root, id, (st) => { st.execution = { ...st.execution, status, waiting: undefined, finishedAt: now(), reconcile }; });
   const counts = statuses.reduce((a, x) => ((a[x] = (a[x] ?? 0) + 1), a), {});
   const summary = `${status} · ${Object.entries(counts).map(([k, v]) => `${v} ${k}`).join(", ")}`;
   log(summary);
@@ -208,14 +270,18 @@ export async function runPlan({ root, id, executor, parallel = 3, only, maxAttem
 
 // One repo, its todos in order, one agent session.
 class Unit {
-  constructor({ root, id, plan, repo, dir, todoIds, maxAttempts, mode, log, example, versions, team, lessons, business, model, escalateModel, rollAfter = 6 }) {
+  constructor({ root, id, plan, repo, dir, todoIds, maxAttempts = 3, mode = "commit", spare, log = () => {}, example, versions, team, lessons, business, model, escalateModel, rollAfter = 6 }) {
     Object.assign(this, { root, id, plan, repo, dir, todoIds, maxAttempts, mode, log, example, versions, team, lessons, business, escalateModel, rollAfter });
+    this.spare = spare ?? { files: new Set(), adopted: new Set() }; // files in the repo that are not the agent's
+    this.trace = null; // what the agent touched in this todo; null = unknown
     this.baseModel = model;
     this.model = model;
     this.pendingModel = null;
     this.escalated = new Set();
     this.handoff = false;
     this.completed = 0;
+    this.quietFor = null;
+    this.byItself = 0;
     this.sessionID = undefined;
     this.allowedFiles = [...new Set(todoIds.flatMap((tid) => byId(plan.todos, tid).allowedFiles))];
   }
@@ -233,7 +299,7 @@ class Unit {
   get finished() { return this.currentId === null; }
   get allDone() { const s = loadState(this.root, this.id); return this.todoIds.every((t) => SATISFIED.has(todoState(s, t).status)); }
 
-  start() {
+  async start() {
     this.sessionID = undefined;
     this.sessionDone = 0;
     this.model = this.pendingModel ?? this.baseModel;
@@ -241,38 +307,106 @@ class Unit {
     this.pendingModel = null;
     const first = this.currentId;
     if (!first) { this.prompt = null; return; }
-    this.begin(first);
+    const { back } = await this.begin(first);
     const rest = this.todoIds.filter((t) => t !== first && !SATISFIED.has(this.state(t).status));
     const prompt = unitPrompt(this.plan, this.repo, [first, ...rest].slice(0, this.limit), { cwd: this.dir, example: this.example, versions: this.versions, team: this.team, lessons: this.lessons, business: this.business });
-    this.prompt = prompt + this.previousFailure(first);
+    this.prompt = prompt + back + this.previousFailure(first);
   }
-  begin(tid) {
+  async begin(tid) {
     const p = buildPacket(this.plan, tid);
     const ts = this.state(tid);
     if (ts.hint) p.hint = ts.hint;
-    setTodo(this.root, this.id, tid, { status: "running", startedAt: now(), packetHash: packetHash(p), attempts: 0, failure: undefined });
-    this.log(`${tid} · ${clip(p.text, 80)}`);
+    if (this.trace) this.trace = { files: new Set(), shells: [] };
+    const back = await this.restore(tid, ts);
+    setTodo(this.root, this.id, tid, { status: "running", startedAt: now(), packetHash: packetHash(p), attempts: 0, failure: undefined, resume: undefined, ...back.state });
+    this.log(`${tid} · ${clip(p.text, 80)}${back.files.length ? " · riprende il lavoro già fatto" : ""}`);
     startFeed(this.root, this.id, tid);
-    return p;
+    return { p, back: back.text };
+  }
+  // The work of an earlier attempt goes back in the repo: the agent continues it instead of starting over.
+  async restore(tid, ts) {
+    let files = ts.resume ? this.mine(await changedFiles(this.dir, { mode: this.mode }), tid) : [], sha = ts.saved?.sha, state = {}, lost = null;
+    if (!files.length && ts.resume) sha ??= await findShelf(this.dir, `plan ${this.id} ${tid} `); // set aside just before opencode closed
+    if (!files.length && sha) {
+      if (await unshelve(this.dir, sha)) { files = this.mine(await changedFiles(this.dir, { mode: this.mode }), tid); state = { saved: undefined, restored: sha }; }
+      else { lost = sha; state = { saved: undefined }; this.log(`${tid} · il lavoro messo da parte non si applica più: si riparte da capo (${sha.slice(0, 9)})`); }
+    }
+    const text = files.length ? `\n\nYour earlier work on ${tid} is already in the repo: ${files.slice(0, 20).join(", ")}. Read it and go on from there, do not start over.`
+      : lost ? `\n\nAn earlier attempt at ${tid} no longer applies cleanly. To see it: git show ${lost}` : "";
+    return { files, text, state };
   }
   previousFailure(tid) {
     const f = this.state(tid).lastFailure;
     return f ? `\nPrevious run of ${tid} failed (${f.kind}): ${clip(f.excerpt ?? (f.files ?? []).join(", "), 600)}` : "";
   }
   // After a todo is over (passed, failed or blocked): next one, or hand off to a fresh session.
-  advance(prefix) {
+  async advance(prefix) {
     this.sessionDone++;
     if (this.currentId && this.sessionDone >= this.limit) {
       this.handoff = true;
       return `${prefix}\nStop now: a fresh session continues with the next todos.`;
     }
-    return this.next(prefix);
+    return await this.next(prefix);
   }
-  next(prefix) {
+  async next(prefix) {
     const nid = this.currentId;
     if (!nid) return `${prefix}\nAll todos of ${this.repo} are finished. Stop now.`;
-    const p = this.begin(nid);
-    return `${prefix}\nNext:\n${stepText(p)}${this.previousFailure(nid)}`;
+    const { p, back } = await this.begin(nid);
+    return `${prefix}\nNext:\n${stepText(p)}${back}${this.previousFailure(nid)}`;
+  }
+
+  // ---------- whose change is it? The user may work in the repo while the agent does.
+  // Told by the plugin at every tool call of the agent.
+  saw({ tool, input, status }) {
+    this.trace ??= { files: new Set(), shells: [] };
+    const i = input && typeof input === "object" ? input : {}, rel = (f) => path.relative(this.dir, path.resolve(this.dir, f)).replace(/\\/g, "/");
+    if (["edit", "write"].includes(tool) && (i.path ?? i.filePath)) this.trace.files.add(rel(String(i.path ?? i.filePath)));
+    if (tool === "patch") for (const m of String(i.patchText ?? "").matchAll(/^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+)$/gm)) this.trace.files.add(rel(m[1].trim()));
+    if (!["edit", "write", "patch", "read", "grep", "glob"].includes(tool) && !tool.startsWith("plan_")) { // a shell, or something we do not know
+      if (status === "running") this.trace.shells.push([Date.now(), Infinity]);
+      else { const w = this.trace.shells.findLast((x) => x[1] === Infinity); if (w) w[1] = Date.now(); else this.trace.shells.push([Date.now() - 60_000, Date.now()]); }
+    }
+  }
+  mine(files, tid) {
+    const allowed = byId(this.plan.todos, tid).allowedFiles, fresh = [];
+    const out = files.filter((f) => {
+      if (this.trace?.files.has(f)) return true;
+      const inside = matchesAny(f, allowed);
+      if (this.spare.files.has(f)) return inside && this.spare.adopted.has(f);
+      if (inside || !this.trace) return true;
+      let at; try { at = fs.statSync(path.join(this.dir, f)).mtimeMs; } catch { return this.trace.shells.length > 0; } // deleted: by a command, or by the user
+      if (this.trace.shells.some(([a, b]) => at >= a - 1500 && at <= b + 1500)) return true;
+      fresh.push(f);
+      return false;
+    });
+    this.leave(fresh, "modifiche non dell'agente, lasciate dove sono");
+    return out;
+  }
+  // From now on these files are nobody's business: not checked, not committed, not set aside.
+  leave(files, why) {
+    if (!files.length) return;
+    for (const f of files) this.spare.files.add(f);
+    this.log(`${why}: ${files.slice(0, 3).join(", ")}${files.length > 3 ? "…" : ""}`);
+    updateState(this.root, this.id, (s) => { const r = s.execution.repos?.[this.repo]; if (r) r.foreign = [...new Set([...(r.foreign ?? []), ...files])].slice(0, 50); });
+  }
+  async setAside(tid, why, files) {
+    const own = (files ?? this.mine(await changedFiles(this.dir, { mode: this.mode }), tid)).filter((f) => !this.spare.files.has(f) || this.spare.adopted.has(f));
+    const sha = await shelve(this.dir, `plan ${this.id} ${tid} ${why}`, own), old = this.state(tid).restored;
+    if (sha && old) await dropShelf(this.dir, old); // the new one holds the same work and more
+    return sha ? { stash: sha, saved: { sha, files: own.slice(0, 50) }, restored: undefined } : { stash: null };
+  }
+
+  // The session ended and the current todo was not reported. → what to tell the agent, or null to give up.
+  // Asked once, then the checks decide: a step that is done must not be lost for a missing report.
+  async quiet() {
+    const cur = this.currentId, t = cur && byId(this.plan.todos, cur);
+    if (!cur || this.handoff || this.state(cur).status !== "running") return null;
+    if (this.quietFor !== cur && !this.byItself) { this.quietFor = cur; return `You stopped before closing ${cur}. If it is complete call plan_report { plan: "${this.id}", todo: "${cur}", status: "done", summary }; otherwise finish it first.`; }
+    if (!t.doneWhen?.length || !this.mine(await changedFiles(this.dir, { mode: this.mode }), cur).length) return null;
+    this.byItself++;
+    this.log(`${cur} · nessun report dall'agente: decide il controllo`);
+    const reply = await this.report({ todo: cur, status: "done", summary: "Chiuso dal controllo: l'agente non ha mandato il report." });
+    return /Stop now/.test(reply) ? null : reply;
   }
 
   // Session totals read at each report; the growth since the last one belongs to the current todo.
@@ -289,15 +423,14 @@ class Unit {
   async report({ todo, status, summary, contractChange }) {
     const cur = this.currentId;
     if (!cur) return `All todos of ${this.repo} are finished. Stop now.`;
-    if (todo && todo !== cur) return `The current todo is ${cur}, not ${todo}. Finish ${cur} and report it.`;
+    if (todo && todo !== cur) return `${SATISFIED.has(this.state(todo).status) ? `${todo} is already done.` : `The current todo is ${cur}, not ${todo}.`} Finish ${cur} and report it.\n${stepText(buildPacket(this.plan, cur))}`;
     const t = byId(this.plan.todos, cur);
     setTodo(this.root, this.id, cur, { report: { status, summary: clip(summary, 600) } });
 
     const feed = (e) => putFeed(this.root, this.id, cur, e), tryNo = (this.state(cur).attempts ?? 0) + 1;
     if (status === "blocked") {
       feed({ kind: "end", status: "blocked", text: clip(summary, 600) });
-      const files = await changedFiles(this.dir, { mode: this.mode });
-      const stash = await shelve(this.dir, `plan ${this.id} ${cur} bloccata`, files);
+      const { stash, ...kept } = await this.setAside(cur, "bloccata");
       let proposal;
       if (contractChange?.contract && contractChange?.body) {
         proposal = saveProposal(this.root, this.id, {
@@ -305,19 +438,22 @@ class Unit {
           ops: [{ op: "set", path: `contracts/${contractChange.contract}/body`, value: contractChange.body }], source: `worker ${this.repo}`, target: cur,
         });
       }
-      setTodo(this.root, this.id, cur, { status: "blocked", blocked: { reason: clip(summary, 600), proposal: proposal?.id, stash } });
+      setTodo(this.root, this.id, cur, { ...kept, status: "blocked", blocked: { reason: clip(summary, 600), proposal: proposal?.id, stash } });
       this.log(`${cur} bloccata: ${clip(summary, 140)}`);
-      return this.advance(`${cur} is blocked and waits for the user.`);
+      return await this.advance(`${cur} is blocked and waits for the user.`);
     }
 
-    const gate = await runGate({ plan: this.plan, todo: t, dir: this.dir, mode: this.mode, onLog: this.log, onCheck: (c) => feed({ id: `c${tryNo}-${c.label}`, kind: "check", ...c }), allowEmpty: !!this.state(cur).doneBefore });
+    const gate = await runGate({ plan: this.plan, todo: t, dir: this.dir, mode: this.mode, mine: (l) => this.mine(l, cur), onLog: this.log, onCheck: (c) => feed({ id: `c${tryNo}-${c.label}`, kind: "check", ...c }), allowEmpty: !!this.state(cur).doneBefore });
     if (gate.ok) {
-      const sha = await checkpoint(this.dir, `[plan ${this.id}] ${cur}: ${clip(t.text, 60)}`, { mode: this.mode });
-      setTodo(this.root, this.id, cur, { status: "done", doneBefore: true, proof: (gate.ran ?? []).map((x) => `✓ ${x}`), ...(gate.files.length ? { files: gate.files } : {}), ...(sha ? { commit: sha } : {}), finishedAt: now(), failure: undefined, lastFailure: undefined, blocked: undefined, hint: undefined });
+      const sha = await checkpoint(this.dir, `[plan ${this.id}] ${cur}: ${clip(t.text, 60)}`, { mode: this.mode, files: gate.files });
+      const old = this.state(cur).restored;
+      if (old) await dropShelf(this.dir, old);
+      this.leave(gate.extra, "file creati dai controlli, non committati");
+      setTodo(this.root, this.id, cur, { status: "done", doneBefore: true, proof: (gate.ran ?? []).map((x) => `✓ ${x}`), ...(gate.files.length ? { files: gate.files } : {}), ...(sha ? { commit: sha } : {}), finishedAt: now(), failure: undefined, lastFailure: undefined, blocked: undefined, hint: undefined, saved: undefined, restored: undefined });
       feed({ kind: "end", status: "done", text: clip(summary, 600), files: gate.files.length, ...(sha ? { commit: sha } : {}) });
       this.completed++;
       this.log(`${cur} fatta · ${gate.files.length} file${sha ? ` · commit ${sha}` : ""}`);
-      return this.advance(`✓ ${cur} passed${gate.ran?.length ? ` (${gate.ran.join(", ")})` : ""}.`);
+      return await this.advance(`✓ ${cur} passed${gate.ran?.length ? ` (${gate.ran.join(", ")})` : ""}.`);
     }
 
     const attempts = this.state(cur).attempts + 1;
@@ -329,32 +465,27 @@ class Unit {
     // A stronger model gets one fresh try at this todo alone, if configured.
     if (this.escalateModel && this.escalateModel !== this.model && !this.escalated.has(cur)) {
       this.escalated.add(cur);
-      const stash = await shelve(this.dir, `plan ${this.id} ${cur} prima dell'escalation`, gate.files);
-      setTodo(this.root, this.id, cur, { status: "pending", attempts: 0, lastFailure: { ...gate.failure, stash } });
+      const { stash } = await this.setAside(cur, "prima dell'escalation", gate.files); // the stronger model starts clean
+      setTodo(this.root, this.id, cur, { status: "pending", attempts: 0, saved: undefined, restored: undefined, lastFailure: { ...gate.failure, stash } });
       this.pendingModel = this.escalateModel;
       this.handoff = true;
       this.log(`${cur} passa al modello ${this.escalateModel}`);
       return `${cur} goes to another session. Stop now.`;
     }
-    const stash = await shelve(this.dir, `plan ${this.id} ${cur} fallita`, gate.files);
-    setTodo(this.root, this.id, cur, { status: "failed", failure: { ...gate.failure, stash, at: now() } });
-    feed({ kind: "end", status: "failed", text: `Dopo ${attempts} tentativi il controllo non passa. Ho messo da parte le modifiche.` });
+    const { stash, ...kept } = await this.setAside(cur, "fallita", gate.files);
+    setTodo(this.root, this.id, cur, { ...kept, status: "failed", failure: { ...gate.failure, stash, at: now() } });
+    feed({ kind: "end", status: "failed", text: `Dopo ${attempts} tentativi il controllo non passa. Il lavoro fatto è al sicuro: riprovando si riparte da lì.` });
     this.log(`${cur} fallita dopo ${attempts} tentativi${stash ? ` · modifiche in ${stash}` : ""}`);
-    return this.advance(`${cur} failed too many times; its changes were set aside. Do not touch it again.`);
+    return await this.advance(`${cur} failed too many times; its changes were set aside. Do not touch it again.`);
   }
 
   // After the session ended: a todo left running means the agent stopped without reporting.
   async close(signal, err) {
     const cur = this.currentId;
     if (!cur || this.state(cur).status !== "running") return;
-    const files = await changedFiles(this.dir, { mode: this.mode });
-    if (signal?.aborted) {
-      const stash = await shelve(this.dir, `plan ${this.id} ${cur} interrotta`, files);
-      setTodo(this.root, this.id, cur, { status: "pending", lastFailure: stash ? { kind: "stopped", excerpt: `modifiche in ${stash}` } : undefined });
-      return;
-    }
-    const stash = await shelve(this.dir, `plan ${this.id} ${cur} incompleta`, files);
-    setTodo(this.root, this.id, cur, { status: "failed", failure: { kind: err ? "error" : "incomplete", excerpt: err ? clip(err.message, 1500) : "L'agente si è fermato senza chiudere la voce.", stash, at: now() } });
+    const { stash, ...kept } = await this.setAside(cur, signal?.aborted ? "interrotta" : "incompleta");
+    if (signal?.aborted) { setTodo(this.root, this.id, cur, { ...kept, status: "pending", resume: undefined }); return; }
+    setTodo(this.root, this.id, cur, { ...kept, status: "failed", failure: { kind: err ? "error" : "incomplete", excerpt: err ? clip(err.message, 1500) : "L'agente si è fermato senza chiudere il passo.", stash, at: now() } });
   }
   summary() {
     const s = loadState(this.root, this.id);
@@ -362,11 +493,42 @@ class Unit {
   }
 }
 
+// A report from a session no execution is following (opencode was restarted, or the user finished the step by hand):
+// the same checks, the same commit. → { text, done }
+export async function lateReport({ root, id, input, maxAttempts, mode }) {
+  const plan = loadPlan(root, id), t = byId(plan.todos, input.todo);
+  if (!t) return { text: `Plan ${id} has no todo ${input.todo ?? "(missing)"}. Its todos: ${plan.todos.map((x) => x.id).join(", ")}` };
+  const problems = readiness(plan);
+  if (problems.length) return { text: problems.join("\n") };
+  const st = loadState(root, id), ts = todoState(st, t.id), info = st.execution.repos?.[t.repo];
+  if (SATISFIED.has(ts.status)) return { text: `${t.id} is already done. Stop now.` };
+  const waits = (t.dependsOn ?? []).filter((d) => !SATISFIED.has(todoState(st, d).status));
+  if (waits.length) return { text: `${t.id} needs ${waits.join(", ")} first.` };
+  const dir = repoDir(root, plan, t.repo), locks = [];
+  for (const name of [planLock(id), repoLock(dir)]) {
+    const l = takeLock(root, name, { plan: id });
+    if (!l) { for (const x of locks) x(); return { text: `Another agent is working on this now (plan ${lockHolder(root, name)?.plan}). Do not touch the files. Stop now.` }; }
+    locks.push(l);
+  }
+  try {
+    const on = await currentBranch(dir);
+    if (!info?.branch || info.branch !== on) return { text: `${t.repo} is on ${on}, the plan works on ${info?.branch ?? "a branch not created yet"}. Nothing was recorded: the user resumes with /plan ${id} riprendi.` };
+    const unit = new Unit({ root, id, plan, repo: t.repo, dir, todoIds: [t.id], maxAttempts, mode, spare: { files: new Set(info.foreign ?? []), adopted: new Set() } });
+    unit.limit = 1; unit.sessionDone = 0;
+    if (ts.saved && !unit.mine(await changedFiles(dir, { mode }), t.id).length && (await unshelve(dir, ts.saved.sha))) setTodo(root, id, t.id, { saved: undefined, restored: ts.saved.sha });
+    setTodo(root, id, t.id, { status: "running", startedAt: ts.startedAt ?? now(), packetHash: packetHash(buildPacket(plan, t.id)), failure: undefined, blocked: undefined });
+    let text;
+    try { text = await unit.report(input); }
+    finally { if (unit.state(t.id).status === "running") setTodo(root, id, t.id, { status: "pending", resume: true }); }
+    return { text, done: unit.state(t.id).status === "done" };
+  } finally { for (const x of locks) x(); }
+}
+
 // User actions on one todo, from the HTML or a command.
-export function todoAction(root, id, todoId, action, { hint } = {}) {
+export function todoAction(root, id, todoId, action, { hint, fresh = false } = {}) {
   return updateState(root, id, (s) => {
     const ts = todoState(s, todoId);
-    if (action === "retry") Object.assign(ts, { status: "pending", attempts: 0, lastFailure: ts.failure ?? ts.lastFailure, failure: undefined, blocked: undefined, hint: hint || ts.hint });
+    if (action === "retry") Object.assign(ts, { status: "pending", attempts: 0, lastFailure: ts.failure ?? ts.lastFailure, failure: undefined, blocked: undefined, hint: hint || ts.hint, ...(fresh ? { saved: undefined, restored: undefined } : {}) });
     else if (action === "skip") Object.assign(ts, { status: "skipped", skippedAt: now() });
     else if (action === "unskip") Object.assign(ts, { status: "pending" });
     else throw new Error(`azione sconosciuta ${action}`);

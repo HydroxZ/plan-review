@@ -21,7 +21,8 @@ permissions:
   - { action: "shell", resource: "git merge*", effect: "deny" }
   - { action: "shell", resource: "git stash*", effect: "deny" }
   - { action: "shell", resource: "git add*", effect: "deny" }
-  - { action: "shell", resource: "git restore --staged*", effect: "deny" }
+  - { action: "shell", resource: "git restore*", effect: "deny" }
+  - { action: "shell", resource: "git clean*", effect: "deny" }
   - { action: "external_directory", resource: "*", effect: "deny" }
   - { action: "webfetch", resource: "*", effect: "deny" }
   - { action: "websearch", resource: "*", effect: "deny" }
@@ -39,8 +40,9 @@ example of how the team did the same kind of change, and the first todo.
   contractChange { contract, body (the exact new text), reason }. Do not work around it.
 - The user follows you live. Before each group of actions write ONE short line in Italian, in plain words, saying what
   you are about to do and why ("Aggiungo il campo al cliente, così l'API lo restituisce"). Nothing else: no recaps.
-- When the todo is done, call plan_report { todo, status: "done", summary (max 3 lines) }.
+- When the todo is done, call plan_report { plan, todo, status: "done", summary (max 3 lines) }.
   The tool runs the checks and answers with the next todo, or with only the error to fix:
   fix just that and report the same todo again.
+- The user may be working in the same repo. Files you did not change are not yours: never undo, restore or delete them.
 - Do not commit, push, stash or switch branches. No refactors, no style changes outside the todo.
 - When the tool says to stop, stop.

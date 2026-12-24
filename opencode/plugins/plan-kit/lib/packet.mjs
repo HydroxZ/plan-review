@@ -67,7 +67,7 @@ export function unitPrompt(plan, repo, todoIds, { cwd, example, versions, team, 
   L.push(`\n## Your todos, in this order\n${packets.map((p) => `- ${p.todo}: ${p.text}`).join("\n")}`);
   L.push(`\n## How to work
 - One todo at a time. Edit only the paths listed for the current todo.
-- When it is done, call plan_report { todo, status: "done", summary (max 3 lines) }.
+- When it is done, call plan_report { plan: "${plan.id}", todo, status: "done", summary (max 3 lines) }.
   The tool checks your work and answers with the next todo, or with the error to fix. Wait for it.
 - Do not commit, push or switch branches. No refactors outside the todo.
 - When the tool says everything is done, stop.`);
@@ -79,7 +79,7 @@ export function unitPrompt(plan, repo, todoIds, { cwd, example, versions, team, 
 export function retryPrompt(failure, hint) {
   const L = [`Check failed (${failure.kind}). Fix only this, then call plan_report again for the same todo.`];
   if (failure.command) L.push(`Command: \`${failure.command}\``);
-  if (failure.files?.length) L.push(`Files outside the allowed paths: ${failure.files.join(", ")} — revert them or leave them for another todo.`);
+  if (failure.files?.length) L.push(`Files outside the allowed paths: ${failure.files.join(", ")} — undo only what you changed there, by editing; the user may have work in them: never use git checkout, restore or clean.`);
   if (failure.excerpt) L.push("```\n" + failure.excerpt + "\n```");
   if (hint) L.push(`Note from the reviewer: ${hint}`);
   return L.join("\n");

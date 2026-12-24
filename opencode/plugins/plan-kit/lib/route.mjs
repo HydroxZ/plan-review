@@ -8,7 +8,7 @@ import { listPlans } from "./store.mjs";
 const DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "playbooks");
 export const playbook = (name, values = {}) => fs.readFileSync(path.join(DIR, `${name}.md`), "utf8").replace(/\{(\w+)\}/g, (all, k) => (k in values || /^\d$/.test(k) ? String(values[k] ?? "") : all)).trim();
 
-const WORDS = { stato: "status", status: "status", esegui: "run", run: "run", parti: "run", riprendi: "run", testi: "close", chiudi: "close", correggi: "fix", fix: "fix", apri: "open", open: "open" };
+const WORDS = { stato: "status", status: "status", esegui: "run", run: "run", parti: "run", riprendi: "run", continua: "run", testi: "close", chiudi: "close", correggi: "fix", fix: "fix", apri: "open", open: "open" };
 const GLOBAL = { calibra: "calibra", calibrate: "calibra", bootstrap: "calibra", impara: "impara", legacy: "legacy", drift: "drift" };
 
 // → { kind: archive | open | status | run | close | fix | revise | new | calibra | impara | legacy | drift, id, args, text }

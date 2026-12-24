@@ -31,7 +31,11 @@ export function writeJson(file, data) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(data, null, 2) + "\n");
-  fs.renameSync(tmp, file);
+  // Windows refuses the rename while someone (editor, antivirus) is reading the file: wait a moment and retry.
+  for (let i = 0; ; i++) {
+    try { return fs.renameSync(tmp, file); }
+    catch (err) { if (i >= 20 || !["EPERM", "EACCES", "EBUSY"].includes(err.code)) throw err; Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25); }
+  }
 }
 
 // Keep the end of long output: errors are usually at the bottom.
@@ -95,16 +99,23 @@ export function globsOverlap(a = [], b = []) {
 export function sh(command, { cwd, timeoutMs = 10 * 60_000, env, signal } = {}) {
   return new Promise((resolve) => {
     const started = Date.now();
-    const child = spawn(command, { cwd, shell: true, env: { ...process.env, ...env } });
+    const win = process.platform === "win32";
+    const child = spawn(command, { cwd, shell: true, detached: !win, windowsHide: true, env: { ...process.env, ...env } });
+    let ended = false;
+    const end = (r) => { if (ended) return; ended = true; clearTimeout(timer); signal?.removeEventListener?.("abort", kill); resolve({ ...r, ms: Date.now() - started }); };
     let out = "";
     const add = (d) => { out += d; if (out.length > 400_000) out = out.slice(-200_000); };
     child.stdout.on("data", add);
     child.stderr.on("data", add);
-    const kill = () => { try { child.kill("SIGTERM"); } catch {} };
+    // The whole tree: the shell alone would leave Maven or npm running, and us waiting for them.
+    const kill = () => {
+      try { if (win) spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true }).on("error", () => child.kill()); else process.kill(-child.pid, "SIGTERM"); } catch { try { child.kill(); } catch {} }
+      setTimeout(() => { if (ended) return; if (!win) try { process.kill(-child.pid, "SIGKILL"); } catch {} end({ code: 124, out }); }, 2000).unref?.();
+    };
     const timer = setTimeout(() => { out += `\n[plan-kit] timeout dopo ${timeoutMs / 1000}s`; kill(); }, timeoutMs);
     signal?.addEventListener?.("abort", kill, { once: true });
-    child.on("error", (err) => { clearTimeout(timer); resolve({ code: 127, out: String(err.message), ms: Date.now() - started }); });
-    child.on("close", (code) => { clearTimeout(timer); resolve({ code: code ?? 1, out, ms: Date.now() - started }); });
+    child.on("error", (err) => end({ code: 127, out: String(err.message) }));
+    child.on("close", (code) => end({ code: code ?? 1, out }));
   });
 }
 

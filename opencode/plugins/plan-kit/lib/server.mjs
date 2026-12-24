@@ -2,7 +2,7 @@
 // Listens on 127.0.0.1 only, needs a random token, and rejects other hosts and origins.
 import http from "node:http";
 import { randomBytes } from "node:crypto";
-import { bus, planDir, loadPlan, loadState, todoState, loadRun, loadProposal, closeProposal } from "./store.mjs";
+import { bus, planDir, loadPlan, loadState, updateState, todoState, loadRun, loadProposal, closeProposal } from "./store.mjs";
 import { planData, renderHtml, archiveHtml, writeFeedback, writeStatic } from "./render.mjs";
 import { answerQuestion } from "./questions.mjs";
 import { archive, laterTouches, reviewPlan, followUp } from "./journey.mjs";
@@ -147,6 +147,13 @@ export function startServer({ root, port = 7420, token = randomBytes(12).toStrin
         }
         // The answer to a step that stopped: change the plan if needed, then go on with the work.
         case "resolve": {
+          if (["aside", "keep"].includes(body.choice)) { // the user's own changes, found in the way
+            const p = loadState(root, id).execution?.problems?.find((x) => x.repo === body.repo && x.files?.length);
+            if (!p) return json(res, 409, { error: "Non serve più: riprova" });
+            updateState(root, id, (s) => { s.execution.repos = { ...s.execution.repos, [p.repo]: { ...s.execution.repos?.[p.repo], dirty: { choice: body.choice, files: p.files } } }; });
+            return json(res, 200, { running: resume(id) });
+          }
+          if (body.choice === "resume" && !rest[1]) body.choice = "run";
           const plan = loadPlan(root, id), tid = rest[1], f = todoState(loadState(root, id), tid).failure;
           if (body.choice !== "run" && !plan.todos.some((t) => t.id === tid)) return json(res, 404, { error: "passo sconosciuto" });
           if (body.choice === "allow") {
@@ -158,8 +165,8 @@ export function startServer({ root, port = 7420, token = randomBytes(12).toStrin
             if (!p || p.status !== "open") return json(res, 404, { error: "proposta non aperta" });
             patchPlan(root, id, p.ops, { by: p.source ?? "agent", byUser: true, reason: `proposta: ${p.title}` });
             closeProposal(root, id, p.id, "applied");
-          } else if (!["retry", "skip", "run"].includes(body.choice)) return json(res, 400, { error: "scelta sconosciuta" });
-          if (body.choice !== "run") todoAction(root, id, tid, body.choice === "skip" ? "skip" : "retry", { hint: body.hint });
+          } else if (!["retry", "resume", "fresh", "skip", "run"].includes(body.choice)) return json(res, 400, { error: "scelta sconosciuta" });
+          if (body.choice !== "run") todoAction(root, id, tid, body.choice === "skip" ? "skip" : "retry", { hint: body.hint, fresh: body.choice === "fresh" });
           writeStatic(root, id);
           return json(res, 200, { running: resume(id) });
         }

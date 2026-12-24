@@ -31,15 +31,22 @@ export function stopsOf(root, plan, state) {
     const ts = todoState(state, t.id), f = ts.failure;
     const prop = (state.proposals ?? []).find((p) => p.status === "open" && p.target === t.id);
     if (!["failed", "blocked"].includes(ts.status)) continue;
-    const base = { todo: t.id, proposal: prop?.id, output: f?.excerpt };
+    const base = { todo: t.id, proposal: prop?.id, output: f?.excerpt }, fresh = ts.saved ? ["fresh"] : [];
     if (prop) out.push({ ...base, title: `“${t.text}”: c'è una correzione pronta`, text: prop.title, choices: ["apply", "skip"] });
-    else if (ts.status === "blocked") out.push({ ...base, title: `“${t.text}” aspetta una tua decisione`, text: ts.blocked?.reason, choices: ["fix", "retry", "skip"] });
-    else if (f?.kind === "allowlist") out.push({ ...base, title: `“${t.text}” deve toccare ${f.files.length === 1 ? "un file non previsto" : `${f.files.length} file non previsti`}`, text: `${f.files.slice(0, 4).join(", ")}${f.files.length > 4 ? "…" : ""}. Lo aggiungo al piano?`, choices: ["allow", "retry", "skip"] });
+    else if (ts.status === "blocked") out.push({ ...base, title: `“${t.text}” aspetta una tua decisione`, text: ts.blocked?.reason, choices: ["fix", "retry", ...fresh, "skip"] });
+    else if (["incomplete", "error"].includes(f?.kind)) out.push({ ...base, title: `“${t.text}” si è interrotto`, text: `${f.kind === "error" ? "La sessione dell'agente è caduta." : "L'agente si è fermato senza chiudere il passo."}${ts.saved ? " Il lavoro fatto è al sicuro: riprendo da lì." : ""}`, choices: ["resume", ...fresh, "skip"] });
+    else if (f?.kind === "allowlist") out.push({ ...base, title: `“${t.text}” deve toccare ${f.files.length === 1 ? "un file non previsto" : `${f.files.length} file non previsti`}`, text: `${f.files.slice(0, 4).join(", ")}${f.files.length > 4 ? "…" : ""}. Lo aggiungo al piano?${ts.saved ? " Il lavoro fatto è al sicuro." : ""}`, choices: ["allow", "retry", ...fresh, "skip"] });
     else if (f?.kind === "empty") out.push({ ...base, title: `“${t.text}”: l'agente dice fatto, ma non ha cambiato niente`, text: "Se il lavoro c'era già, salta il passo. Altrimenti riprova con una nota.", choices: ["retry", "skip"] });
-    else out.push({ ...base, title: `“${t.text}” non passa il controllo`, text: f?.command ? `Il comando «${(t.doneWhen ?? []).find((d) => d.run === f.command)?.label ?? clip(f.command, 80)}» fallisce dopo ${ts.attempts ?? 0} tentativi.` : f?.kind === "rules" ? "Il codice scritto viola una regola di dominio." : f?.excerpt ? clip(f.excerpt, 200) : "L'agente si è fermato prima di finire.", choices: ["fix", "retry", "skip"] });
+    else out.push({ ...base, title: `“${t.text}” non passa il controllo`, text: f?.command ? `Il comando «${(t.doneWhen ?? []).find((d) => d.run === f.command)?.label ?? clip(f.command, 80)}» fallisce dopo ${ts.attempts ?? 0} tentativi.` : f?.kind === "rules" ? "Il codice scritto viola una regola di dominio." : f?.excerpt ? clip(f.excerpt, 200) : "L'agente si è fermato prima di finire.", choices: ["fix", "retry", ...fresh, "skip"] });
   }
   if (ex.status === "running") return out;
-  if (ex.error) out.push({ title: "Il lavoro non è partito", text: ex.error, choices: ["run"] });
+  if (ex.status === "interrupted" && !ex.problems?.length) out.push({ title: "Il lavoro si è interrotto a metà", text: "opencode è stato chiuso mentre gli agenti lavoravano. I passi finiti restano; quello a metà riprende da dove era.", choices: ["resume"] });
+  for (const p of ex.problems ?? (ex.error ? [{ kind: "error", text: ex.error }] : [])) {
+    const name = names[p.repo] ?? p.repo, files = p.files ?? [], list = `${files.slice(0, 4).join(", ")}${files.length > 4 ? ` e altri ${files.length - 4}` : ""}`;
+    if (p.kind === "dirty") out.push({ repo: p.repo, title: `${name}: ci sono modifiche tue in file che il piano deve toccare`, text: `${list}. Cosa ne faccio?`, choices: ["aside", "keep", "run"] });
+    else if (p.kind === "branch") out.push({ repo: p.repo, title: `${name}: le tue modifiche impediscono il cambio di branch`, text: list, output: p.text, choices: ["aside", "run"] });
+    else out.push({ title: "Il lavoro non è partito", text: `${p.repo ? `${name}: ` : ""}${p.text}`, choices: ["run"] });
+  }
   for (const [repo, f] of Object.entries(ex.final ?? {})) out.push({ title: `${names[repo] ?? repo}: la build completa fallisce`, text: f.command, output: f.excerpt, choices: ["run"] });
   if (ex.status === "needs-attention" && !out.length) for (const a of acceptanceStatus(plan, state).filter((x) => x.status === "fail")) out.push({ title: "Un test dice che non funziona ancora", text: a.text, output: a.tests.map((t) => state.tests?.[t]?.excerpt).filter(Boolean).join("\n"), choices: ["run", "proofs"] });
   return out;
@@ -113,7 +120,7 @@ export async function archive(root) {
         chip = "Tocca a te"; text = q ? `Aspetta ${q === 1 ? "una risposta" : `${q} risposte`}` : plan.todos?.length ? "Aspetta il tuo ok" : "Da completare";
       } else if (m === "follow") {
         const stops = stopsOf(root, plan, state).length, done = (plan.todos ?? []).filter((t) => ["done", "skipped"].includes(todoState(state, t.id).status)).length;
-        chip = stops ? "Tocca a te" : state.execution?.status === "running" ? "In corso" : "Fermo"; text = stops ? "Un passo aspetta una risposta" : `${done} passi su ${(plan.todos ?? []).length}`; at = state.execution?.startedAt ?? at;
+        chip = stops ? "Tocca a te" : state.execution?.status === "running" ? "In corso" : "Fermo"; text = state.execution?.status === "interrupted" ? `Interrotto a metà: ${done} passi su ${(plan.todos ?? []).length}` : stops ? "Un passo aspetta una risposta" : `${done} passi su ${(plan.todos ?? []).length}`; at = state.execution?.startedAt ?? at;
       } else if (m === "close") { chip = "Tocca a te"; text = "Finito: controlla il risultato"; at = state.execution?.finishedAt ?? at; }
       else {
         const late = (await laterTouches(root, id)).filter((t) => t.fresh); at = outcome.closedAt;

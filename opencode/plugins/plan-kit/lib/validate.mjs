@@ -1,4 +1,5 @@
 // Checks a plan without any AI. Returns short messages, so an agent can fix them cheaply.
+import { commandProblem } from "./safety.mjs";
 const COLLECTIONS = ["acceptance", "constraints", "decisions", "contracts", "todos", "tests", "rules", "assumptions", "evidence", "questions"];
 
 export function validatePlan(plan) {
@@ -80,11 +81,22 @@ export function validatePlan(plan) {
     if (e.type === "grep" && !e.pattern) err(`evidence/${e.id}`, "manca pattern");
     if (e.type === "cmd" && !e.run) err(`evidence/${e.id}`, "manca run");
   }
+  for (const c of planCommands(plan)) { const no = commandProblem(c.run); if (no) err(c.path, no); }
   for (const a of plan.acceptance ?? []) {
     const covered = todos.some((t) => t.refs?.includes(a.id)) || (plan.tests ?? []).some((t) => t.covers?.includes(a.id));
     if (!covered) warn(`acceptance/${a.id}`, "nessuna voce o test lo copre");
   }
   return { ok: errors.length === 0, errors, warnings };
+}
+
+// Every command of the plan that plan-kit runs by itself.
+export function planCommands(plan) {
+  return [
+    ...(plan.todos ?? []).flatMap((t) => (t.doneWhen ?? []).map((d) => ({ path: `todos/${t.id}/doneWhen`, repo: t.repo, run: d.run }))),
+    ...Object.entries(plan.finalChecks ?? {}).flatMap(([repo, l]) => (l ?? []).map((d) => ({ path: `finalChecks/${repo}`, repo, run: d.run }))),
+    ...(plan.tests ?? []).map((t) => ({ path: `tests/${t.id}/run`, repo: t.repo, run: t.run })),
+    ...(plan.evidence ?? []).filter((e) => e.type === "cmd").map((e) => ({ path: `evidence/${e.id}/run`, repo: e.repo, run: e.run })),
+  ].filter((c) => c.run);
 }
 
 function findCycle(todos) {

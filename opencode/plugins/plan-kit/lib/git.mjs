@@ -1,5 +1,6 @@
 // Git, in place: no worktrees, no merges. One branch per repo, one checkpoint per todo.
 import { spawn } from "node:child_process";
+import fs from "node:fs";
 import path from "node:path";
 
 export function git(cwd, args, { env, timeoutMs } = {}) {
@@ -33,7 +34,9 @@ export async function changedFiles(dir, { mode = "commit" } = {}) {
     const entry = parts[i];
     const [x, y] = [entry[0], entry[1]];
     const file = entry.slice(3);
-    if (x === "R" || x === "C") i++; // -z puts the old name of a rename in the next part
+    // -z puts the old name of a rename in the next part: a file moved away has changed too.
+    const old = x === "R" || x === "C" ? parts[++i] : null;
+    if (old && x === "R" && mode !== "stage" && !isOwn(old)) files.add(old);
     if (isOwn(file)) continue;
     if (mode === "stage" && y === " " && x !== "?") continue; // fully staged: an earlier todo
     files.add(file);
@@ -45,25 +48,29 @@ export async function currentBranch(dir) {
   return (await git(dir, ["rev-parse", "--abbrev-ref", "HEAD"])).out;
 }
 
+const PROTECTED = /^(main|master|develop|release.*)$/;
+const has = async (dir, ref) => (await git(dir, ["rev-parse", "--verify", "--quiet", ref])).code === 0;
+
+// Puts the repo on the plan's branch. Uncommitted changes stay where they are (git refuses only when they are in the way).
 // branch: "auto" (on main/master/develop/release* create the plan branch, else stay),
 // "current" (always stay) or a name pattern like "feature/{id}".
-export async function prepareRepo(dir, { planId, branch = "auto", pattern = "feature/{id}" }) {
-  const dirty = await changedFiles(dir);
-  if (dirty.length) {
-    throw new Error(`modifiche non committate (${dirty.slice(0, 3).join(", ")}${dirty.length > 3 ? "…" : ""}): fai commit o stash prima, così ogni modifica ha un autore`);
-  }
+// prev: { branch, base, from } of an earlier execution of this plan: go back there.
+// others: { branch: from } of the other plans: never build on top of their work.
+export async function prepareRepo(dir, { planId, branch = "auto", pattern = "feature/{id}", prev, others = {} }) {
   const cur = await currentBranch(dir);
-  const base = await must(dir, ["rev-parse", "HEAD"]);
-  const protectedBranch = /^(main|master|develop|release.*)$/.test(cur);
-  let target = cur;
-  if (branch !== "current" && (branch !== "auto" || protectedBranch)) {
-    target = (branch === "auto" ? pattern : branch).replace("{id}", planId);
+  let target = cur, start = null, from = cur;
+  if (branch !== "current") {
+    if (prev?.branch && (await has(dir, `refs/heads/${prev.branch}`))) target = prev.branch;
+    else if (branch !== "auto" || PROTECTED.test(cur) || cur in others) target = (branch === "auto" ? pattern : branch).replace("{id}", planId);
   }
   if (target !== cur) {
-    const exists = (await git(dir, ["rev-parse", "--verify", "--quiet", `refs/heads/${target}`])).code === 0;
-    await must(dir, exists ? ["switch", target] : ["switch", "-c", target]);
+    if (await has(dir, `refs/heads/${target}`)) await must(dir, ["switch", target]);
+    else {
+      if (others[cur] && others[cur] !== cur && (await has(dir, `refs/heads/${others[cur]}`))) { start = others[cur]; from = start; }
+      await must(dir, ["switch", "-c", target, ...(start ? ["--no-track", start] : [])]);
+    }
   }
-  return { branch: target, base, from: cur };
+  return { branch: target, base: await must(dir, ["rev-parse", "HEAD"]), from };
 }
 
 async function identityArgs(dir) {
@@ -73,23 +80,57 @@ async function identityArgs(dir) {
   return has ? base : [...base, "-c", "user.name=plan-kit", "-c", "user.email=plan-kit@localhost"];
 }
 
-// Closes a todo: a commit, or (mode "stage") just `git add`, so the next todo's changes stand apart.
+// Closes a todo with a commit of these files and nothing else (mode "stage": just `git add`), so what the user
+// or a check left in the repo stays out. files: undefined = everything that changed.
 export async function checkpoint(dir, message, { mode = "commit", files } = {}) {
-  const spec = files?.length ? ["--", ...files] : ["--", ".", ...excludeSpecs()];
-  await must(dir, ["add", "-A", ...spec]);
+  if (files && !files.length) return null;
+  const spec = ["--", ...(files ? files.map(lit) : [".", ...excludeSpecs()])];
+  // A moved file is already out of the index under its old name: add would not find it, commit does.
+  const add = files ? files.filter((f) => fs.existsSync(path.join(dir, f))) : null;
+  const gone = files ? files.filter((f) => !add.includes(f)) : [];
+  if (!files) await must(dir, ["add", "-A", ...spec]);
+  else {
+    if (add.length) await must(dir, ["add", "-A", "--", ...add.map(lit)]);
+    if (gone.length) await must(dir, ["rm", "-q", "--cached", "--ignore-unmatch", "--", ...gone.map(lit)]);
+  }
   if (mode === "stage") return null;
-  const staged = await git(dir, ["diff", "--cached", "--quiet"]);
-  if (staged.code === 0) return null;
-  await must(dir, [...(await identityArgs(dir)), "commit", "--no-verify", "-m", message]);
+  if ((await git(dir, ["diff", "--cached", "--quiet", ...spec])).code === 0) return null;
+  await must(dir, [...(await identityArgs(dir)), "commit", "--no-verify", "-m", message, ...(files ? ["--only", ...spec] : [])]);
   return await must(dir, ["rev-parse", "--short", "HEAD"]);
 }
+const lit = (f) => `:(literal)${f}`;
 
-// A todo that failed for good: its changes go to a named stash, the tree is clean for the next one.
+// Work set aside goes to a named stash, known by its commit: stash@{0} means another one as soon as someone stashes again.
 export async function shelve(dir, message, files) {
   if (!files?.length) return null;
-  const r = await git(dir, ["stash", "push", "--include-untracked", "-m", message, "--", ...files]);
-  if (r.code !== 0) return null;
-  return (await git(dir, ["stash", "list", "-1", "--format=%gd"])).out || "stash@{0}";
+  const top = async () => (await git(dir, ["rev-parse", "--verify", "--quiet", "refs/stash"])).out;
+  const before = await top();
+  const push = () => git(dir, ["stash", "push", "--include-untracked", "-m", message, "--", ...files.map(lit)]);
+  let r = await push();
+  // The old name of a moved file is unknown to stash while the move is staged.
+  if (r.code !== 0) { await git(dir, ["reset", "-q", "--", ...files.map(lit)]); r = await push(); }
+  const after = await top();
+  return r.code === 0 && after && after !== before ? after : null;
+}
+// Puts it back, to go on from there. False when it no longer fits: the repo is left as it was, the stash stays.
+export async function unshelve(dir, sha) {
+  const before = await changedFiles(dir);
+  if ((await git(dir, ["stash", "apply", sha])).code === 0) return true;
+  const mine = (await changedFiles(dir)).filter((f) => !before.includes(f));
+  const known = mine.length ? (await git(dir, ["ls-tree", "-r", "--name-only", "-z", "HEAD", "--", ...mine])).out.split("\0").filter(Boolean) : [];
+  if (known.length) await git(dir, ["restore", "--source=HEAD", "--staged", "--worktree", "--", ...known.map(lit)]);
+  for (const f of mine.filter((x) => !known.includes(x))) { await git(dir, ["rm", "-q", "--cached", "--ignore-unmatch", "--", lit(f)]); fs.rmSync(path.join(dir, f), { force: true }); }
+  return false;
+}
+// The newest stash with this text in its name: for work set aside just before opencode closed.
+export async function findShelf(dir, text) {
+  for (const l of (await git(dir, ["stash", "list", "--format=%H%x1f%gs"])).out.split("\n")) { const [sha, name] = l.split("\x1f"); if (name?.includes(text)) return sha; }
+  return null;
+}
+// Its work is in a commit now: the stash is only clutter.
+export async function dropShelf(dir, sha) {
+  const i = (await git(dir, ["stash", "list", "--format=%H"])).out.split("\n").indexOf(sha);
+  if (i >= 0) await git(dir, ["stash", "drop", "-q", `stash@{${i}}`]);
 }
 
 export async function diffNames(repoDir, from, to) {

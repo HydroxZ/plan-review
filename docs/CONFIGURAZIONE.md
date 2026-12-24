@@ -163,11 +163,17 @@ Sono già nei file in `.opencode\agents\`:
 - `plan-worker` può modificare **solo i file della voce** su cui lavora: il plugin lo limita a ogni sessione.
   Non può fare commit, push, checkout, reset, rebase, merge o stash: i commit li fa plan-kit dopo il
   controllo.
-- Un repo con modifiche non committate viene rifiutato: non si saprebbe di chi sono.
+- Le modifiche tue già presenti in un repo non vengono toccate né committate. Se sono in file che il piano deve
+  cambiare, la pagina ti chiede cosa farne.
 
 In più, il plugin controlla ogni richiesta di permesso dei propri agenti e rifiuta, qualunque cosa dica il prompt:
 - gli strumenti MCP che scrivono (Azure DevOps o altri);
 - i comandi che escono dal PC: `az`, `gh`, `curl`, `git push`, `npm publish`, `mvn deploy` e simili.
+
+Lo stesso blocco vale per i comandi scritti nel piano (controlli, test, prove), che lancia plan-kit: un piano che ne
+contiene uno vietato viene rifiutato. Prima del tuo ok partono da soli solo i comandi che leggono (`git log`, `git show`…).
+L'elenco completo è nella pagina, sopra «Approva»: se un agente cambia un comando dopo, serve un nuovo ok. I piani
+approvati con una versione precedente restano validi finché non li riapprovi.
 
 È una protezione dagli errori, non una sandbox: `plan-worker` lancia build e test, e uno script del repo può fare quello
 che può fare il tuo utente. Per una garanzia vera date all'MCP un login Azure DevOps **di sola lettura**.
@@ -194,6 +200,8 @@ locale all'inizio, oppure versionarlo in un piccolo repo "planning". Da escluder
 .plans/*/shots/
 .plans/*/closing/
 .plans/history.json
+.plans/sessions.json
+.plans/locks/
 ```
 
 Da committare invece `outcome.json`: senza, il controllo drift su altri PC e in pipeline non vede le decisioni
@@ -219,7 +227,10 @@ committarli.
 | Mancano i commenti di review o le PR senza ticket | il server non ha il dominio `repositories` | aggiungi `repositories` dopo `-d` |
 | La pagina HTML non si apre | porta 7420 occupata | cambia `port` in `.plans\config.json` |
 | "Piano da approvare" | manca il tuo ok, o il piano è cambiato dopo | «Approva e parti» nella pagina (`/plan <id>`) |
-| "modifiche non committate" | il repo ha file modificati | commit o stash prima di `/plan <id> esegui` |
+| "ci sono modifiche tue in file che il piano deve toccare" | il repo ha file modificati | scegli nella pagina: metterle da parte o tenerle nel lavoro |
+| "Il lavoro si è interrotto a metà" | opencode è stato chiuso mentre gli agenti lavoravano | «Riprendi da dove era», oppure `/plan <id> riprendi` |
+| "è già in lavorazione in un'altra finestra" | lo stesso piano gira in un altro opencode | usa quella finestra; se è stata chiusa di forza, riprova dopo un minuto |
+| `plan_report` risponde "nessuna attività plan-kit collegata a questa sessione" | versione vecchia del plugin: opencode ne carica una copia per ogni repo e le copie non si parlavano | aggiorna (`git pull`, `node installa.mjs …`) e riavvia opencode |
 | Un controllo fallisce su Windows con `mvnw` | il comando nel profilo è sbagliato | `/plan calibra` usa `mvnw.cmd` su Windows; correggi in `overrides` di `.plans\stack.json` |
 | «Scrivi su Azure» dice che non può scrivere | l'MCP non ha gli strumenti di scrittura, o la pagina è rimasta aperta dopo un riavvio di opencode | riapri con `/plan <id>`; controlla i domini `repositories` e `work-items` |
 | «Scrivi su Azure» si ferma al push | credenziali git scadute o branch protetto | fai un push a mano da quel repo, poi «Riprova» |

@@ -6,6 +6,8 @@ import { updateState, loadState, repoDir } from "./store.mjs";
 import { git } from "./git.mjs";
 import { sh, tail, hash, now, globToRegExp, which, byId } from "./util.mjs";
 import { runSemgrep } from "./rules.mjs";
+import { commandProblem, onlyLooks } from "./safety.mjs";
+import { isApproved } from "./approval.mjs";
 
 async function repoKey(dir) {
   const head = (await git(dir, ["rev-parse", "HEAD"])).out;
@@ -45,6 +47,9 @@ async function checkOne(root, plan, ev) {
     return { status: "fail", detail: `"${ev.pattern}" non trovato in ${files.length} file` };
   }
   if (ev.type === "cmd") {
+    const no = commandProblem(ev.run);
+    if (no) return { status: "fail", detail: `Non eseguito: ${no}` };
+    if (!isApproved(plan) && !onlyLooks(ev.run)) return { status: "skipped", detail: "Parte solo dopo il tuo ok al piano" };
     const r = await sh(ev.run, { cwd: dir, timeoutMs: 5 * 60_000 });
     return { status: r.code === 0 ? "ok" : "fail", detail: tail(r.out, 8, 600) };
   }
@@ -66,7 +71,7 @@ export async function checkEvidence(root, plan, { ids, force = false } = {}) {
   for (const ev of list) {
     const repo = ev.repo ?? Object.keys(plan.repos)[0];
     keys[repo] ??= await repoKey(workDirFor(root, plan, repo));
-    const key = hash({ ev, repo: keys[repo] });
+    const key = hash({ ev, repo: keys[repo], ...(ev.type === "cmd" ? { ok: isApproved(plan) } : {}) });
     if (!force && prev[ev.id]?.key === key) { results[ev.id] = prev[ev.id]; continue; }
     results[ev.id] = { ...(await checkOne(root, plan, ev)), key, at: now() };
   }
@@ -77,6 +82,8 @@ export async function checkEvidence(root, plan, { ids, force = false } = {}) {
 export async function runTest(root, plan, testId) {
   const t = byId(plan.tests, testId);
   if (!t?.run) throw new Error(`Test ${testId} senza comando "run"`);
+  const no = commandProblem(t.run) ?? (isApproved(plan) ? null : "prima approva il piano: i suoi comandi partono solo dopo il tuo ok");
+  if (no) throw new Error(`Test non eseguito: ${no}`);
   const dir = workDirFor(root, plan, t.repo ?? Object.keys(plan.repos)[0]);
   updateState(root, plan.id, (s) => { s.tests[testId] = { ...(s.tests[testId] ?? {}), status: "running", at: now() }; });
   const r = await sh(t.run, { cwd: dir, timeoutMs: (t.timeoutSec ?? 900) * 1000 });

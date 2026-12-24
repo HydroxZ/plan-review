@@ -9,6 +9,7 @@ import path from "node:path";
 import { changedFiles, modulesOf } from "./git.mjs";
 import { matchesAny, sh, tail } from "./util.mjs";
 import { approvedRules, runSemgrep } from "./rules.mjs";
+import { commandProblem } from "./safety.mjs";
 
 const q = (list) => list.map((f) => `"${f}"`).join(" ");
 
@@ -39,8 +40,11 @@ export function fillCommand(run, values) {
   return { command: out, skipped };
 }
 
-export async function runGate({ plan, todo, dir, mode = "commit", onLog = () => {}, onCheck = () => {}, signal, allowEmpty = false }) {
-  const files = await changedFiles(dir, { mode });
+// mine(files): of the files changed in the repo, those that belong to this todo (the user may be working there too).
+// extra: files the checks themselves wrote (reports, generated code): never part of the commit, unless the todo may write them.
+export async function runGate({ plan, todo, dir, mode = "commit", mine = (l) => l, onLog = () => {}, onCheck = () => {}, signal, allowEmpty = false }) {
+  const start = await changedFiles(dir, { mode });
+  const files = mine(start);
   const outside = files.filter((f) => !matchesAny(f, todo.allowedFiles));
   if (outside.length) {
     onLog(`gate ✗ file fuori perimetro: ${outside.join(", ")}`);
@@ -64,7 +68,8 @@ export async function runGate({ plan, todo, dir, mode = "commit", onLog = () => 
     if (skipped) { onLog(`gate · ${label}: saltato, nessun file per {${skipped}}`); continue; }
     onLog(`gate · ${label}`);
     onCheck({ label, status: "running" });
-    const r = await sh(command, { cwd: dir, timeoutMs: (step.timeoutSec ?? 900) * 1000, signal });
+    const no = commandProblem(command);
+    const r = no ? { code: 126, out: no } : await sh(command, { cwd: dir, timeoutMs: (step.timeoutSec ?? 900) * 1000, signal });
     if (r.code !== 0) {
       onLog(`gate ✗ ${label} (exit ${r.code})`);
       onCheck({ label, status: "error", excerpt: tail(r.out, 20, 2000) });
@@ -85,7 +90,9 @@ export async function runGate({ plan, todo, dir, mode = "commit", onLog = () => 
     else { ran.push("regole di dominio"); onCheck({ label: "Regole di dominio", status: "ok" }); }
   }
   onLog("gate ✓");
-  return { ok: true, files, ran, empty: files.length === 0 };
+  const made = (await changedFiles(dir, { mode })).filter((f) => !start.includes(f));
+  const wanted = made.filter((f) => matchesAny(f, todo.allowedFiles));
+  return { ok: true, files: [...files, ...wanted], extra: made.filter((f) => !wanted.includes(f)), ran, empty: files.length === 0 };
 }
 
 // Heavier checks once per repo at the end (full build, all tests): plan.finalChecks[repo].
@@ -94,7 +101,8 @@ export async function runFinalChecks({ plan, repo, dir, onLog = () => {}, onChec
     const label = step.label ?? step.run;
     onLog(`controllo finale · ${label}`);
     onCheck({ label, status: "running" });
-    const r = await sh(step.run, { cwd: dir, timeoutMs: (step.timeoutSec ?? 1800) * 1000, signal });
+    const no = commandProblem(step.run);
+    const r = no ? { code: 126, out: no } : await sh(step.run, { cwd: dir, timeoutMs: (step.timeoutSec ?? 1800) * 1000, signal });
     onCheck({ label, status: r.code === 0 ? "ok" : "error", ...(r.code === 0 ? {} : { excerpt: tail(r.out, 20, 2000) }) });
     if (r.code !== 0) return { ok: false, failure: { kind: "final", command: step.run, exit: r.code, excerpt: tail(r.out) } };
   }

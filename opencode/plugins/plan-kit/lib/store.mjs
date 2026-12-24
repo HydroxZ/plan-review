@@ -13,7 +13,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { readJson, writeJson, now, rid, clip } from "./util.mjs";
 
-export const bus = new EventEmitter();
+// Shared by every copy of the plugin in this process: see hub.mjs.
+export const bus = (globalThis[Symbol.for("plan-kit.bus")] ??= new EventEmitter());
 bus.setMaxListeners(100);
 
 export const plansDir = (root) => path.join(root, ".plans");
