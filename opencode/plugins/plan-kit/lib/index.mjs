@@ -32,3 +32,5 @@ export * from "./steps.mjs";
 export * from "./editor.mjs";
 export * from "./blast.mjs";
 export * from "./blast-run.mjs";
+export * from "./usage.mjs";
+export * from "./sketch.mjs";

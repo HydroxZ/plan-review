@@ -28,6 +28,8 @@ opencode/plugins/plan-kit/
     blast-run.mjs, blast-worker.mjs   la stessa ricerca in un processo a parte, con tempo massimo
     steps.mjs                     differenze e annullamento di un passo
     editor.mjs                    Java in IntelliJ (lo avvia plan-kit), frontend in VS Code (un link)
+    usage.mjs                     token del piano: ogni sessione aperta, e la parte spesa in quella dell'utente
+    sketch.mjs                    lo schizzo di ogni passo (agente plan-sketch, skill show-me se c'è)
     hub.mjs                       memoria comune alle copie del plugin, sessioni e lock su disco, interruzioni
     comments.mjs                  commenti sulla pagina: conversazioni, posizione, cosa legge l'agente
     journey.mjs                   a che punto è un piano, passi fermi, archivio, col senno di poi
@@ -73,6 +75,8 @@ docs/                             configurazione, prompt, guida
 - **Il blast radius non blocca e non promette:** mai chiamare `analyse()` nel processo di opencode (usa `blast-run.mjs`), mai
   aspettarlo per approvare o eseguire. Un'analisi parziale lo dice. Se cambi cosa salva l'indice, aumenta `VERSION`. Prova
   ogni modifica anche su un repo vero da migliaia di file.
+- **I token si contano, non si limitano.** Una sessione nuova di plan-kit passa da `openSession` e `waitFor`, che la contano. Dei
+  totali di opencode si tiene l'ultimo valore per sessione: rileggerlo non deve contarlo due volte.
 - **Ogni comando preso dal piano** passa da `commandProblem()` prima di partire ed è parte dell'ok dell'utente.
 - **Niente dati sensibili su disco:** niente token (la chiave della pagina locale sta fuori dai repo, vedi `pageKey`), niente URL con credenziali. Dai commenti di review
   togliere menzioni e id.
@@ -114,7 +118,7 @@ cambia l'uso va scritta anche in `docs/` (CONFIGURAZIONE, GUIDA o PROMPT-SETUP).
 - `ctx.tool.list()`: gli strumenti registrati, compresi quelli MCP, con un `execute` che restituisce una Promise
   (usato da `azure.mjs`)
 - `ctx.tool.hook("execute.after", …)`
-- `ctx.session.create({ agent, title, location, permissions, model })`, `prompt`, `wait`, `interrupt`, `get` (token e costo, facoltativo)
+- `ctx.session.create({ agent, title, location, permissions, model })`, `prompt`, `wait`, `interrupt`, `get` (token, costo e `parentID`, facoltativi)
 - `ctx.options`, `ctx.location.directory`
 
 Se opencode cambia queste API, il primo posto da guardare è `index.js`. La libreria in `lib/` non dipende da

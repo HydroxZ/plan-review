@@ -853,6 +853,18 @@ export const clienteSchema = base.extend({
     assert.equal(pts["CustomerMapper.slim"].status, "out"); assert.equal(pts["CustomerMapper.toDto"].status, "same", "MapStruct lo copia per nome");
     assert.equal(pts["CustomerAssembler.toDto"].status, "same", "lo riempie un metodo a parte"); assert.match(pts["CustomerAssembler.toRow"].use, /non sapCode/); assert.equal(pts["CustomerDto.of"], undefined, "un'altra classe con lo stesso nome");
 
+    step("token: totali che crescono, sessione dell'utente su due piani, riavvio");
+    {
+      const T = (input, output = 0) => ({ input, output, cache: 0, cost: 0 }), m = new K.Meter(root), used = (id, s = "u") => K.loadUsage(root, id).sessions[s]?.used.input ?? 0;
+      K.savePlan(root, { ...mini, id: "2" });
+      m.begin("u", null, T(900)); assert.equal(m.settle("u", null, T(1000)), false); m.child("k", "u", T(40)); assert.equal(used("1"), 0, "il piano non ha ancora un numero");
+      m.settle("u", "1", T(1200)); assert.equal(used("1"), 300, "prima di /plan non conta, dopo sì"); m.child("k", "u", T(70)); assert.equal(used("1", "k"), 70);
+      m.settle("u", null, T(1250), { idle: true }); m.begin("u", "2", T(5000)); m.settle("u", "2", T(5100)); assert.deepEqual([used("1"), used("2")], [350, 100], "quello che sta in mezzo non è di nessuno dei due");
+      const later = new K.Meter(root); later.settle("u", "2", T(5130)); assert.equal(used("2"), 130, "dopo un riavvio riparte da dov'era");
+      K.recordUsage(root, "1", "w", { kind: "worker" }, T(10, 5)); K.recordUsage(root, "1", "w", { kind: "worker" }, T(10, 5)); assert.equal(used("1", "w"), 10, "letta due volte, contata una");
+      assert.equal(K.recordUsage(root, "mai", "w", { kind: "worker" }, T(1)), false);
+    }
+
     step("contratto a specchio: null non mandati, tipo TypeScript senza schema");
     write(root, "customer-service/src/main/resources/application.yml", "spring:\n  jackson:\n    default-property-inclusion: non_null\n");
     const q = (await K.runContractCheck(root, "1")).rows; assert.equal(q.find((x) => x.fe === "clienteSchema.email")?.diff ?? null, null, "senza null .optional() basta"); assert.match(q.find((x) => x.fe === "clienteSchema.sapCode").diff, /non arriva/);
@@ -1059,6 +1071,9 @@ export const clienteSchema = base.extend({
           } else if (s.agent === "plan-fixer") {
             assert.match(await call("plan_propose", { plan: "4821", title: "Rinomina", rationale: "test", ops: [{ op: "set", path: "decisions/D1/title", value: "colonna nullable senza backfill" }], target: "D1" }), /proposta/);
             await call("plan_report", { status: "ok", summary: "proposta pronta" });
+          } else if (s.agent === "plan-sketch") {
+            assert.match(text, /## T1 · customer-service/); assert.match(await call("plan_show", { plan: "4821", items: [{ todo: "T1", say: "x", draw: "graph TD; a-->b" }, { todo: "T9", say: "x", draw: "y" }, { todo: "T2", say: "Il PUT accetta il codice", draw: "```diff\n PUT /customers/{id}\n+  sapCode\n```" }] }), /T1: plain text only[\s\S]*T9: no such todo|T9: no such todo[\s\S]*T1: plain text only/);
+            await call("plan_show", { plan: "4821", items: [{ todo: "T1", say: "Una colonna in più", draw: "customer\n+ sap_code" }] });
           } else if (s.agent === "plan-guide") {
             await call("plan_get", { plan: "4821", section: "summary" });
             hooks["execute.after"]({ sessionID, tool: "plan_get", input: {}, status: "completed" });
@@ -1072,13 +1087,13 @@ export const clienteSchema = base.extend({
         })();
         return {};
       },
-      get: async ({ sessionID }) => ({ id: sessionID, cost: 0.01, tokens: { input: 1000, output: 100, reasoning: 0, cache: { read: 50, write: 0 } } }),
+      get: async ({ sessionID }) => ({ id: sessionID, ...(sessionID === "figlia" ? { parentID: "user" } : {}), cost: 0.01, tokens: { input: sessionID === "user" ? (spent += 100) : 1000, output: 100, reasoning: 0, cache: { read: 50, write: 0 } } }), // the user's session grows
       wait: async ({ sessionID }) => { await sessions.get(sessionID).done; },
       interrupt: async () => {},
     },
   };
 
-  let req;
+  let req, spent = 5000;
   const cleanup = await plugin.setup(ctx);
   for (const t of ["plan_report", "plan_run", "plan_get", "plan_write", "plan_patch", "plan_templates", "plan_from_template", "plan_calibrate", "plan_example"]) assert.ok(tools[t], t);
   const T = async (name, input) => (await tools[name].execute(input, { sessionID: "user", agent: "build" })).content;
@@ -1108,7 +1123,7 @@ export const clienteSchema = base.extend({
   assert.equal(r.body.version, 2);
   assert.equal((await req("POST", "/api/plans/4821/patch", { ops: [{ op: "set", path: "todos/T1/repo", value: "nope" }] })).code, 422);
   const checkRun = (await req("POST", "/api/plans/4821/agent", { kind: "check", target: "EV1" })).body.runId;
-  await req("POST", "/api/plans/4821/agent", { kind: "alt", target: "D1" });
+  await req("POST", "/api/plans/4821/agent", { kind: "alt", target: "D1" }); assert.equal((await req("POST", "/api/plans/4821/sketches")).code, 202);
   await new Promise((res) => setTimeout(res, 300));
   const run = (await req("GET", `/api/plans/4821/runs/${checkRun}`)).body;
   assert.equal(run.status, "ok"); assert.ok(run.log.some((l) => l.line.includes("read README.md")));
@@ -1163,7 +1178,15 @@ export const clienteSchema = base.extend({
   assert.equal(K.loadOutcome(root, "4821").acceptance.find((a) => a.id === "AC2").status, "ok");
   assert.equal(await new Promise((res) => http.get({ host: "127.0.0.1", port: u.port, path: `/api/plans/4821/shots/E1-1.png?t=${token}` }, (x) => res(x.headers["content-type"]))), "image/png");
   assert.equal((await req("GET", "/api/plans/4821/shots/..%2Fplan.json")).code, 404);
-  assert.match(await T("plan_metrics", { plan: "4821" }), /totale: .*3450 token/, "3 sessioni, contate una volta");
+  assert.match(await T("plan_metrics", { plan: "4821" }), /passi: .*3450 token/, "3 sessioni, contate una volta");
+  step("plugin: token del piano, dalla scrittura alle verifiche; schizzi dei passi");
+  hooks["execute.after"]({ id: "k1", sessionID: "figlia", tool: "read", input: {}, status: "completed" }); await new Promise((res) => setTimeout(res, 1700));
+  const use = K.loadUsage(root, "4821").sessions, kinds = Object.values(use).map((x) => x.kind);
+  assert.equal(kinds.filter((k) => k === "worker").length, 3); for (const k of ["check", "alt", "comment", "show", "plan"]) assert.ok(kinds.includes(k), k);
+  assert.ok(use.user.used.input >= 100 && use.user.used.input < 5000, "della sessione dell'utente conta solo la parte spesa sul piano"); assert.equal(use.figlia.used.input, 1000, "un sottoagente della sessione");
+  const shown = (await req("GET", "/api/plans/4821/data")).body; assert.equal(shown.usage.groups.find((g) => g.name === "Fare i passi").sum, 3450); assert.equal(shown.usage.total.sum, shown.usage.groups.reduce((a, g) => a + g.sum, 0)); assert.ok(shown.outcome.usage.total.sum > 0);
+  assert.deepEqual(shown.sketches.T2, { say: "Il PUT accetta il codice", draw: " PUT /customers/{id}\n+  sapCode" }); assert.match(shown.sketches.T1.draw, /sap_code/);
+  assert.match(await T("plan_metrics", { plan: "4821" }), /totale: .*mila token[\s\S]*Verifiche degli agenti: .*una|Verifiche degli agenti/);
   assert.match(await T("plan_close", { plan: "4821" }), /pr-customer-service\.md/);
   const workers = [...sessions.values()].filter((s) => s.agent === "plan-worker");
   assert.equal(workers.length, 3, "una sessione per repo + la seconda ondata per T5");

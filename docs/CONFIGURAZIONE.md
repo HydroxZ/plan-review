@@ -151,6 +151,10 @@ Altre opzioni:
 - `checkpoint`: `commit` (un commit per voce) oppure `stage` (solo `git add`).
 - `acceptance`: `true` lancia i test del piano a fine esecuzione, `false` li lascia al bottone.
 - `port`: porta della pagina HTML live.
+- `sketches`: `false` per non disegnare i passi da solo (resta il bottone «Disegna i passi»). Di base è acceso e usa un agente
+  per piano. Il modello si sceglie con `models.sketch`, altrimenti vale quello di `models.guide`.
+  - Per disegni migliori aggiungi la skill **show-me** di HumanLayer, che è facoltativa: `npx skills add humanlayer/skills --skill
+    show-me`, oppure copia la sua cartella in `.opencode/skills/show-me/`. È codice di terzi: leggi il `SKILL.md` prima.
 - `editor`: dove si aprono i file dalla pagina. Di base **Java in IntelliJ e frontend in VS Code**: decide il tipo di file, e
   per gli altri (yaml, sql, json…) il repo. Si cambia con `{ "be": "idea", "fe": "vscode" }`, oppure un nome solo per tutto.
   Valori: `idea`, `vscode`, `vscode-insiders`, `cursor`.

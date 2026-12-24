@@ -28,6 +28,9 @@ import { stepDiff, undoStep } from "./steps.mjs";
 import { editorsOf, openInIdea } from "./editor.mjs";
 import { refreshBlast, stopBlast } from "./blast-run.mjs";
 import { loadStack } from "./stack.mjs";
+import { staleSketches } from "./sketch.mjs";
+import { momentOf } from "./journey.mjs";
+import { loadOutcome } from "./outcome.mjs";
 
 /**
  * agent (optional, given by the opencode plugin):
@@ -38,7 +41,7 @@ import { loadStack } from "./stack.mjs";
  *   say({ id, todo, text }) → true when the agent at work got it
  *   azure() → an azure.mjs client over opencode's MCP server, or null
  */
-export function startServer({ root, port = 7420, token = randomBytes(12).toString("hex"), agent = null, azureWrite = false, blast = true, editor, ideaPath, checkpoint = "commit", onError = console.error }) {
+export function startServer({ root, port = 7420, token = randomBytes(12).toString("hex"), agent = null, azureWrite = false, blast = true, editor, ideaPath, sketches = true, checkpoint = "commit", onError = console.error }) {
   const json = (res, code, body) => { res.writeHead(code, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }); res.end(JSON.stringify(body)); };
   const html = (res, body) => { res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" }); res.end(body); };
   const readBody = (req) => new Promise((resolve, reject) => {
@@ -61,6 +64,9 @@ export function startServer({ root, port = 7420, token = randomBytes(12).toStrin
   const later = new Map(), look = (id, wait = 1200) => { if (!blast) return; clearTimeout(later.get(id)); const t = setTimeout(() => { later.delete(id); refreshBlast(root, id, typeof blast === "object" ? blast : {}).then((j) => j?.done).catch(() => {}); }, wait); t.unref?.(); later.set(id, t); };
   const onChange = (e) => { if (e.kind === "plan" || e.kind === "blast") look(String(e.id)); };
   bus.on("change", onChange);
+  // The drawings of the steps: only for a plan someone is looking at, complete, not approved yet. Aside, and nobody waits for them.
+  const drawing = new Map(), draw = (id) => { if (!agent?.show || !sketches || agent.sketching?.(id)) return; clearTimeout(drawing.get(id)); const t = setTimeout(() => { drawing.delete(id); try { const plan = loadPlan(root, id); if (momentOf(plan, loadState(root, id), loadOutcome(root, id)) === "decide" && !readiness(plan, { approval: false }).length && staleSketches(root, id).length) agent.show({ id }).catch(onError); } catch { /* gone meanwhile */ } }, 2500); t.unref?.(); drawing.set(id, t); };
+  const page = (id) => { draw(id); return { ...planData(root, id), sketching: !!agent?.sketching?.(id) }; };
 
   if (agent) settleComments(root);
   let actualPort = port;
@@ -82,7 +88,7 @@ export function startServer({ root, port = 7420, token = randomBytes(12).toStrin
       }
       if (method === "GET" && parts[0] === "plans" && parts[1]) {
         look(parts[1], 50);
-        return html(res, renderHtml(planData(root, parts[1]), live));
+        return html(res, renderHtml(page(parts[1]), live));
       }
       if (method === "GET" && parts[0] === "api" && parts[1] === "events") {
         res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive" });
@@ -98,7 +104,7 @@ export function startServer({ root, port = 7420, token = randomBytes(12).toStrin
       const rest = parts.slice(3);
 
       if (method === "GET") {
-        if (rest[0] === "data") return json(res, 200, planData(root, id));
+        if (rest[0] === "data") return json(res, 200, page(id));
         if (rest[0] === "publish") return json(res, 200, await publishPreview(root, id));
         if (rest[0] === "later") {
           background(azureClient().then((c) => refreshPrs(root, id, c)));
@@ -211,6 +217,10 @@ export function startServer({ root, port = 7420, token = randomBytes(12).toStrin
           setManual(root, id, rest[1], !!body.ok);
           writeOutcome(root, id);
           return json(res, 200, { ok: true });
+        case "sketches":
+          if (!agent?.show) return json(res, 409, { error: "gli agenti si avviano da opencode" });
+          background(agent.show({ id, again: true }));
+          return json(res, 202, { ok: true });
         case "contract":
           return json(res, 200, await runContractCheck(root, id, { wait: 25_000 }));
         case "business": {

@@ -8,6 +8,7 @@ import { questionsOf } from "./questions.mjs";
 import { git, refOf, targetBranch } from "./git.mjs";
 import { readiness } from "./run.mjs";
 import { now, clip } from "./util.mjs";
+import { usageView } from "./usage.mjs";
 
 export function momentOf(plan, state, outcome) {
   if (!isApproved(plan)) return "decide";
@@ -127,7 +128,7 @@ export async function archive(root) {
         if (late.length) { group = "look"; chip = "Da rivedere"; text = `Un'altra modifica ha toccato questa scelta: ${late[0].subject}`; }
         else { chip = "Fatto"; text = plan.why || plan.acceptance?.[0]?.text || ""; }
       }
-      return { id, title: plan.title, text: clip(text, 160), chip, group, at, words: clip([id, ...Object.values(plan.template?.params ?? {})].join(" "), 400) };
+      return { id, title: plan.title, text: clip(text, 160), chip, group, at, tokens: usageView(root, plan, state)?.total.sum, words: clip([id, ...Object.values(plan.template?.params ?? {})].join(" "), 400) };
     } catch (err) { return { id, title: `Piano ${id}`, text: `Non leggibile: ${clip(err.message, 100)}`, chip: "Errore", group: "now", words: id }; }
   }));
   const order = { now: 0, look: 1, done: 2 };

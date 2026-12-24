@@ -12,6 +12,8 @@ import { loadBlast } from "./blast.mjs";
 import { findRepos } from "./stack.mjs";
 import { sidesOf } from "./editor.mjs";
 import { blastJob } from "./blast-run.mjs";
+import { usageView } from "./usage.mjs";
+import { sketchView } from "./sketch.mjs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadPlan, loadState, listVersions, loadProposal, planDir, loadRun } from "./store.mjs";
@@ -48,6 +50,7 @@ export function planData(root, id) {
     canApprove: !readiness(plan, { approval: false }).length,
     acceptance: acceptanceStatus(plan, state),
     metrics: metricsOf(plan, state),
+    usage: usageView(root, plan, state), sketches: sketchView(root, plan),
     screens: screensOf(plan),
     risk: riskMap(root, plan),
     blast: loadBlast(root, id), blastJob: blastJob(root, id),

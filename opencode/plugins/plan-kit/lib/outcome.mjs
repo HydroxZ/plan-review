@@ -7,6 +7,7 @@ import { readJson, writeJson, now, clip } from "./util.mjs";
 import { changedFiles } from "./git.mjs";
 import { runTest } from "./checks.mjs";
 import { loadStack } from "./stack.mjs";
+import { usageView } from "./usage.mjs";
 
 const runnable = (t) => t.run && !String(t.run).includes("⟨");
 
@@ -102,7 +103,7 @@ export function writeOutcome(root, id) {
     done: (plan.todos ?? []).filter((t) => ["done", "stale"].includes(state.todos?.[t.id]?.status))
       .map((t) => ({ id: t.id, repo: t.repo, refs: t.refs ?? [], allowedFiles: t.allowedFiles, files: state.todos[t.id].files ?? [] })),
     acceptance: acceptanceStatus(plan, state).map(({ id: a, status }) => ({ id: a, status })),
-    metrics: metricsOf(plan, state).total,
+    metrics: metricsOf(plan, state).total, usage: usageView(root, plan, state) ?? undefined,
     finishedAt: state.execution?.finishedAt ?? past.finishedAt,
     ...Object.fromEntries(["closedAt", "prs", "review"].filter((k) => past[k]).map((k) => [k, past[k]])),
   };

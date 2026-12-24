@@ -6,6 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { hash, now, readJson, writeJson } from "./util.mjs";
+import { Meter } from "./usage.mjs";
 import { listPlans, loadPlan, loadState, plansDir, todoState, updateState, finishRun } from "./store.mjs";
 
 const HUBS = (globalThis[Symbol.for("plan-kit.hubs")] ??= new Map());
@@ -21,7 +22,7 @@ export function findRoot(dir) {
 // tracked: sessionID → what it works on · executions: planId → AbortController · server, api: of the first copy that needs them
 export function hubOf(root) {
   const key = process.platform === "win32" ? path.resolve(root).toLowerCase() : path.resolve(root);
-  if (!HUBS.has(key)) HUBS.set(key, { tracked: new Map(), calls: new Map(), executions: new Map(), again: new Set(), adopted: new Map(), server: null, api: null, listening: null });
+  if (!HUBS.has(key)) HUBS.set(key, { tracked: new Map(), calls: new Map(), executions: new Map(), again: new Set(), adopted: new Map(), server: null, api: null, listening: null, meter: new Meter(root), kin: new Map(), sketching: new Set() });
   return HUBS.get(key);
 }
 

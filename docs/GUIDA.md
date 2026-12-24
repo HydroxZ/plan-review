@@ -225,6 +225,26 @@ MapStruct, copie per nome, query con `new …Dto(…)`) e chi ne legge i valori.
 viene riempito. Un assembler che non riempie un campo nuovo compila e passa i test, ma manda `null`: è il caso da non
 perdere, e sotto c'è scritto quali classi lo usano. Dove il codice non basta per saperlo, il punto è «Da controllare».
 
+## Cosa fa ogni passo, in dieci righe
+
+Prima dell'ok, sotto **Cosa fa ogni passo**, ogni passo ha una frase e uno schizzo: di solito un prima e dopo, oppure chi
+chiama chi, o com'è fatto il componente. Lo stesso schizzo sta in cima al passo mentre l'agente lavora.
+
+Li disegna un agente solo, tutti in una volta e in sola lettura, quando apri un piano completo e non ancora approvato. Usa la
+skill `show-me` se in opencode c'è (vedi CONFIGURAZIONE), altrimenti le stesse forme con regole sue. Non blocca niente: puoi
+approvare senza aspettarlo. Se cambi un passo ridisegna solo quello. «Ridisegna» li rifà tutti.
+
+## Quanti token usa un piano
+
+In basso, accanto ai passi, c'è il totale. Aprendolo (o da **Vedi tutti i dettagli → Lavoro → Token usati**) vedi dove sono
+andati: scrivere il piano, fare i passi, verifiche, correzioni, commenti, schizzi. Il totale c'è anche nell'elenco dei piani e in
+`outcome.json`.
+
+- Contano **tutte le sessioni** che plan-kit apre, i tentativi falliti e i sottoagenti. Della sessione in cui scrivi tu conta solo la
+  parte da `/plan` in poi: se nella stessa chat fai altro, o passi a un altro ticket, quello non finisce qui.
+- Prove, confronto con zod, blast radius e storico **non usano token**: li fa il codice.
+- I numeri li dà opencode. Se non li fornisce la pagina lo dice. Il costo compare solo se il tuo provider ha un prezzo.
+
 ## Commenti: chiedi o cambia, dove vuoi
 
 Premi **«Commenta»** (o il tasto `C`): il puntatore cambia e clicchi il punto che ti interessa, in qualsiasi vista. Per

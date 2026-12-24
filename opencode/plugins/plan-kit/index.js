@@ -4,6 +4,7 @@
 //
 // Written against @opencode/plugin 2.6.x (Plugin = { id, setup(ctx) }). Plugin.define is the identity
 // function, so a plain object is exported and no dependency is needed.
+import fs from "node:fs";
 import path from "node:path";
 import * as K from "./lib/index.mjs";
 
@@ -45,7 +46,8 @@ export default {
       blast: o.blast === false ? false : { timeoutMs: (Number(o.blast?.timeout) || 90) * 1000 }, // seconds; it runs aside and nothing waits for it
       editor: o.editor,                   // default { be: "idea", fe: "vscode" }; or one for all: "vscode" | "vscode-insiders" | "cursor" | "idea"
       ideaPath: o.ideaPath,               // only when IntelliJ is not found by itself
-      models: o.models ?? {}, // { worker, escalate, checker, fixer, guide } as "provider/model"
+      sketches: o.sketches !== false,     // a small drawing of every step before the yes; false: only with the button
+      models: o.models ?? {}, // { worker, escalate, checker, fixer, guide, sketch } as "provider/model"
     };
 
     // sessionID → { planId, kind, target, runId, onLog, report }
@@ -93,8 +95,7 @@ export default {
     async function waitFor(sessionID, signal) {
       const stop = () => ctx.session.interrupt({ sessionID }).catch(() => {});
       signal?.addEventListener?.("abort", stop, { once: true });
-      await ctx.session.wait({ sessionID });
-      signal?.removeEventListener?.("abort", stop);
+      try { await ctx.session.wait({ sessionID }); } finally { signal?.removeEventListener?.("abort", stop); await count(sessionID); }
       return tracked.get(sessionID)?.report ?? null;
     }
 
@@ -207,6 +208,7 @@ export default {
             for await (const e of ctx.event.subscribe({ types: ["session.text.delta", "session.text.ended"], signal: ac.signal })) {
               const { live, feed } = tracked.get(e.data?.sessionID) ?? {};
               feed?.say(e.data);
+              if (e.type === "session.text.ended") heard(e.data?.sessionID, true);
               if (!live) continue;
               const { assistantMessageID: m, ordinal = 0, delta, text: whole } = e.data;
               if (live.message !== m) { live.message = m; live.parts = []; } // only the last message is the answer
@@ -265,18 +267,56 @@ export default {
       if (run?.status === "running") K.finishRun(root, planId, runId, { status: "done", summary: "(l'agente non ha inviato un report)", sessionID });
     }
 
+    // ---------- one drawing per step, all with one agent and one call. Never needed to approve or to work.
+    agentApi.show = async ({ id, again = false }) => {
+      const list = K.staleSketches(root, id, { again }); if (!list.length || hub.sketching.has(id)) return null;
+      hub.sketching.add(id); K.bus.emit("change", { id, kind: "sketch" });
+      try {
+        const sid = await openSession({ agent: "plan-sketch", title: `plan ${id} · schizzi`, cwd: root, model: opts.models.sketch ?? opts.models.guide, info: { planId: id, kind: "show" }, prompt: K.sketchPrompt(root, id, list) });
+        await waitFor(sid);
+        return sid;
+      } finally { K.markTried(root, id, list); hub.sketching.delete(id); K.writeStatic(root, id); K.bus.emit("change", { id, kind: "sketch" }); }
+    };
+    agentApi.sketching = (id) => hub.sketching.has(id);
+
+    // ---------- tokens: what every session of a plan used (see usage.mjs)
+    const said = (id) => K.bus.emit("change", { id, kind: "usage" });
+    async function count(sessionID) { // a session of plan-kit
+      const t = tracked.get(sessionID); if (!t?.planId) return;
+      try { if (K.recordUsage(root, t.planId, sessionID, { kind: t.kind, target: t.target }, await usageOf(sessionID))) said(t.planId); } catch { /* a number missing, never the work */ }
+    }
+    async function follow(name, input, context) { // the user's session, after each plan_* call
+      const sid = context?.sessionID; if (!sid || tracked.has(sid) || name === "plan_go") return;
+      try {
+        const total = await usageOf(sid), was = K.recallSession(root, sid); if (!total) return;
+        if (was?.planId) { if (K.recordUsage(root, was.planId, sid, { kind: was.kind, target: was.target }, total)) said(was.planId); return; }
+        const id = String((name === "plan_from_template" ? input.id : typeof input.plan === "object" ? input.plan?.id : input.plan) ?? ""), known = id && fs.existsSync(path.join(root, ".plans", id, "plan.json"));
+        if ((known || hub.meter.has(sid)) && hub.meter.settle(sid, known ? id : null, total)) said(hub.meter.planOf(sid));
+      } catch { /* idem */ }
+    }
+    const waits = new Map(), soon = (sid, ms, job) => { clearTimeout(waits.get(sid)); const t = setTimeout(() => { waits.delete(sid); job().catch(() => {}); }, ms); t.unref?.(); waits.set(sid, t); };
+    function heard(sid, ended) { // words or tools of a session: the end of a turn of the user's one, or a subagent of a session we follow
+      if (!sid || tracked.has(sid)) return;
+      if (hub.meter.has(sid)) { if (ended) soon(sid, 1000, async () => { if (hub.meter.settle(sid, null, await usageOf(sid), { idle: true })) said(hub.meter.planOf(sid)); }); return; }
+      if (hub.kin.get(sid) === null || (!hub.meter.at.size && !tracked.size)) return;
+      soon(sid, 1500, async () => {
+        const total = await usageOf(sid); if (!hub.kin.has(sid)) hub.kin.set(sid, total?.parentID ?? null);
+        const up = hub.kin.get(sid), t = up && tracked.get(up); if (!up) return;
+        if (t?.planId) { if (K.recordUsage(root, t.planId, sid, { kind: t.kind, sub: true }, total)) said(t.planId); } else if (hub.meter.child(sid, up, total)) said(hub.meter.planOf(up));
+      });
+    }
     // Session totals from opencode; null when this version does not give them.
     async function usageOf(sessionID) {
       try {
         const r = await ctx.session.get?.({ sessionID }), s = r?.tokens ? r : r?.data, t = s?.tokens;
-        return t ? { input: t.input ?? 0, output: (t.output ?? 0) + (t.reasoning ?? 0), cache: (t.cache?.read ?? 0) + (t.cache?.write ?? 0), cost: Number(s.cost) || 0 } : null;
+        return t ? { parentID: s.parentID,  input: t.input ?? 0, output: (t.output ?? 0) + (t.reasoning ?? 0), cache: (t.cache?.read ?? 0) + (t.cache?.write ?? 0), cost: Number(s.cost) || 0 } : null;
       } catch { return null; }
     }
 
     const ensureServer = async () => {
       listen();
       if (!hub.server) {
-        const mine = hub.server = K.startServer({ root, port: opts.port, token: K.pageKey(root), agent: agentApi, azureWrite: opts.azureWrite, blast: opts.blast, editor: opts.editor, ideaPath: opts.ideaPath, checkpoint: opts.checkpoint, onError: () => {} });
+        const mine = hub.server = K.startServer({ root, port: opts.port, token: K.pageKey(root), agent: agentApi, azureWrite: opts.azureWrite, blast: opts.blast, editor: opts.editor, ideaPath: opts.ideaPath, sketches: opts.sketches, checkpoint: opts.checkpoint, onError: () => {} });
         try { ownServer = await mine; } catch (err) { if (hub.server === mine) hub.server = null; throw err; }
       }
       return await hub.server;
@@ -311,7 +351,7 @@ export default {
     // ---------- tool activity → live log in the HTML (no extra tokens)
     await ctx.tool.hook("execute.before", (e) => { try { const t = tracked.get(e.sessionID); t?.unit?.saw({ ...e, status: "running" }); t?.feed?.tool(e, "running"); } catch { /* the page must never stop the work */ } });
     await ctx.tool.hook("execute.after", (e) => {
-      const t = tracked.get(e.sessionID);
+      const t = tracked.get(e.sessionID); if (!t) heard(e.sessionID);
       try { t?.unit?.saw(e); t?.feed?.tool(e, e.status === "error" ? "error" : "ok"); } catch { /* idem */ }
       t?.live?.step(e);
       if (t?.onLog && !String(e.tool).startsWith("plan_")) t.onLog(describeCall(e));
@@ -346,14 +386,16 @@ export default {
           lastContext = context ?? lastContext;
           try { return text(await execute(input ?? {}, context)); }
           catch (err) { return text(`✗ ${err.message}`); }
+          finally { await follow(name, input ?? {}, context); }
         },
       });
       const planProp = { plan: { type: "string", description: "Plan id, e.g. the work item number" } };
 
       add("plan_go", "Entry point of /plan: give it the user's text as it is; it opens, runs or answers by itself, or returns the instructions to follow.",
         { text: { type: "string" } }, ["text"],
-        async ({ text: t }) => {
+        async ({ text: t }, context) => {
           const r = K.routePlan(root, t), s = await ensureServer(), url = s.url(r.id);
+          if (context?.sessionID && !tracked.has(context.sessionID)) hub.meter.begin(context.sessionID, r.kind === "new" ? null : r.id ?? null, await usageOf(context.sessionID));
           const done = (x) => `${x}\n\nRiporta questo all'utente così com'è e fermati.`;
           switch (r.kind) {
             case "archive": return done(`Tutti i piani: ${url}`);
@@ -444,7 +486,7 @@ export default {
           const t = tracked.get(context?.sessionID);
           if (!t || t.unit?.closed) return await late(input, context);
           t.report = input;
-          if (t.kind === "worker" && t.unit) t.unit.meter(context.sessionID, await usageOf(context.sessionID));
+          if (t.kind === "worker" && t.unit) { t.unit.meter(context.sessionID, await usageOf(context.sessionID)); await count(context.sessionID); }
           if (t.kind === "worker" && t.unit) return await t.unit.report(input); // runs the gate, answers with the next step
           if (t.runId && t.kind !== "worker") {
             K.finishRun(root, t.planId, t.runId, {
@@ -654,11 +696,15 @@ export default {
       add("plan_close", "Write the PR descriptions and the work item comment of a finished plan. Sends nothing: only the user does, from the page.", planProp, ["plan"],
         ({ plan }) => closeText(plan));
 
-      add("plan_metrics", "Time, failed attempts and tokens per todo of a plan.", planProp, ["plan"],
+      add("plan_show", "Save the small drawings of what each todo is about to do. items: [{ todo, say: one sentence, draw: plain text }].",
+        { ...planProp, items: { type: "array", items: { type: "object", properties: { todo: { type: "string" }, say: { type: "string" }, draw: { type: "string" } }, required: ["todo", "say", "draw"] } } }, ["plan", "items"],
+        ({ plan, items }) => { const r = K.saveSketches(root, plan, items); K.bus.emit("change", { id: plan, kind: "sketch" }); return r.errors.length ? `Saved: ${r.saved.join(", ") || "none"}. Fix and send again only these:\n${r.errors.join("\n")}` : "✓ salvati. Hai finito: non aggiungere altro."; });
+
+      add("plan_metrics", "Time, failed attempts and tokens of a plan: per todo, and per kind of work (planning, steps, checks, comments).", planProp, ["plan"],
         ({ plan }) => {
           const m = K.metricsOf(K.loadPlan(root, plan), K.loadState(root, plan));
           const f = (r) => `${r.ms != null ? `${Math.round(r.ms / 1000)} s` : "-"} · ${r.fails} falliti · ${r.tokens != null ? `${r.tokens} token` : "token non disponibili"}`;
-          return [...m.rows.map((r) => `${r.id} ${r.status}: ${f(r)}`), `totale: ${f(m.total)}`].join("\n");
+          return [...m.rows.map((r) => `${r.id} ${r.status}: ${f(r)}`), `passi: ${f(m.total)}`, K.formatUsage(K.usageView(root, K.loadPlan(root, plan), K.loadState(root, plan)))].join("\n");
         });
 
       add("plan_template_ideas", "Groups of past changes that no template covers, with what they touch and example commits. Needs plan_history.", {}, [],
