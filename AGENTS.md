@@ -109,6 +109,9 @@ docs/                             configurazione, prompt, guida
   (`T2`, `D1`), niente gergo; quello che serve a chi scrive codice sta nelle tre righe in fondo al foglio (`DEEP`).
 - **Una riga della conversazione si ridisegna solo se cambia** (`sync`, con la sua firma): quello che l'utente sta scrivendo o leggendo non si muove. Un
   bottone riceve una funzione, mai il risultato di `act(...)`: altrimenti parte da solo quando la pagina si disegna.
+- **I colori stanno solo nei due elenchi in cima al foglio di stile** (`:root`, chiaro e scuro): nel resto si usano le variabili. Una schermata nuova va
+  guardata in tutti e due i temi, con almeno 4,5 di contrasto. Le cose si chiamano per nome (`named`, `quote`, `plain`), mai con la loro sigla.
+- **Una conferma sta dove hai premuto** (`copyBtn`), non in un avviso sopra il testo. `toast` è per quello che non si vede da nessun'altra parte.
 - **La chiusura dice cosa scrivere e dove, non lo scrive.** I link ad Azure (`publishPreview`) aprono una pagina già compilata e basta.
 
 ## Verifica

@@ -196,13 +196,17 @@ per correggerli: `repos.<nome>.overrides.azure = { "url": "...", "project": "...
 **A sinistra** c'è tutto quello che vi siete detti: la tua richiesta, cosa ha letto l'agente, le sue parole, le domande per te, i
 passi mentre lavora. Quello che aspetta te sta sempre in fondo. Sotto c'è un campo solo: ci scrivi una domanda, una modifica, o una
 correzione mentre lavora. **A destra** c'è il foglio, con al massimo tre schede: **Piano**, **Codice**, **Task e PR**. Si apre da sola
-quella giusta. Su uno schermo stretto si vede un lato per volta.
+quella giusta. Trascina il bordo tra i due lati per dare più spazio a uno (doppio clic lo rimette a posto); le due frecce in alto a destra lasciano
+solo il foglio, comode per leggere il codice. Il tema chiaro o scuro è quello di Windows.
+
+**Da tastiera**: `1`, `2`, `3` scelgono una risposta, `Ctrl+Invio` approva, `C` indica un punto del foglio, `Esc` lascia stare.
 
 **Si può partire da qui.** `/plan` senza altro apre la prima pagina, «Cosa ti serve oggi?»: scrivi la richiesta come la scriveresti in
 opencode. Parte una sessione nuova, vedi cosa legge, e quando il piano è pronto la pagina ci passa da sola. Se manca qualcosa te lo chiede
 lì. Sotto trovi i piani: quelli che aspettano te, quelli in corso, quelli già fatti. opencode deve restare aperto.
 
-**1. Piano.** La schermata oggi e dopo, i passi numerati (ognuno si apre sul suo schizzo), quando sarà finito. Le scelte vere arrivano come
+**1. Piano.** La schermata oggi e dopo, i passi numerati (ognuno si apre sul suo schizzo), e cosa deve valere alla fine: criteri,
+regole e cose da controllare, in un elenco solo. Le scelte vere arrivano come
 domande nella conversazione («Nei dati già salvati il codice manca. Cosa facciamo?»), con l'effetto di ogni risposta: ne premi una ed è
 fatta. Se cambi risposta il piano si aggiorna da solo, senza AI, e tiene le modifiche fatte a mano; se una non può restare, compare tra le
 cose da ricontrollare. **«Approva e parti»** si accende quando non resta niente da rispondere.
@@ -228,10 +232,10 @@ Se chiudi opencode la pagina lo dice e aspetta: quando lo riapri, se c'è un pia
 **3. Task e PR.** Cosa scrivere e dove, nell'ordine: vedi «Chiudere: task e PR». Quello che nessun test copre lo provi tu: nella conversazione c'è una
 scheda per cosa, con «Funziona» e «Non funziona».
 
-**In fondo al foglio** ci sono tre righe che si aprono: **Dove si sente** (chi usa quello che cambia, rischi, regole), **Per chi scrive
+**In fondo al foglio** ci sono tre righe che si aprono: **Dove si sente** (chi usa quello che cambia, file delicati, controlli), **Per chi scrive
 codice** (scelte, accordi tra BE e FE, passi e cosa riceve ogni agente, prove, comandi) e **Storia e token** (versioni, casi simili, consumi). Lì si
 modifica tutto. Alcune note:
-- **Contratto a specchio**: lo schema zod che legge la risposta è il riferimento. Il controllo calcola cosa diventa in JSON
+- **I campi combaciano?** (il contratto a specchio): lo schema zod che legge la risposta è il riferimento. Il controllo calcola cosa diventa in JSON
   ogni campo del DTO Java (tipi, enum, date, `@JsonProperty`, null) e dice se lo schema lo accetta, con la correzione da
   scrivere. Per i form guarda il contrario: se quello che lo schema lascia passare va bene al backend.
   - Le trappole che trova: `.optional()` non accetta `null`; `z.date()` rifiuta una data scritta come testo;
@@ -241,7 +245,7 @@ modifica tutto. Alcune note:
     Il tipo TypeScript conta solo se per quel DTO non c'è uno schema.
   - Quello che non sa leggere (`z.preprocess`, schemi costruiti a runtime) lo lascia fuori: segnala differenze, non
     dimostra che non ce ne siano. Le differenze che c'erano già prima del piano stanno a parte.
-- **Regole di business nel codice**: proposte da `/plan legacy`, arrivano agli agenti solo se le confermi.
+- **Regole di business nel codice**: proposte da `/plan legacy`, arrivano agli agenti solo se premi «È una regola».
 - **Token**: solo se la vostra versione di opencode li fornisce.
 
 **L'ok.** Le tue modifiche dalla pagina lo mantengono. Se un agente cambia decisioni, contratti, criteri o perimetro,
@@ -349,13 +353,14 @@ opencode: senza, il commento si salva e la risposta la chiedi dopo.
 
 Finiti i passi si apre **Task e PR**. **Di base plan-kit su Azure legge soltanto**: ti dà tutto pronto, scrivi tu. Sono tre cose, nell'ordine:
 
-1. **Manda i branch su Azure.** Il comando da copiare per ogni repo. Quando il branch è arrivato la pagina se ne accorge e lo segna.
+1. **Manda i branch su Azure.** Il comando da copiare per ogni repo. Quando torni sulla pagina, se il branch è arrivato lo segna da sola.
 2. **Apri le PR.** Per ogni repo il titolo e la descrizione, ognuno con il suo «Copia»: cosa cambia, perché così, come è stato provato, cosa guardare in
    review, gli accordi tra backend e frontend. Ne vedi l'inizio, «Leggi tutto» lo apre; la copia prende sempre tutto. «Apri la pagina della PR» porta alla pagina di Azure con i due branch già scelti: incolli e crei tu.
 3. **Scrivi nel task.** Il commento da incollare e il link al task: cosa funziona, cosa avete deciso, dove si trova. Lo stato lo cambi tu.
 
-Le caselle «Fatta» servono a te e restano nel tuo browser. Sotto c'è cosa è stato controllato, cosa dire a chi fa la review e quali schermate
-riguardare. Se manca una prova i testi lo dicono («da provare»); quando la confermi si aggiornano. **«Ho fatto, chiudi»** chiude il piano, che
+Si apre una cosa per volta: quando premi «Li ho mandati», «La PR è aperta» o «L'ho scritto» diventa una riga e si apre la successiva. I segni
+restano nel tuo browser. Sotto c'è cosa è stato controllato, cosa dire a chi fa la review e quali schermate
+riguardare. Se manca una prova i testi lo dicono («da provare»); quando la confermi si aggiornano. **«Chiudi il piano»** lo chiude, che
 resta come scheda, con questi testi. Per un piano che corregge solo dei dati ci sono gli script e il commento per il task.
 
 I link ad Azure nascono dal remote git; se organizzazione o progetto non sono quelli giusti, vedi `overrides.azure` in «Casi simili».

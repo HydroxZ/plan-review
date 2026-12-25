@@ -111,27 +111,27 @@ export async function followUp(root, id) {
   return { plan, touches };
 }
 
-// ---------- archive
+// ---------- archive: chip is the state, todo is what the user has to do
 const GROUP = { look: "done", decide: "now", follow: "now", close: "now", done: "done" };
 export async function archive(root) {
   const items = await Promise.all(listPlans(root).map(async (id) => {
     try {
       const plan = loadPlan(root, id), state = loadState(root, id), outcome = loadOutcome(root, id), m = momentOf(plan, state, outcome);
-      let group = GROUP[m], chip, text, at = plan.history?.at(-1)?.at;
+      let group = GROUP[m], chip, text, todo, at = plan.history?.at(-1)?.at;
       if (m === "look") { group = plan.look.answer || plan.extracts?.length ? "done" : "now"; chip = plan.look.answer || plan.extracts?.length ? "Risposta" : "In corso"; text = plan.look.answer || plan.look.question; }
       else if (m === "decide") {
         const q = questionsOf(plan).filter((x) => x.open).length;
-        chip = "Tocca a te"; text = q ? `Aspetta ${q === 1 ? "una risposta" : `${q} risposte`}` : plan.todos?.length || plan.data?.length ? "Aspetta il tuo ok" : "Da completare";
+        chip = "Tocca a te"; text = q ? `Aspetta ${q === 1 ? "una risposta" : `${q} risposte`}` : plan.todos?.length || plan.data?.length ? "Aspetta il tuo ok" : "Da completare"; todo = q ? "Rispondi" : plan.todos?.length || plan.data?.length ? "Approva" : "Completa";
       } else if (m === "follow") {
         const stops = stopsOf(root, plan, state).length, done = (plan.todos ?? []).filter((t) => ["done", "skipped"].includes(todoState(state, t.id).status)).length, steps = `${done} ${done === 1 ? "passo" : "passi"} su ${(plan.todos ?? []).length}`;
-        chip = stops ? "Tocca a te" : state.execution?.status === "running" ? "In corso" : "Fermo"; text = state.execution?.status === "paused" ? `In pausa: ${steps}` : state.execution?.status === "interrupted" ? `Interrotto a metà: ${steps}` : stops ? "Un passo aspetta una risposta" : steps; at = state.execution?.startedAt ?? at;
-      } else if (m === "close") { chip = "Tocca a te"; text = "Finito: controlla il risultato"; at = state.execution?.finishedAt ?? at; }
+        chip = stops ? "Tocca a te" : state.execution?.status === "running" ? "In corso" : "Fermo"; text = state.execution?.status === "paused" ? `In pausa: ${steps}` : state.execution?.status === "interrupted" ? `Interrotto a metà: ${steps}` : stops ? "Un passo aspetta una risposta" : steps; at = state.execution?.startedAt ?? at; todo = stops ? "Rispondi" : state.execution?.status && state.execution.status !== "idle" ? "Riprendi" : "Parti";
+      } else if (m === "close") { const left = acceptanceStatus(plan, state).filter((a) => a.status !== "ok").length; chip = "Tocca a te"; todo = left ? "Prova" : "Chiudi"; text = !left ? "Finito: restano il task e le PR" : left === 1 ? "Finito: manca una prova" : `Finito: mancano ${left} prove`; at = state.execution?.finishedAt ?? at; }
       else {
         const late = (await laterTouches(root, id)).filter((t) => t.fresh); at = outcome.closedAt;
-        if (late.length) { group = "look"; chip = "Da rivedere"; text = `Un'altra modifica ha toccato questa scelta: ${late[0].subject}`; }
+        if (late.length) { group = "look"; chip = "Da rivedere"; todo = "Rivedi"; text = `Un'altra modifica ha toccato questa scelta: ${late[0].subject}`; }
         else { chip = "Fatto"; text = plan.why || plan.acceptance?.[0]?.text || ""; }
       }
-      return { id, title: plan.title, text: clip(text, 160), chip, group, at, tokens: usageView(root, plan, state)?.total.sum, words: clip([id, ...Object.values(plan.template?.params ?? {})].join(" "), 400) };
+      return { id, title: plan.title, text: clip(text, 160), chip, todo, group, at, tokens: usageView(root, plan, state)?.total.sum, words: clip([id, ...Object.values(plan.template?.params ?? {})].join(" "), 400) };
     } catch (err) { return { id, title: `Piano ${id}`, text: `Non leggibile: ${clip(err.message, 100)}`, chip: "Errore", group: "now", words: id }; }
   }));
   const order = { now: 0, look: 1, done: 2 };

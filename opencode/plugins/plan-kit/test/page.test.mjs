@@ -107,10 +107,21 @@ step("alla fine: comando, pagina della PR con i branch già scelti, testi e link
   assert.match(c.prs["web-portal"].text, /cosa faccio\?\*\* Vale la stessa regola: le righe senza email si scartano/, "la scelta si legge con la sua risposta"); assert.match(c.workItem, /Backend: branch feature\/4821/); assert.doesNotMatch(c.workItem, /bozza|\bT1\b|\bD2\b/);
 }
 
+step("la prima pagina dice cosa fare, non solo che tocca a te");
+{
+  const todo = async (id) => (await K.archive(root)).find((x) => x.id === id).todo;
+  assert.equal(await todo("4900"), "Rispondi"); K.answerQuestion(root, "4900", "Q1", 1); K.patchPlan(root, "4900", [{ op: "set", path: "decisions/D1/status", value: "approved" }], { by: "user", reason: "ok" }); assert.equal(await todo("4900"), "Approva");
+  K.approvePlan(root, "4821", { by: "user" }); K.updateState(root, "4821", (s) => { s.todos = { T1: { status: "done" }, T2: { status: "done" } }; s.execution = { ...s.execution, status: "done" }; s.manual = {}; }); assert.equal(await todo("4821"), "Prova");
+  K.setManual(root, "4821", "AC1", true); assert.equal(await todo("4821"), "Chiudi");
+}
+
 step("la pagina: un file solo, che non chiede niente fuori");
 {
   const page = fs.readFileSync(new URL("../template/plan.html", import.meta.url), "utf8"), js = page.slice(page.lastIndexOf("<script>") + 8, page.lastIndexOf("</script>"));
   new vm.Script(js); assert.doesNotMatch(page, /(?:src|href)="https?:|url\(["']?https?:|@import/); assert.match(page, /default-src 'none'/);
+  // two themes: outside the lists at the top nobody writes a colour of its own
+  const css = page.slice(page.indexOf("*{box-sizing"), page.indexOf("</style>")).replace(/url\([^)]*\)/g, ""), names = (t) => [...t.matchAll(/(--[\w-]+):/g)].map((m) => m[1]).filter((x) => !/^--(mono|serif)$/.test(x)).sort(), [light, dark] = [...page.matchAll(/:root\{([^}]*)\}/g)].map((m) => names(m[1]));
+  assert.deepEqual(css.match(/#[0-9a-f]{3,8}\b/gi) ?? [], []); assert.deepEqual(js.match(/["'`:]#[0-9a-f]{6}\b/gi) ?? [], []); assert.match(page, /prefers-color-scheme:dark/); assert.deepEqual(dark, light, "ogni colore ha la sua versione scura");
 }
 
 step("gli schizzi mostrano com'è oggi e come diventa");
