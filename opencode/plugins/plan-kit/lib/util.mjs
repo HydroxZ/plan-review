@@ -7,6 +7,8 @@ import path from "node:path";
 
 // The user's own folder, outside the repos: the key of the page, what Azure already answered.
 export const homeDir = () => process.env.PLAN_KIT_HOME ?? path.join(os.homedir(), ".plan-kit");
+// Lets the rest of the program run, when a long piece of work has held it for a while: const rest = breather(); … await rest();
+export const breather = (ms = 25) => { let at = performance.now(); return async () => { if (performance.now() - at < ms) return; await new Promise((r) => setImmediate(r)); at = performance.now(); }; };
 export const now = () => new Date().toISOString();
 export const rid = (prefix = "r") => `${prefix}-${Date.now().toString(36)}-${randomBytes(3).toString("hex")}`;
 

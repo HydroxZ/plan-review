@@ -3,9 +3,9 @@
 // It is honest about its limits: a doubtful link is "check", an analysis cut short says so, and "nobody uses it" is said only when it looked everywhere.
 import fs from "node:fs";
 import path from "node:path";
-import { lex, liner, isTest, updateIndex } from "./codeindex.mjs";
+import { lex, liner, isTest, updateIndex, withTexts } from "./codeindex.mjs";
 import { loadPlan, loadState, planDir, todoState } from "./store.mjs";
-import { git } from "./git.mjs";
+import { filesAt, git } from "./git.mjs";
 import { findRepos, loadStack } from "./stack.mjs";
 import { matchesAny, hash, now, clip, readJson, writeJson } from "./util.mjs";
 import { Assemblers, fieldReader } from "./assembler.mjs";
@@ -21,8 +21,8 @@ const same = (n) => { let s = n.replace(/^I(?=[A-Z])/, "").toLowerCase(); for (l
 
 // ---------- one repo
 class Repo {
-  constructor(name, dir, index, globs) {
-    Object.assign(this, { name, dir, globs, inPlan: !!globs, files: index.files, cache: new Map(), resolved: new Map() });
+  constructor(name, dir, index, globs, texts) {
+    Object.assign(this, { name, dir, globs, texts, inPlan: !!globs, exact: new Set((globs ?? []).filter((g) => !/[*?{]/.test(g))), wild: (globs ?? []).filter((g) => /[*?{]/.test(g)), files: index.files, cache: new Map(), resolved: new Map() });
     this.names = Object.keys(index.files).sort(); // always the same order: the index is filled by whoever reads first
     this.setup(index.configs);
   }
@@ -86,7 +86,7 @@ class Repo {
   src(f) {
     let s = this.cache.get(f);
     if (!s) {
-      let text = ""; try { text = fs.readFileSync(path.join(this.dir, f), "utf8"); } catch { /* gone meanwhile */ }
+      let text = this.texts?.get(f) ?? ""; if (!text) try { text = fs.readFileSync(path.join(this.dir, f), "utf8"); } catch { /* gone meanwhile */ }
       const { code, strings } = lex(text, f.endsWith(".java"));
       s = { text, code, strings, line: liner(text), lines: null, imports: f.endsWith(".java") ? [] : [...code.matchAll(/^\s*(?:import|export)\b[^;'"`=()]*?\bfrom\s*['"][^'"]*['"]/gm)].map((m) => [m.index, m.index + m[0].length]) };
       this.cache.set(f, s); if (this.cache.size > 1500) this.cache.delete(this.cache.keys().next().value);
@@ -246,10 +246,11 @@ export async function openRepos(root, plan, { timeoutMs = 90_000, onProgress = (
   for (const x of list) {
     if (Date.now() > end) { partial = true; notes.push(`${x.name}: non ancora letto`); continue; }
     try {
-      const ix = await updateIndex(root, x.dir, { deadline: t0 + timeoutMs * 0.8, onProgress: (p) => onProgress({ repo: x.name, ...p }) });
+      const v = plan?.versions?.[x.name], texts = v && new Map([...(v.gone ?? []).map((f) => [f, null]), ...(await filesAt(x.dir, v.head, v.files))]); // the files of a pull request, in its version
+      const read = await updateIndex(root, x.dir, { deadline: t0 + timeoutMs * 0.8, onProgress: (p) => onProgress({ repo: x.name, ...p }) }), ix = texts ? withTexts(read, texts) : read;
       total += ix.total; missing += ix.missing; if (ix.missing) notes.push(`${x.name}: letti ${ix.total - ix.missing} file su ${ix.total}, continuo la prossima volta`);
       if (ix.big.length) notes.push(`${x.name}: ${ix.big.length === 1 ? "un file troppo grande saltato" : `${ix.big.length} file troppo grandi saltati`} (${ix.big.slice(0, 2).join(", ")})`);
-      repos.push(new Repo(x.name, x.dir, ix, x.mine ? (plan.todos ?? []).filter((t) => t.repo === x.name).flatMap((t) => t.allowedFiles ?? []) : null));
+      repos.push(new Repo(x.name, x.dir, ix, x.mine ? (plan.todos ?? []).filter((t) => t.repo === x.name).flatMap((t) => t.allowedFiles ?? []) : null, texts));
     } catch (err) { notes.push(`${x.name}: non analizzato (${clip(err.message, 80)})`); partial = true; }
   }
   onProgress({ phase: "trace" });
@@ -316,7 +317,7 @@ function targetsOf(plan, state, cx) {
   }
   return { targets: out, skipped };
 }
-const statusOf = (r, f) => (r.inPlan && matchesAny(f, r.globs) ? "in" : "out");
+export const statusOf = (r, f) => (r.inPlan && (r.exact.has(f) || matchesAny(f, r.wild)) ? "in" : "out");
 function summary(points) { const n = (s) => points.filter((p) => p.status === s).length; return { in: n("in"), out: n("out"), check: n("check") }; }
 const label = (f, n) => (n === "default" || !n ? path.posix.basename(f).replace(/\.\w+$/, "") : n);
 

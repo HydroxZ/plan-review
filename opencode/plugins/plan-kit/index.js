@@ -567,6 +567,8 @@ export default {
       add("plan_review", "Send the review: once, with everything. It is saved on the user's page, nothing goes to Azure.",
         {
           summary: { type: "string", description: "What the pull request does and whether it holds, 1-3 plain sentences" },
+          why: { type: "string", description: "Why it exists, one plain sentence, only if somebody wrote it. Leave it out otherwise" },
+          draw: { type: "string", description: "The change in a few lines of plain text, at most 12 lines of 84 characters" },
           criteria: { type: "array", items: { type: "object", properties: { text: { type: "string" }, status: { type: "string", enum: ["ok", "missing", "unclear"] }, note: { type: "string" }, ...PLACE }, required: ["text", "status"] } },
           notes: { type: "array", items: { type: "object", properties: { kind: { type: "string", enum: ["fix", "ask", "idea"] }, title: { type: "string" }, text: { type: "string" }, comment: { type: "string" }, ...PLACE }, required: ["kind", "title", "text", "comment"] } },
           fixed: { type: "array", items: { type: "string" } },

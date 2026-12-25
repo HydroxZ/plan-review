@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { bus, loadPlan, loadState } from "./store.mjs";
-import { analyse, blastPlan, blastKey, loadBlast } from "./blast.mjs";
+import { blastPlan, blastKey, loadBlast } from "./blast.mjs";
 import { which } from "./util.mjs";
 
 const WORKER = path.join(path.dirname(fileURLToPath(import.meta.url)), "blast-worker.mjs");
@@ -16,9 +16,10 @@ const nodeBin = async () => (node ??= /^node(\.exe)?$/i.test(path.basename(proce
 // what: a plan id or { targets }. → the result, or throws; never later than timeoutMs + 15 s.
 async function work(root, what, timeoutMs, job) {
   const bin = await nodeBin(), onProgress = (p) => { job.progress = p; if (job.id) bus.emit("blast", { id: job.id, ...p }); };
-  if (!bin || !fs.existsSync(WORKER)) return typeof what === "string" ? await blastPlan(root, what, { timeoutMs, onProgress }) : what.code ? await (await import("./places.mjs")).codeAnswer(root, what, { timeoutMs, onProgress }) : what.contract ? await (await import("./contract.mjs")).contractOf(root, what.contract, { timeoutMs, onProgress }) : await analyse({ root, query: what, plan: what.scope, timeoutMs, onProgress }); // no node on this PC: here, in small slices
+  if (!bin || !fs.existsSync(WORKER)) return typeof what === "string" ? await blastPlan(root, what, { timeoutMs, onProgress }) : what.code ? await (await import("./places.mjs")).codeAnswer(root, what, { timeoutMs, onProgress }) : what.contract ? await (await import("./contract.mjs")).contractOf(root, what.contract, { timeoutMs, onProgress }) : await (await import("./contract.mjs")).aroundScope(root, what, { timeoutMs, onProgress }); // no node on this PC: here, in small slices
   return await new Promise((resolve, reject) => {
-    const child = job.child = spawn(bin, ["--max-old-space-size=2048", WORKER, root, typeof what === "string" ? what : JSON.stringify(what), String(timeoutMs)], { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+    const child = job.child = spawn(bin, ["--max-old-space-size=2048", WORKER, root, typeof what === "string" ? what : "-", String(timeoutMs)], { windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
+    child.stdin.on("error", () => {}); child.stdin.end(typeof what === "string" ? "" : JSON.stringify(what));
     let buf = "", err = "", out = null, failed = null;
     const timer = setTimeout(() => { failed = "tempo scaduto"; child.kill("SIGKILL"); }, timeoutMs + 15_000);
     child.stdout.setEncoding("utf8"); child.stderr.setEncoding("utf8");

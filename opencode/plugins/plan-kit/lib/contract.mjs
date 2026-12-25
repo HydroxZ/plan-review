@@ -7,9 +7,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { loadPlan, loadState, updateState } from "./store.mjs";
 import { git } from "./git.mjs";
-import { matchesAny, now } from "./util.mjs";
+import { now } from "./util.mjs";
 import { lex, liner, isTest } from "./codeindex.mjs";
-import { openRepos, assemblersOf, carriers, endsOf, segments, samePath, expand, serverText } from "./blast.mjs";
+import { analyse, openRepos, statusOf, assemblersOf, carriers, endsOf, segments, samePath, expand, serverText } from "./blast.mjs";
 import { askBlast, waitBlast } from "./blast-run.mjs";
 import { Zod, pieces, close } from "./zod.mjs";
 import { typeFor } from "./assembler.mjs";
@@ -96,14 +96,14 @@ export async function compareContract(root, plan, state, { timeoutMs = 60_000, o
   // Which lines the plan has written: a difference there is its own, elsewhere it was there before
   const lines = new Map(), written = async (r, f) => {
     const k = `${r.name}|${f}`; if (lines.has(k)) return lines.get(k);
-    const from = state?.execution?.repos?.[r.name]?.base, res = { on: new Set(), gone: "" }; lines.set(k, res); if (!from) return res;
-    const d = await git(r.dir, ["diff", "-U0", "--no-color", "--no-ext-diff", from, "--", f]); if (d.code !== 0) return res;
+    const v = plan.versions?.[r.name], from = v?.base ?? state?.execution?.repos?.[r.name]?.base, res = { on: new Set(), gone: "" }; lines.set(k, res); if (!from) return res;
+    const d = await git(r.dir, ["diff", "-U0", "--no-color", "--no-ext-diff", from, ...(v ? [v.head] : []), "--", f]); if (d.code !== 0) return res;
     for (const l of d.out.split("\n")) { const m = l.match(/^@@ -\S+ \+(\d+)(?:,(\d+))? @@/); if (m) for (let i = 0; i < Number(m[2] ?? 1); i++) res.on.add(Number(m[1]) + i); else if (l[0] === "-" && l[1] !== "-") res.gone += `${l.slice(1)}\n`; }
     return res;
   };
   const param = plan.template?.params?.field, texts = (plan.contracts ?? []).map((c) => c.body ?? "").join("\n");
   const named = (n) => n === param || new RegExp(`(^|[^\\w])${n.replace(/[^\w]/g, "")}([^\\w]|$)`).test(texts);
-  const inPlan = (r, f) => r.inPlan && matchesAny(f, r.globs);
+  const inPlan = (r, f) => statusOf(r, f) === "in";
 
   // The DTOs to look at: those the plan touches, and those read by a schema the plan touches
   const DTO = /(Dto|DTO|Request|Response|VO|Resource)$/, dtos = new Map(), addDto = (n) => { if (dtos.has(n)) return; const at = (cx.types.get(n) ?? []).find((x) => !isTest(x.f) && inPlan(x.r, x.f)), t = typeOf(n, at?.r ?? null, at?.f ?? ""); if (t && t.kind !== "enum" && !t.abstract) dtos.set(n, t); };
@@ -271,3 +271,9 @@ export const formatContract = (r) => !r ? "Confronto ancora in corso: lo trovi n
     : [`${r.open} ${r.open === 1 ? "differenza" : "differenze"} sui campi del piano, ${r.others} su altri campi${r.partial ? " (lettura incompleta)" : ""}`,
       ...r.seen.map((p) => `· ${p.be} ↔ ${p.fe} (${p.for}${p.call ? `, ${p.call}` : ""})`), ...(r.alone.length ? [`· senza schema: ${r.alone.join(", ")}`] : []),
       ...r.rows.filter((x) => x.diff).slice(0, 30).map((x) => `- ${x.planned ? "" : "(fuori piano) "}${x.fe} ↔ ${x.be}: ${x.diff}${x.fix ? ` → ${x.fix}` : ""}${(x.right ?? x.left) ? ` [${(x.right ?? x.left).file}:${(x.right ?? x.left).line}]` : ""}`)].join("\n");
+// A pull request, or two of the same task: who uses what they change, and whether the two sides still agree.
+export async function aroundScope(root, q, { timeoutMs, onProgress } = {}) {
+  const res = await analyse({ root, query: q, plan: q.scope, timeoutMs, onProgress });
+  if (q.mirror) try { res.mirror = await compareContract(root, q.scope, null, { timeoutMs }); } catch (err) { res.notes.push(`il confronto tra backend e frontend non è riuscito (${String(err?.message ?? err).slice(0, 80)})`); }
+  return res;
+}

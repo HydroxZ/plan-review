@@ -8,15 +8,15 @@ import { clip } from "./util.mjs";
 import { tokens } from "./words.mjs";
 
 const KEEP = ["msg", "state", "const", "field", "role", "method"], TEST = /(^|\/)(src\/(test|it)|__tests__|e2e|cypress|mocks?)\/|\.(test|spec|stories)\.|(Test|Tests|IT)\.java$/;
-const facts = (text, f) => { if (!text || TEST.test(f)) return []; try { return (readFile(text, f).r ?? []).filter((x) => KEEP.includes(x.k) && x.c !== "optional"); } catch { return []; } };
+export const rulesIn = (text, f) => { if (!text || TEST.test(f)) return []; try { return (readFile(text, f).r ?? []).filter((x) => KEEP.includes(x.k) && x.c !== "optional"); } catch { return []; } };
 const words = (s) => tokens(String(s ?? "").replace(/…/g, " ")).join(" "), flat = (s) => String(s ?? "").replace(/[\s()]+/g, "").toLowerCase();
 const keyOf = (x) => (x.k === "msg" ? `m|${words(x.t || x.m)}` : x.k === "state" ? `s|${x.v}` : x.k === "const" ? `c|${x.n0 ?? x.t}` : x.k === "field" ? `f|${x.e}|${x.f}|${x.c}|${x.s ?? ""}` : x.k === "role" ? `r|${x.e}|${x.fn ?? ""}` : `y|${x.fn}`);
 const told = (x) => (x.k === "msg" ? x.t || x.m : x.k === "state" ? `da ${x.v} si passa a ${x.to.join(", ") || "nessun altro stato"}` : x.k === "const" ? `${x.t}: ${x.v}` : x.k === "field" ? x.t || `«${x.f}» ${{ required: "obbligatorio", max: `al massimo ${x.v} caratteri`, min: `almeno ${x.v} caratteri`, from: `da ${x.v} in su`, to: `fino a ${x.v}`, unique: "unico", pattern: "con un formato fisso" }[x.c] ?? x.c}` : x.k === "role" ? `può farlo solo chi ha ${x.t}` : x.t);
 const value = (x) => (x.k === "msg" || x.k === "method" ? flat(x.w) : x.k === "state" ? [...x.to].sort().join() : x.k === "role" ? flat(x.t) : `${x.v ?? ""}`);
 
-// files: [{ path, before, after }], texts · → [{ how: "gone" | "changed", text, was, now, file, line }] (line: in the new version, null when gone)
+// files: [{ path, before, after }], texts, or a and b already read by rulesIn · → [{ how: "gone" | "changed", text, was, now, file, line }] (line: in the new version, null when gone)
 export function rulesDelta(files) {
-  const all = files.map((f) => ({ f, a: facts(f.before, f.path), b: facts(f.after, f.path) })), left = new Set(all.flatMap(({ b }) => b.map(keyOf))), out = [], seen = new Set();
+  const all = files.map((f) => ({ f, a: f.a ?? rulesIn(f.before, f.path), b: f.b ?? rulesIn(f.after, f.path) })), left = new Set(all.flatMap(({ b }) => b.map(keyOf))), out = [], seen = new Set();
   for (const { f, a, b } of all) {
     const now = new Map(), was = new Map(); for (const x of b) now.set(keyOf(x), [...(now.get(keyOf(x)) ?? []), x]); for (const x of a) was.set(keyOf(x), [...(was.get(keyOf(x)) ?? []), x]);
     for (const [k, list] of was) {

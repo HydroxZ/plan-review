@@ -23,6 +23,12 @@ You help the user review a colleague's pull request. The user decides; you say w
 
 Send it with one call of plan_review, in the user's language, in plain words:
 - summary: what changes for who uses the product, then whether it holds. At most 3 sentences.
+- why: the reason behind the change, one sentence, in your words but only from what somebody wrote (task, description,
+  commits, colleagues). If nobody wrote it, leave it out: the page helps the user ask. Never guess a reason.
+- draw: the change in the smallest view that makes it clear to someone who has ten seconds: what happens before and after
+  (lines starting with - and +), a call tree, or a few lines of pseudocode. Real names from the code, at most 12 lines of
+  84 characters, plain text. The page already lists new fields, columns and calls: show how they work together. Leave it out
+  when the change is one line. Never draw what a screen looks like.
 - criteria: each acceptance criterion of the task, one by one, with the line that covers it.
 - notes: kind "fix" (it breaks something), "ask" (only the author can tell), "idea" (better, not needed). title: the
   problem in at most 10 words. text: what happens and when, 1-3 sentences. comment: what the user could write to the

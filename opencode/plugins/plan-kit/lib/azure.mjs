@@ -12,6 +12,7 @@ import os from "node:os";
 import path from "node:path";
 import { sh, clip, tail } from "./util.mjs";
 
+const textLines = (h) => String(h ?? "").replace(/\s+/g, " ").replace(/<br\s*\/?>|<\/(p|div|li|tr|h\d)>/gi, "\n").split("\n").map(stripHtml).filter(Boolean).join("\n"); // a list stays a list
 const stripHtml = (h) => String(h ?? "").replace(/<br\s*\/?>/gi, " ").replace(/<\/(p|div|li)>/gi, " ").replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/\s+/g, " ").trim();
 const cleanComment = (s) => String(s ?? "").replace(/@<[^>]+>/g, "@…").replace(/!\[[^\]]*\]\([^)]*\)/g, "").replace(/```[\s\S]*?```/g, "[codice]").replace(/\s+/g, " ").trim();
 const SYSTEM_TEXT = /^(.{0,60}\b(voted|ha votato|updated the pull request|ha aggiornato la pull request|joined as a reviewer|set auto-complete|changed the target branch|marked the pull request|policy)\b)/i;
@@ -33,8 +34,10 @@ export function normWorkItem(cfg, w) {
   return {
     id: Number(w.id ?? get("System.Id")), type: get("System.WorkItemType") ?? null, title: clip(get("System.Title") ?? "", 160),
     state: get("System.State") ?? null, tags: get("System.Tags") ?? "", description: clip(stripHtml(get("System.Description")), 300),
-    acceptance: stripHtml(get("Microsoft.VSTS.Common.AcceptanceCriteria")), descriptionFull: stripHtml(get("System.Description")),
+    acceptance: textLines(get("Microsoft.VSTS.Common.AcceptanceCriteria")), descriptionFull: textLines(get("System.Description")),
     children: (w.relations ?? []).filter((x) => x.rel === "System.LinkTypes.Hierarchy-Forward").map((x) => Number(String(x.url).split("/").pop())),
+    parent: Number(String((w.relations ?? []).find((x) => x.rel === "System.LinkTypes.Hierarchy-Reverse")?.url ?? "").split("/").pop()) || null,
+    prs: (w.relations ?? []).map((x) => String(x.url ?? "").match(/^vstfs:\/\/\/Git\/PullRequestId\/.*?(?:%2F|\/)(\d+)$/i)?.[1]).filter(Boolean).map(Number),
     url: wiUrl(cfg, Number(w.id ?? get("System.Id"))),
   };
 }

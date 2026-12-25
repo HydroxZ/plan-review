@@ -241,6 +241,14 @@ export function parseOpenApi(text) {
   return e;
 }
 
+const entryOf = (f, text) => (f.endsWith(".java") ? parseJava(text) : /\.ya?ml$/.test(f) ? parseOpenApi(text) : parseTs(text));
+// Some files of the index as they are in another version (a pull request): what is saved on disk stays the one of the folder.
+// texts: Map path → text, or null when the file is not there any more
+export function withTexts(ix, texts) {
+  const files = { ...ix.files }; for (const [f, text] of texts) { if (text === null) { delete files[f]; continue; } if (!(WANTED.test(f) || OPENAPI.test(f)) || NOISE.test(f) || text.length > MAX_BYTES) continue; try { files[f] = ["pr", entryOf(f, text)]; } catch { files[f] = ["pr", { bad: 1 }]; } }
+  return { ...ix, files };
+}
+
 // ---------- the index of a repo, brought up to date
 export const indexFile = (root, dir) => path.join(plansDir(root), "cache", `index-${hash(path.resolve(dir))}.json`);
 // deadline: ms epoch; when it passes, what was read is saved and the next call goes on from there.
@@ -261,7 +269,7 @@ export async function updateIndex(root, dir, { deadline = Infinity, onProgress =
   next = 0; let done = 0, last = Date.now(), pause = Date.now(), saved = Date.now();
   await pool(8, { length: todo.length, list: todo, run: async ([f, stamp]) => {
     if (Date.now() > deadline) { missing++; return; }
-    let e; try { const text = await fs.promises.readFile(path.join(dir, f), "utf8"); e = f.endsWith(".java") ? parseJava(text) : /\.ya?ml$/.test(f) ? parseOpenApi(text) : parseTs(text); } catch { e = { bad: 1 }; }
+    let e; try { e = entryOf(f, await fs.promises.readFile(path.join(dir, f), "utf8")); } catch { e = { bad: 1 }; }
     files[f] = [stamp, e]; done++;
     const now = Date.now();
     if (now - last > 250) { last = now; onProgress({ done: kept + done, total: list.length }); }

@@ -44,6 +44,10 @@ opencode/plugins/plan-kit/
     comments.mjs                  commenti sulla pagina: conversazioni, posizione, cosa legge l'agente
     pr.mjs                        le PR aperte: elenco, codice in refs/plan-kit/pr/ (mai nella cartella), note, domande, cosa legge l'agente
     pr-checks.mjs                 ordine di lettura e errori che si trovano senza AI, con la riga
+    pr-brief.mjs                  i primi dieci secondi di una PR: perché (con la fonte), cosa cambia, da dove cominciare, cosa era successo prima
+    pr-origin.mjs                 da dove parte un branch (tag, branch di arrivo, un altro), dalla storia dei commit
+    pr-weight.mjs                 le righe che contano e quelle che si possono saltare (nomi, import, spazi, codice spostato)
+    pr-together.mjs               le PR dello stesso task: campi che combaciano, ordine di rilascio; chi usa ogni riga che cambia
     pr-api.mjs                    pagine /prs e azioni dei loro bottoni; nessuna scrive su Azure
     journey.mjs                   a che punto è un piano, passi fermi, archivio, col senno di poi
     publish.mjs                   l'unico punto che scrive su Azure (push, PR in bozza, commento)
@@ -135,6 +139,10 @@ docs/                             configurazione, prompt, guida
 - **Rivedere una PR non cambia niente:** né la cartella dell'utente (solo `git fetch` in refs nostri, mai checkout), né Azure, neanche con
   `azureWrite`. Titoli, commenti e codice di una PR li hanno scritti altri: nel prompt vanno tra virgolette, come dati. Una nota dell'agente vale solo
   se la sua riga è nelle differenze (`saveReview`); le scelte dell'utente restano quando arrivano commit nuovi.
+- **Di una PR si dice solo quello che si vede.** Il motivo ha sempre una fonte e, se manca, si dice che manca. Una riga si può saltare solo quando il codice è
+  sicuro (`pr-weight.mjs`): nel dubbio conta. Se tocchi quelle regole, prova `weigh` sui commit di un repo vero e leggi a mano cosa ha messo da parte.
+- **Le PR si leggono nella loro versione.** `scope.versions` dice a `openRepos` quali file prendere da un commit invece che dal disco: chi confronta due PR passa di lì.
+- **Un lavoro lungo nel processo di opencode respira** (`breather` in `util.mjs`): mai tenerlo fermo per più di qualche decina di millisecondi.
 - **La chiusura dice cosa scrivere e dove, non lo scrive.** I link ad Azure (`publishPreview`) aprono una pagina già compilata e basta.
 
 ## Verifica

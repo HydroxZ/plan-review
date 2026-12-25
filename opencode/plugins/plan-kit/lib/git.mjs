@@ -14,6 +14,20 @@ export function git(cwd, args, { env, timeoutMs } = {}) {
   });
 }
 
+// Many files as they are in a commit, in one go and without touching the folder: → Map path → text. What is not there is left out.
+export function filesAt(cwd, ref, files, { timeoutMs = 60_000 } = {}) {
+  return new Promise((resolve) => {
+    const out = new Map(), list = files.filter((f) => !/[\n\0]/.test(f)); if (!list.length) return resolve(out);
+    const child = spawn("git", ["cat-file", "--batch"], { cwd, timeout: timeoutMs }), parts = []; child.stdout.on("data", (d) => parts.push(d)); child.stderr.resume(); child.stdin.on("error", () => {}); child.on("error", () => resolve(out));
+    child.on("close", () => {
+      const buf = Buffer.concat(parts); let p = 0;
+      for (const f of list) { const e = buf.indexOf(10, p); if (e < 0) break; const m = buf.toString("utf8", p, e).match(/ (\w+) (\d+)$/); p = e + 1; if (!m || m[1] === "missing") continue; const n = Number(m[2]); if (m[1] === "blob") out.set(f, buf.toString("utf8", p, p + n)); p += n + 1; }
+      resolve(out);
+    });
+    child.stdin.end(list.map((f) => `${ref}:${f}\n`).join(""));
+  });
+}
+
 async function must(cwd, args) {
   const r = await git(cwd, args);
   if (r.code !== 0) throw new Error(`git ${args.join(" ")} (${cwd}): ${r.err || r.out}`);

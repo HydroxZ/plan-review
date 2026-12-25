@@ -20,15 +20,20 @@ export function markTried(root, id, list) {
   for (const t of list) { const k = sketchKey(plan, t); if (all[t.id]?.key !== k) all[t.id] = { ...all[t.id], tried: k }; }
   writeJson(sketchFile(root, id), all);
 }
+// A drawing is a few lines of plain text: → { draw, wrong }
+export function cleanDraw(text) {
+  const draw = String(text ?? "").replace(/^\s*```.*\n?|\n?```\s*$/g, "").replace(/\t/g, "  ").replace(/\r/g, "").replace(/^\n+|\s+$/g, ""), rows = draw.split("\n");
+  const wrong = /^(graph|flowchart|sequenceDiagram|stateDiagram|classDiagram)\b|^\s*<(!doctype|html|body|svg|table|div)\b/i.test(draw) ? "plain text only, no Mermaid and no HTML" : rows.length > LINES || rows.some((r) => r.length > WIDTH) ? `at most ${LINES} lines of ${WIDTH} characters` : null;
+  return { draw, wrong };
+}
 // items: [{ todo, say, draw }] → { saved, errors }
 export function saveSketches(root, id, items) {
   const plan = loadPlan(root, id), all = loadSketches(root, id), errors = [], saved = [];
   for (const x of items ?? []) {
     const t = (plan.todos ?? []).find((y) => y.id === x.todo); if (!t) { errors.push(`${x.todo}: no such todo`); continue; }
-    const draw = String(x.draw ?? "").replace(/^\s*```.*\n?|\n?```\s*$/g, "").replace(/\t/g, "  ").replace(/\r/g, "").replace(/^\n+|\s+$/g, ""), rows = draw.split("\n"), say = String(x.say ?? "").trim();
+    const { draw, wrong } = cleanDraw(x.draw), say = String(x.say ?? "").trim();
     if (!say || !draw) errors.push(`${t.id}: say and draw are both needed`);
-    else if (/^(graph|flowchart|sequenceDiagram|stateDiagram|classDiagram)\b|<\/?[a-z]+[ >]/i.test(draw)) errors.push(`${t.id}: plain text only, no Mermaid and no HTML`);
-    else if (rows.length > LINES || rows.some((r) => r.length > WIDTH)) errors.push(`${t.id}: at most ${LINES} lines of ${WIDTH} characters`);
+    else if (wrong) errors.push(`${t.id}: ${wrong}`);
     else { all[t.id] = { key: sketchKey(plan, t), say: say.length > 160 ? `${say.slice(0, 159)}…` : say, draw, at: now() }; saved.push(t.id); }
   }
   writeJson(sketchFile(root, id), all); return { saved, errors };

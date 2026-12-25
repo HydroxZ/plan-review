@@ -126,14 +126,24 @@ basta**: i commenti li copi e li incolli tu.
 L'elenco divide le PR in «Aspettano te», «Di altri» e «Le tue». Se apri una PR dall'elenco vedi subito il codice, senza usare token; l'agente la legge quando
 premi **«Leggila»**. Con `/plan pr 1234` comincia da solo.
 
-- **Codice.** I file sono nell'ordine in cui conviene leggerli: database, dati che viaggiano, logica, chiamate, schermate, test. I generati
-  (`package-lock.json`, minificati) stanno in fondo. Clicchi un file e lo vedi con le note accanto alla loro riga; «Visto, avanti» (tasto `V`)
-  lo segna e passa al prossimo. «Tutto il file» mostra anche quello che non cambia.
+- **In breve.** È la prima cosa che vedi, senza usare token:
+  - **perché** esiste, preso dalla descrizione, dal task o dai commit, sempre con la fonte. Se non l'ha scritto nessuno lo dice, e un bottone
+    prepara la domanda per chi l'ha aperta;
+  - **cosa cambia**: colonne, campi, chiamate, permessi, regole e schermate, cliccabili. Se la fai leggere all'agente aggiunge uno schizzo di poche righe;
+  - **cosa può rompere**, e chi usa quello che cambia fuori da questa PR, frontend compreso;
+  - **da dove cominciare**: i file che contano di più, e quanti cambiano solo nomi, import o spazi;
+  - **da dove parte il branch**: «Parte da main, 5 commit dopo il tag v2.3.0», «Parte dal tag v2.3.0», oppure da un altro branch. In quel caso c'è
+    anche un avviso, perché con il merge arrivano pure quei commit;
+  - **le altre PR dello stesso task**: i campi che combaciano e quelli no, e quale rilasciare prima;
+  - **cosa era successo in lavori simili**: cosa vi avevano chiesto in review e cosa si era dovuto correggere dopo;
+  - se fa quello che chiede il task, criterio per criterio, e cosa hanno già scritto i colleghi.
+- **Codice.** I file sono nell'ordine in cui conviene leggerli: database, dati che viaggiano, logica, chiamate, schermate, test. In fondo quelli che
+  cambiano solo nomi, import, commenti o spazi, e i generati. Clicchi un file e lo vedi con le note accanto alla loro riga; «Visto, avanti» (tasto `V`)
+  lo segna e passa al prossimo. «Tutto il file» mostra anche quello che non cambia. In grigio le righe che non contano.
+- **Chi lo usa, accanto alla riga.** «sapCode: usato in 4 punti, uno fuori da questa PR»: clicchi e vedi quali, con il link per aprirli.
 - **Le note.** Ognuna è «Da sistemare», «Da chiedere» o «Un'idea», con la riga e il commento già scritto. **Tieni il commento** (`T`) o **Lascia stare**
   (`X`) e arriva la prossima; `N` le scorre.
 - **Chiedi.** Scrivi nel campo, o clicca il numero di una riga per parlare di quella. «Tienilo come commento mio» lo aggiunge ai tuoi.
-- **Contesto.** Se fa quello che chiede il task, criterio per criterio; chi altro usa quello che cambia, anche nell'altro repo; cosa hanno già
-  scritto i colleghi.
 - **Commenti.** I testi che hai tenuto: li ritocchi, li copi uno per uno o tutti insieme, e un link apre la PR su Azure.
 
 Se arrivano commit nuovi la pagina lo dice: l'agente rilegge **solo le novità** e segna le note risolte. I file cambiati tornano da vedere, le tue
@@ -141,11 +151,18 @@ scelte restano.
 
 **Cosa trova il codice, senza AI:** un changeset Liquibase già pubblicato che viene cambiato; una colonna nuova obbligatoria senza un valore di partenza; un campo o
 una chiamata che spariscono, cambiano tipo o diventano obbligatori mentre qualcuno li usa ancora; conflitti rimasti, `.only`, `debugger`, test spenti,
-stampe, password scritte nel codice; molta logica nuova senza test; una regola di business confermata che cambia.
+stampe, password scritte nel codice; molta logica nuova senza test; una regola di business confermata che cambia; un campo che non combacia tra il DTO
+Java e lo schema zod; un branch che porta con sé i commit di un altro.
+
+**Due PR insieme.** Le PR dello stesso task si riconoscono dai collegamenti del task, dal numero nel titolo o nel branch, o dal nome uguale del branch. Il
+confronto legge i file **come sono nelle due PR**, non quelli sul tuo PC.
+
+**Cosa non può sapere.** Git non scrive da dove nasce un branch: si ricava dai commit. Se un tag e main erano sullo stesso commit li dice tutti e due. Una
+rinomina conta come tale solo se cambia anche dove il nome è dichiarato: nel dubbio la riga resta tra quelle da leggere.
 
 **La tua cartella non si tocca.** Il codice della PR si scarica con `git fetch` in un posto a parte (`refs/plan-kit/pr/…`): branch, file e modifiche
-in corso restano come sono. Per questo «Apri in IntelliJ» apre il file che hai sul PC, che può essere diverso da quello della PR. «Chi altro usa»
-cerca nei repo come li hai adesso: se l'altro repo è vecchio, aggiornalo.
+in corso restano come sono. Per questo «Apri in IntelliJ» apre il file che hai sul PC, che può essere diverso da quello della PR. Per tutto quello che
+le PR non toccano, la ricerca usa i repo come li hai adesso: se l'altro repo è vecchio, aggiornalo.
 
 Le revisioni stanno in `.plans/prs/`, che si esclude da solo da git. Il codice di una PR chiusa si toglie dopo due settimane.
 
