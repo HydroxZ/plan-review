@@ -90,4 +90,9 @@ fs.existsSync(conf) ? ok(`opzioni in ${conf}`) : warn(`nessun ${path.join(".plan
 console.log("\nProssimi passi:");
 console.log(`  1. cd "${target}"`);
 console.log(`  2. node .opencode${path.sep}plugins${path.sep}plan-kit${path.sep}test${path.sep}e2e.test.mjs     (deve finire con TUTTO OK)`);
-console.log(`  3. apri opencode in "${target}" e lancia /plan calibra`);
+// Quello che è già stato scaricato resta dov'era: installare di nuovo cambia solo i file di plan-kit.
+const had = (f) => fs.existsSync(path.join(target, ".plans", f)), memory = path.join(process.env.PLAN_KIT_HOME ?? path.join(home, ".plan-kit")), kept = [had("stack.json") && "profilo dei repo", had("team.json") && "convenzioni del team", had("history.json") && "storico"].filter(Boolean), azure = fs.existsSync(memory) && fs.readdirSync(memory).some((f) => f.startsWith("azure-"));
+if (had("stack.json") && had("history.json")) {
+  console.log(`  3. riavvia opencode in "${target}". Non serve calibrare di nuovo: ${kept.join(", ")} ${kept.length > 1 ? "ci sono" : "c'è"} già.`);
+  console.log("     /plan calibra, se lo lanci, scarica solo le novità.");
+} else console.log(`  3. apri opencode in "${target}" e lancia /plan calibra${azure ? " (task e PR già scaricati non si riscaricano)" : ""}`);

@@ -240,6 +240,7 @@ locale all'inizio, oppure versionarlo in un piccolo repo "planning". Da escluder
 .plans/*/plan.html
 .plans/*/feedback.json
 .plans/*/similar.json
+.plans/*/domain.json
 .plans/*/shots/
 .plans/*/closing/
 .plans/history.json
@@ -254,6 +255,10 @@ già realizzate.
 
 `history.json` e `similar.json` contengono titoli di PR e commenti di review e si ricostruiscono: meglio non
 committarli.
+
+Fuori dai repo, nella tua cartella utente, c'è `.plan-kit` (`C:\Users\<nome>\.plan-kit`): la chiave della pagina locale e quello che Azure ha già risposto
+(titoli e testi dei task, PR, commenti di review), un file per progetto. Serve a non riscaricarlo quando reinstalli o cambi cartella. Per ripartire da zero
+cancella i file `azure-*.json`.
 
 ## 7. Verifica
 

@@ -44,7 +44,7 @@ export function stepText(packet) {
 }
 
 // First message of a repo session: shared context once, the list, and the first todo.
-export function unitPrompt(plan, repo, todoIds, { cwd, example, versions, team, lessons, business } = {}) {
+export function unitPrompt(plan, repo, todoIds, { cwd, example, versions, team, lessons, business, found } = {}) {
   const packets = todoIds.map((id) => buildPacket(plan, id));
   const decisions = new Map(), contracts = new Map(), acceptance = new Map();
   for (const p of packets) {
@@ -67,6 +67,7 @@ export function unitPrompt(plan, repo, todoIds, { cwd, example, versions, team, 
   if (team) L.push(`\n## Team conventions (follow them)\n${team}`);
   if (lessons?.length) L.push(`\n## Reviewers asked for these on similar past changes (get them right first time)\n${lessons.map((x) => `- ${x}`).join("\n")}`);
   if (business?.length) L.push(`\n## Business rules confirmed by the team (never break them)\n${business.map((x) => `- ${x}`).join("\n")}`);
+  if (found?.length) L.push(`\n## Rules already in the code about this (keep them true; change one only if your todo or a decision says so)\n${found.map((x) => `- ${x}`).join("\n")}`);
   if (versions && Object.keys(versions).length) L.push(`\n## Versions in this repo (write code for these, not for what you remember)\n${Object.entries(versions).map(([k, v]) => `${k} ${v}`).join(" · ")}`);
   if (example) L.push(`\n## Reference: how this team did the same kind of change\n${example}`);
   L.push(`\n## Your todos, in this order\n${packets.map((p) => `- ${p.todo}: ${p.text}`).join("\n")}`);

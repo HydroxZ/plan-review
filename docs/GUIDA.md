@@ -42,7 +42,7 @@ Il comando è uno solo. Da solo mostra tutti i piani; il resto lo capisce da que
 | `/plan calibra` | Una volta all'inizio: legge i repo e impara come lavora il team |
 
 Il resto si fa dalla pagina. Per chi preferisce scrivere: `/plan 4821 esegui [T2,T3]`, `/plan 4821 stato`,
-`/plan 4821 correggi T3 [nota]`, `/plan 4821 testi`, `/plan legacy <Entità>`, `/plan impara`, `/plan drift [base]`.
+`/plan 4821 correggi T3 [nota]`, `/plan 4821 testi`, `/plan regole <argomento>`, `/plan legacy <Entità>`, `/plan impara`, `/plan drift [base]`.
 
 ## I template
 
@@ -91,6 +91,7 @@ Non tutto è una modifica. Se scrivi una domanda, la pagina dà una **risposta**
 |---|---|
 | `/plan perché il cliente 125 ha l'email vuota?` | Il giro del dato dalla pagina alla colonna, cosa c'è nel database, chi scrive quel valore e quando |
 | `/plan come funziona lo sconto cliente?` | La regola in parole semplici, con la riga di codice di ogni punto |
+| `/plan regole Customer` | Tutte le regole che il codice ha su quell'argomento, senza AI |
 | `/plan errore quando salvo un cliente` (o incolli lo stack trace) | Gli errori nei log di Dynatrace, la riga del vostro codice, l'ultima modifica di quella riga, i ticket simili |
 | `/plan mi serve un elenco dei clienti attivi senza email` | La query, quante righe sono, e il bottone «Crea l'Excel» |
 | `/plan la ricerca fatture è lenta` | Come il database legge le tabelle, quali indici ci sono, quale provare |
@@ -188,41 +189,80 @@ il template non copre, e che voi toccate sempre (la spec OpenAPI, i mock MSW...)
 aggiunto in automatico ai file consentiti della voce principale del repo in ogni piano futuro.
 
 Le correzioni a mano vanno in `repos.<nome>.overrides` di `stack.json`: una nuova scansione non le tocca.
-Rilancia il comando quando cambiano le convenzioni: `team.json` si può anche modificare a mano.
+Quando cambiano le convenzioni `team.json` si può modificare a mano, oppure `/plan calibra` con una nota («/plan calibra: ora usiamo MapStruct»).
+
+### Rilanciarla, o installare di nuovo
+
+Reinstallare plan-kit cambia solo i suoi file: quello che ha imparato sta in `.plans`, e le risposte di Azure nella tua cartella utente
+(`.plan-kit`), fuori dai repo. Quindi non si riscarica niente.
+
+- `/plan calibra` quando è già tutto fatto chiede a git e ad Azure **solo le novità**, senza AI, e ti dice quante sono.
+- Con un repo nuovo nella cartella guarda solo quello.
+- Se il download si ferma a metà, la volta dopo riparte da lì.
+- Lo storico si aggiorna anche da solo, a parte, quando fai una richiesta e l'ultima volta è stata più di 12 ore fa.
+- Per rifare tutto da zero: `/plan calibra da capo`.
 
 ## Casi simili: come il team ha già fatto la stessa cosa
 
-Il bootstrap costruisce un indice dei cambiamenti passati, `.plans/history.json` (`plan_history` lo aggiorna):
+Lo storico è un indice dei cambiamenti passati, `.plans/history.json` (`plan_history` lo aggiorna):
 - **git** (sempre): commit degli ultimi due anni di ogni repo, raggruppati per ticket (`AB#1201` nel BE e nel
-  FE diventano un caso solo), con i file toccati;
-- **Azure DevOps**: PR completate, titolo del work item e **commenti di review**. Le PR senza ticket vengono
+  FE diventano un caso solo), con i file, i nomi e i testi che hanno toccato. Un commit si legge una volta sola;
+- **Azure DevOps**: PR completate, titolo, descrizione e criteri del work item, **commenti di review**. Le PR senza ticket vengono
   collegate ai commit chiedendo ad Azure quale PR li contiene;
 - **i piani plan-kit già fatti**: scelte, decisioni, voci fallite.
 
-Ogni caso viene classificato (campo, obbligatorietà, modale, alert) dal titolo e dal codice cambiato
-(`addColumn`, `@NotBlank`, `<Modal`...).
+**Come trova quelli giusti.** Prima cerca i file di cui la richiesta parla: nel nome, nel codice e nelle etichette della pagina. Poi guarda chi li
+ha già cambiati, e quanto il titolo dice le stesse cose. Le parole italiane trovano quelle inglesi del codice («cliente» trova `Customer`), con un piccolo
+dizionario, il glossario del team e i vostri file di traduzione. Ogni caso dice quanto somiglia: **molto simile**, **simile in parte**, oppure
+**stesso tipo di modifica** quando del tema non c'è altro. Se niente somiglia abbastanza lo dice, invece di riempire l'elenco.
+
+**Cosa ne fa plan-kit**
+- **«Dai lavori simili», nel piano.** Solo quello su cui c'è qualcosa da fare: cosa avevano toccato e qui manca (con «Aggiungilo al piano»), i
+  file che cambiano quasi sempre insieme, cosa si era rotto subito dopo, cosa vi avevano chiesto in review.
+- **L'elenco completo** sta in **Storia e token**, con il motivo della somiglianza e i link a task e PR. **«Utile»** e **«Non c'entra»** valgono per questo
+  piano e per le richieste che gli somigliano.
+- **Agli agenti.** L'architect segue come avete fatto lì e spiega le differenze. I commenti di review e le correzioni arrivate dopo vanno a chi scrive il
+  codice in quel repo.
+- **Nei template, con i numeri.** Se in almeno 3 modifiche dello stesso tipo avete toccato qualcosa che il
+  template non prevede, il piano riceve una verifica: *"in 9 modifiche su 11 di questo tipo avete toccato anche
+  l'export (es. CustomerExcelExport.java). Serve anche qui?"*. Quando mancano dei parametri, la domanda mostra
+  le vostre scelte passate (*"obbligatorio solo da ora 5/6"*): è un suggerimento, non una risposta automatica.
+- **Per `team.json`.** I commenti di review che tornano spesso sono regole non scritte: il bootstrap li propone.
 
 **Da dove arrivano i dati di Azure.** Se in opencode c'è il server MCP Azure DevOps, plan-kit chiama i suoi
 strumenti dall'interno dei propri: le risposte arrivano al codice del plugin e **non passano dal modello**.
 Riconosce i nomi attuali del server Microsoft (`repo_pull_request`, `repo_pull_request_thread`,
 `wit_work_item`, `search_workitem`) e quelli delle versioni precedenti (`repo_list_pull_requests_by_repo_or_project`,
 `repo_list_pull_request_threads`, `wit_get_work_items_batch_by_ids`), con qualunque nome abbiate dato al server.
-Senza MCP usa `az`; senza nessuno dei due resta git. Le risposte di Azure restano in cache: la seconda volta si
-rilegge solo l'elenco delle PR. Organizzazione e progetto arrivano dal remote git (anche Azure DevOps Server);
+Senza MCP usa `az`; senza nessuno dei due resta git. Organizzazione e progetto arrivano dal remote git (anche Azure DevOps Server);
 per correggerli: `repos.<nome>.overrides.azure = { "url": "...", "project": "...", "repo": "..." }` in `stack.json`.
 
-**Cosa ne fa plan-kit**
-- **Nel piano.** Quando nasce un piano, i 3 casi più vicini (ricerca per parole, con il glossario del team e
-  bonus per stesso tipo e stessi file) arrivano all'architect in forma breve, più i work item che trova la
-  **ricerca testuale di Azure**, anche se più vecchi dello storico git. L'architect segue come avete fatto lì e
-  spiega le differenze. Nella pagina c'è la sezione **Casi simili** con i link a work item e PR.
-- **Agli agenti.** I commenti di review dei casi simili per quel repo arrivano nel prompt ("i revisori
-  avevano chiesto..."), così l'errore non si ripete.
-- **Nei template, con i numeri.** Se in almeno 3 modifiche dello stesso tipo avete toccato qualcosa che il
-  template non prevede, il piano riceve una verifica: *"in 9 modifiche su 11 di questo tipo avete toccato anche
-  l'export (es. CustomerExcelExport.java). Serve anche qui?"*. Quando mancano dei parametri, la domanda mostra
-  le vostre scelte passate (*"obbligatorio solo da ora 5/6"*): è un suggerimento, non una risposta automatica.
-- **Per `team.json`.** I commenti di review che tornano spesso sono regole non scritte: il bootstrap li propone.
+## Le regole del dominio, trovate nel codice
+
+Le regole di business quasi sempre ci sono già, sparse nel codice. plan-kit le legge **senza AI** e ognuna porta alla riga dov'è scritta:
+
+| Dove | Esempio |
+|---|---|
+| Quello che il codice rifiuta, con la condizione | «Un cliente chiuso non si può modificare», quando `status = CLOSED`. Il testo viene preso anche da `messages.properties`, dalle traduzioni o dall'enum degli errori |
+| Limiti | `MAX_SCONTO = 30`, `@Value("${giorni.max:60}")` |
+| Passaggi di stato | da `DRAFT` si passa solo a `ACTIVE` o `CANCELLED` |
+| Campi | `@NotBlank`, `@Size`, colonne obbligatorie o uniche, `CHECK`, schemi zod e yup, `rules` dei form |
+| Database | `RAISE EXCEPTION`, `SIGNAL SQLSTATE`, vincoli Liquibase (PostgreSQL e Db2) |
+| Pagina | pulsanti che in certi stati non si possono premere |
+| Permessi, nomi dei test, commenti che dicono «solo se», regole Semgrep, ESLint e Checkstyle che avete già | |
+
+**Nel piano** c'è «Regole che il codice ha già», con quelle che riguardano la modifica. Se lo stesso campo ha limiti diversi tra backend, pagina e database
+lo dice: «Non coincide: massimo 100 nel backend, 80 nella pagina». Con **«Falla controllare sempre»** l'agente propone una regola Semgrep o ESLint. **«Non
+c'entra»** la toglie da questo piano.
+
+**Mentre lavora.** Le regole arrivano a chi scrive il codice. A ogni passo finito si confronta il prima e il dopo: se una regola è sparita o ha cambiato condizione,
+l'agente deve rimetterla o spiegare perché. Tu lo leggi nel passo, in «Controllato» e nella descrizione della PR. Lo stesso confronto si fa **sulle PR aperte**.
+
+**`/plan regole Customer`** apre una pagina con tutte quelle su una classe, una tabella o un argomento («regole chiusura contratto»), senza usare token. Se una non è
+una regola, toglila da lì: non torna più, in nessun piano.
+
+**Cosa non vede.** Una regola sparsa su molte righe, o un calcolo senza nomi chiari, da sola non si riconosce. Per quella c'è `/plan legacy Customer`: un agente legge i
+punti rimasti e propone delle frasi, che valgono solo se le confermi.
 
 ## La pagina: a sinistra la conversazione, a destra il foglio
 
@@ -238,8 +278,8 @@ solo il foglio, comode per leggere il codice. Il tema chiaro o scuro è quello d
 opencode. Parte una sessione nuova, vedi cosa legge, e quando il piano è pronto la pagina ci passa da sola. Se manca qualcosa te lo chiede
 lì. Sotto trovi i piani: quelli che aspettano te, quelli in corso, quelli già fatti. opencode deve restare aperto.
 
-**1. Piano.** La schermata oggi e dopo, i passi numerati (ognuno si apre sul suo schizzo), e cosa deve valere alla fine: criteri,
-regole e cose da controllare, in un elenco solo. Le scelte vere arrivano come
+**1. Piano.** Cosa cambia nelle schermate, detto a parole (plan-kit non conosce i vostri componenti, quindi non li disegna), i passi numerati
+(ognuno si apre sul suo schizzo), cosa deve valere alla fine, le regole che il codice ha già e cosa insegnano i lavori simili. Le scelte vere arrivano come
 domande nella conversazione («Nei dati già salvati il codice manca. Cosa facciamo?»), con l'effetto di ogni risposta: ne premi una ed è
 fatta. Se cambi risposta il piano si aggiorna da solo, senza AI, e tiene le modifiche fatte a mano; se una non può restare, compare tra le
 cose da ricontrollare. **«Approva e parti»** si accende quando non resta niente da rispondere.
@@ -278,7 +318,8 @@ modifica tutto. Alcune note:
     Il tipo TypeScript conta solo se per quel DTO non c'è uno schema.
   - Quello che non sa leggere (`z.preprocess`, schemi costruiti a runtime) lo lascia fuori: segnala differenze, non
     dimostra che non ce ne siano. Le differenze che c'erano già prima del piano stanno a parte.
-- **Regole di business nel codice**: proposte da `/plan legacy`, arrivano agli agenti solo se premi «È una regola».
+- **Cerca un'altra regola nel codice**, in «File delicati e controlli»: scrivi un nome o un argomento. Lì ci sono anche le frasi proposte da
+  `/plan legacy`, che arrivano agli agenti solo se premi «È una regola».
 - **Token**: solo se la vostra versione di opencode li fornisce.
 
 **L'ok.** Le tue modifiche dalla pagina lo mantengono. Se un agente cambia decisioni, contratti, criteri o perimetro,
@@ -347,7 +388,7 @@ Senza pagina: `plan.mjs data <id>`, e `plan.mjs data <id> B1 risultato.txt` per 
 ## Cosa fa ogni passo, in dieci righe
 
 Nel piano ogni passo ha una frase e uno schizzo: di solito un prima e dopo, oppure chi
-chiama chi, o com'è fatto il componente. Lo stesso schizzo sta in cima al passo mentre l'agente lavora.
+chiama chi. Per una pagina sono le righe vere del file che cambiano, mai un disegno di come apparirà. Lo stesso schizzo sta in cima al passo mentre l'agente lavora.
 
 Li disegna un agente solo, tutti in una volta e in sola lettura, quando apri un piano completo e non ancora approvato. Usa la
 skill `show-me` se in opencode c'è (vedi CONFIGURAZIONE), altrimenti le stesse forme con regole sue. Non blocca niente: puoi
@@ -533,11 +574,14 @@ In `.plans/config.json` (oppure come `options` del plugin nella configurazione d
 .plans/<id>/dati/             script per correggere i dati (si riscrivono da soli)
 .plans/<id>/closing/          testi per PR e work item
 .plans/<id>/shots/            immagini dei test
-.plans/business-rules.json    regole di business trovate nel codice
+.plans/business-rules.json    regole confermate o tolte da voi (da tenere)
+.plans/similar-votes.json     «Utile» e «Non c'entra» sui casi simili (da tenere)
 .plans/<id>/blast.json        chi usa quello che cambia (si ricostruisce)
 .plans/prs/                   le revisioni delle PR aperte (tue, non si committano)
-.plans/cache/                 indice dei file dei repo per «Dove si sente» (si ricostruisce)
+.plans/cache/                 commit già letti, indice dei file, regole trovate (si ricostruisce)
 .plans/<id>/similar.json      casi simili di un piano (pagina e agenti)
+.plans/<id>/domain.json       regole del codice che riguardano il piano (si ricostruisce)
+~/.plan-kit/azure-*.json      quello che Azure ha già risposto, uno per progetto
 .plans/templates/*.json       template del team (facoltativi)
 .plans/<id>/plan.json         piano corrente
 .plans/<id>/versions/vN.json  ogni versione, mai modificata
@@ -559,7 +603,7 @@ Con `--fail-on-touch` la pipeline fallisce.
 ```
 node .opencode/plugins/plan-kit/bin/plan.mjs <comando>
   templates | new <template> <id> --param k=v … | scan [--save] | example <repo> <sha> | team [be|fe]
-  history [--no-azure] | similar <id> | similar --text "…" [--kind campo] | stats <tipo>
+  history [--no-azure] | similar <id> | similar --text "…" [--kind campo] | rules <Entità> | stats <tipo>
   validate | status | render | packet <id> <voce> [--shared] | check | test <id> <test>
   answer <id> <domanda> <n> [--value x] | approve <id> | patch <id> feedback.json | todo <id> <voce> retry|skip | rules-export | blast <id> | data <id> [B1 file] | drift | registry | serve
 ```

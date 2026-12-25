@@ -3,6 +3,7 @@
 //
 // note: { id, kind: fix | ask | idea, title, text, comment, file, line, code, by: code | agent | me, status: open | keep | no }
 import { categoriesOf } from "./history.mjs";
+import { rulesDelta } from "./rulekeep.mjs";
 import { isTest, parseJava as readJava } from "./codeindex.mjs";
 import { parseJava as readDtos } from "./contract.mjs";
 import { dull } from "./steps.mjs";
@@ -65,7 +66,7 @@ export async function lookAtPr({ repo, files, before, after, rules = [] }) {
     for (const [, n, text] of plus(f)) for (const [rx, kind, title, why, where] of LEFT) if (rx.test(text) && (where === "all" || (where === "test") === test) && !(count[title] >= 1)) { count[title] = 1; add(kind, title, why, f.path, n, text, kind === "fix" ? `${title}: da togliere prima del merge.` : `${title}: è voluto?`); }
     if (!test) for (const [, n, text] of plus(f)) if (SECRET.test(text)) { add("fix", "Sembra una password scritta nel codice", "Resta nella storia di git anche dopo averla tolta: va messa tra i segreti e cambiata.", f.path, n, "", "Qui c'è una credenziale in chiaro: spostiamola tra i segreti e cambiamola, perché nella storia di git resta."); break; }
     // a line that holds a business rule the team confirmed
-    for (const r of rules) if (r.repo === repo && r.file === f.path && f.lines.some((l) => l[0] === "-" && l[2].trim() === String(r.code).replace(/…$/, ""))) add("ask", "Qui cambia una regola di business", `La riga di prima diceva: «${r.text}».`, f.path, f.at ?? 1, r.code, `Questa riga conteneva una regola: «${r.text}». Il cambiamento è voluto?`);
+    for (const r of rules) if (r.code && r.repo === repo && r.file === f.path && f.lines.some((l) => l[0] === "-" && l[2].trim() === String(r.code).replace(/…$/, ""))) add("ask", "Qui cambia una regola di business", `La riga di prima diceva: «${r.text}».`, f.path, f.at ?? 1, r.code, `Questa riga conteneva una regola: «${r.text}». Il cambiamento è voluto?`);
     if (LIQUIBASE.test(f.path) && f.kind !== "gone") {
       const now = await after(f), sets = changesets(now, f.path), was = f.kind === "new" ? new Map() : changesets(await before(f), f.path);
       for (const [id, s] of sets) {
@@ -87,6 +88,13 @@ export async function lookAtPr({ repo, files, before, after, rules = [] }) {
       const ends = (t) => { try { return readJava(t).e.filter((e) => e.m); } catch { return []; } }, left = new Set(ends(now).map((e) => `${e.m} ${e.u}`));
       for (const e of ends(old)) if (!left.has(`${e.m} ${e.u}`)) scope.blast.push({ endpoint: `${e.m} ${e.u}`, change: "gone", at: f.path });
     }
+  }
+  // rules the code had and this change takes away or alters
+  const pairs = await Promise.all(code.filter((f) => f.group !== "test" && f.kind !== "new").slice(0, 60).map(async (f) => ({ path: f.path, before: await before(f), after: f.kind === "gone" ? "" : await after(f) })));
+  for (const d of rulesDelta(pairs)) {
+    const f = code.find((x) => x.path === d.file), head = d.text.replace(/…/g, " ").trim().slice(0, 24), i = f.lines.findIndex((l) => l[0] === "-" && l[2].includes(head)), near = f.lines.slice(Math.max(0, i)).find((l) => l[0] !== "-")?.[1], at = d.line && plus(f).some((l) => l[1] === d.line) ? d.line : near ?? f.at ?? 1;
+    if (d.how === "gone") add("ask", d.less ? "Una regola non vale più in un punto" : "Sparisce una regola che c'era già", `Prima il codice diceva: «${d.text}»${d.was ? `, quando ${d.was}` : ""}.`, f.path, at, d.text, `Qui c'era una regola: «${d.text}». È voluto che non valga più?`);
+    else add("ask", "Cambia una regola che c'era già", `«${d.text}». Prima: ${d.was}. Ora: ${d.now}.`, f.path, at, d.text, `Cambia una regola: «${d.text}». Prima era ${d.was}, ora ${d.now}. È voluto?`);
   }
   const logic = code.filter((f) => ["logica", "chiamate", "db"].includes(f.group) && /\.(java|kt|[jt]sx?)$/.test(f.path)).reduce((n, f) => n + plus(f).length, 0);
   if (logic >= 15 && !files.some((f) => f.group === "test")) add("ask", "Nessun test è cambiato", `Ci sono ${logic} righe nuove di logica e nessun test nella PR.`, null, null, "test", "Non vedo test per questa modifica: è coperta altrove?");

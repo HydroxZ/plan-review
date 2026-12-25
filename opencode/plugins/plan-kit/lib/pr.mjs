@@ -13,7 +13,7 @@ import { azureConfigs, azureOf, loadHistory } from "./history.mjs";
 import { findRepos, loadStack } from "./stack.mjs";
 import { parseDiff, some, dull } from "./steps.mjs";
 import { lookAtPr, notesFromUse, inOrder, GROUPS } from "./pr-checks.mjs";
-import { loadBusinessRules } from "./insight.mjs";
+import { loadBusinessRules } from "./domain.mjs";
 import { askBlast } from "./blast-run.mjs";
 import { loadUsage } from "./usage.mjs";
 import { repoNames } from "./outcome.mjs";

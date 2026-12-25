@@ -150,6 +150,7 @@ export function closingTexts(root, id, { prs: made = {} } = {}) {
       ...part("Cosa cambia", todos.map((t) => `- ${t.text}`)),
       ...part("Perché così", decisions.filter((d) => refs.has(d.id)).map((d) => `- **${d.title}**${answerOf(d) ? ` ${answerOf(d)}` : d.why ? `: ${words(d.why)}` : ""}`)),
       ...part("Come è stato provato", [...accLines, ...[...new Set(todos.flatMap((t) => state.todos[t.id].proof ?? []))].map((x) => `- ${x}`)]),
+      ...part("Regole cambiate", todos.flatMap((t) => state.todos[t.id].rulesMoved ?? []).map((d) => (d.how === "gone" ? `- Non vale più${d.less ? " in un punto" : ""}: ${d.text}` : `- ${d.text}: prima ${d.was}, ora ${d.now}`))),
       ...part("Da guardare in review", open.map((a) => `- [ ] ${a.text}`)),
       ...part("Accordi", cs.map((c) => `**${c.title ?? c.id}**\n\`\`\`\n${c.body}\n\`\`\``)),
     ];

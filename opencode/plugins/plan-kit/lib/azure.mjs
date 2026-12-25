@@ -141,8 +141,8 @@ export function mcpAzure(tools, context) {
     kind: "mcp",
     server: (T.prV2 ?? T.prV1 ?? T.wiV2 ?? T.wiBatchV1).tool.id.replace(/[_.:/-]?(repo|wit)_.*$/, "") || "azure-devops",
     ready: async () => ({ ok: true }),
-    prs: (cfg) => safe(async () => {
-      const input = { repositoryId: cfg.repo, project: cfg.project, status: "Completed", top: 300 };
+    prs: (cfg, { skip = 0, top = 100 } = {}) => safe(async () => {
+      const input = { repositoryId: cfg.repo, project: cfg.project, status: "Completed", top, ...(skip && { skip }) };
       const data = T.prV2 ? await call(T.prV2, { action: "list", ...input }) : await call(T.prV1, input);
       return walkPrs(data).prs.map((p) => normPr(cfg, p));
     }),
@@ -152,7 +152,7 @@ export function mcpAzure(tools, context) {
       const w = walkPrs(data);
       return { byCommit: Object.fromEntries(w.byCommit), prs: w.prs.map((p) => normPr(cfg, p)) };
     }) : null,
-    workItems: (cfg, ids, fields = ["System.Title", "System.WorkItemType", "System.State", "System.Tags", "System.Description"]) => safe(async () => {
+    workItems: (cfg, ids, fields = ["System.Title", "System.WorkItemType", "System.State", "System.Tags", "System.Description", "Microsoft.VSTS.Common.AcceptanceCriteria"]) => safe(async () => {
       const out = {};
       for (let i = 0; i < ids.length; i += 200) {
         const input = { project: cfg.project, ids: ids.slice(i, i + 200), fields };
@@ -263,12 +263,12 @@ export function cliAzure(cwd) {
   return {
     kind: "az",
     ready: async () => { const r = await az(["account", "show"], { cwd, timeoutMs: 30_000 }); return r.ok ? { ok: true } : { ok: false, error: r.error.split("\n")[0] }; },
-    prs: async (cfg) => {
-      const r = await az(["repos", "pr", "list", "--org", cfg.url, "--project", cfg.project, "--repository", cfg.repo, "--status", "completed", "--top", "300"], { cwd });
+    prs: async (cfg, { skip = 0, top = 100 } = {}) => {
+      const r = await az(["repos", "pr", "list", "--org", cfg.url, "--project", cfg.project, "--repository", cfg.repo, "--status", "completed", "--top", String(top), ...(skip ? ["--skip", String(skip)] : [])], { cwd });
       return r.ok ? { ok: true, data: listOf(r.data).map((p) => normPr(cfg, p)) } : r;
     },
     prsByCommits: null,
-    workItems: (cfg, ids, fields = ["System.Title", "System.WorkItemType", "System.State", "System.Tags", "System.Description"]) => batch(cfg, ids, fields),
+    workItems: (cfg, ids, fields = ["System.Title", "System.WorkItemType", "System.State", "System.Tags", "System.Description", "Microsoft.VSTS.Common.AcceptanceCriteria"]) => batch(cfg, ids, fields),
     workItem: async (cfg, id) => {
       const r = await az(["boards", "work-item", "show", "--id", String(Number(id)), "--expand", "relations", ...(cfg?.url ? ["--org", cfg.url] : [])], { cwd, timeoutMs: 60_000 });
       return r.ok ? { ok: true, data: normWorkItem(cfg, r.data) } : r;

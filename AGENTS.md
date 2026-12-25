@@ -18,7 +18,16 @@ opencode/plugins/plan-kit/
     run.mjs, gate.mjs, git.mjs    esecuzione sul posto, controllo dopo ogni voce, commit per voce
     template.mjs                  template → piano (parametri, condizioni, segnaposto)
     stack.mjs, bootstrap.mjs      scansione dei repo, convenzioni, team.json
-    history.mjs, azure.mjs        storico dei casi simili; Azure via MCP di opencode o via az
+    history.mjs, azure.mjs        storico dei cambiamenti; Azure via MCP di opencode o via az
+    commits.mjs                   i commit di un repo in una passata sola, poi solo quelli nuovi (.plans/cache)
+    azure-memory.mjs              quello che Azure ha già risposto, nella cartella utente: niente si scarica due volte
+    calibrate.mjs                 cosa è già calibrato, aggiornamento con le sole novità, storico tenuto fresco a parte
+    words.mjs, similar.mjs        parole italiane e inglesi; ricerca dei casi simili, cosa insegnano, voti dell'utente
+    facts.mjs                     le regole che un file dice (rifiuti, limiti, stati, vincoli, test, lint), una funzione per linguaggio
+    reading.mjs                   parole e regole di ogni file, rilette solo se cambia; file probabili e regole di una richiesta (nel processo a parte)
+    domain.mjs                    regole, file e casi intorno a un piano o a un testo; regole confermate o tolte; pagina «regole»
+    rulekeep.mjs                  regole tolte o cambiate tra due versioni dei file (passi e PR)
+    aside.mjs                     una funzione lunga in un processo a parte
     render.mjs, server.mjs        pagina HTML (template/plan.html) e server locale con SSE
     approval.mjs, outcome.mjs     ok dell'utente; criteri, misure, outcome.json, testi di chiusura
     questions.mjs                 domande in parole semplici; la risposta ricostruisce il piano dal template
@@ -47,7 +56,7 @@ opencode/plugins/plan-kit/
     logs.mjs                      errori: stack trace, ricerche in Dynatrace con periodo e tetto di GB, gruppi, riga e ultima modifica
     look.mjs                      le risposte che non sono modifiche (dato, regola, errore, elenco, lento) e le griglie di casi e permessi
     tabular.mjs, xlsx.mjs         le righe da qualunque risposta di un server MCP; il file Excel, senza dipendenze
-    insight.mjs                   schermate, rischio, regole legacy, idee di template
+    insight.mjs                   schermate a parole, rischio, idee di template
     checks.mjs, rules.mjs, drift.mjs   prove, regole Semgrep, controllo drift
   playbooks/*.md                  istruzioni che plan_go dà all'agente, una per caso (nuovo, modifica, calibra…)
   templates/*.json                template campo, obbligatorieta, alert, modale, stato, colonna, calcolo, permesso + esempi di stack e team
@@ -58,6 +67,7 @@ opencode/plugins/plan-kit/
   test/look.test.mjs              domande, errori, elenchi, query lente e i template con una tabella (lo lancia anche e2e)
   test/page.test.mjs              richieste scritte nella pagina, testi e link di chiusura (lo lancia anche e2e)
   test/pr.test.mjs                le PR aperte, con git vero e un Azure finto (lo lancia anche e2e)
+  test/domain.test.mjs            regole trovate nel codice, casi simili, novità senza riscaricare (lo lancia anche e2e)
   test/dml-postgres.mjs           gli script di bonifica su un PostgreSQL vero (serve PGlite, non fa parte del plugin)
 docs/                             configurazione, prompt, guida
 ```
@@ -105,6 +115,11 @@ docs/                             configurazione, prompt, guida
 - **Ogni comando preso dal piano** passa da `commandProblem()` prima di partire ed è parte dell'ok dell'utente.
 - **Niente dati sensibili su disco:** niente token (la chiave della pagina locale sta fuori dai repo, vedi `pageKey`), niente URL con credenziali. Dai commenti di review
   togliere menzioni e id.
+- **Niente si scarica due volte.** Chi legge da git o da Azure passa da `commits.mjs` e `azure-memory.mjs`, che chiedono solo le novità e salvano dopo ogni risposta.
+- **Una regola trovata dal codice è un fatto con una riga**, e arriva agli agenti senza conferma; una frase scritta da un agente no. Se un tipo di regola nuovo porta
+  rumore, meglio lasciarlo fuori: `facts.mjs` va provato su un repo vero, non solo sui test. I pesi di `similar.mjs` sono misurati, non scelti a occhio: se li cambi,
+  rimisura (il primo caso trovato tocca gli stessi file della modifica cercata?).
+- **La pagina non disegna quello che non conosce.** Le schermate si dicono a parole: un componente inventato è peggio di niente.
 - `.plans/` appartiene all'utente: non cancellare nulla. Le cache (`history.json`, `similar.json`) si
   possono ricostruire.
 

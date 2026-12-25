@@ -10,7 +10,8 @@ coinvolti…}, "look": { "kind": "dato|regola", "question": "…" } }. Nessun to
    dalla pagina alla colonna e chi scrive quel valore: la pagina lo disegna da sola, non riscriverlo. Se l'utente ha dato un
    identificativo, plan_look value con { value }: dice se è vuoto, che forma ha, quando è stato cambiato.
    Poi leggi solo i metodi che servono per capire quale di quelli che scrivono spiega il caso.
-   regola: plan_registry e le regole di business già note, poi plan_blast o plan_look per trovare il punto, e leggi quello.
+   regola: plan_rules con le parole della domanda, che dà le regole scritte nel codice con file e riga, e plan_registry. Leggi solo i
+   punti che non si capiscono da lì; plan_blast o plan_look se ti manca dove.
 3. plan_patch: look.answer (2-4 frasi), look.cause (solo se c'è un errore o un'anomalia), look.rules [{ text, repo, file, line }] con le
    regole trovate, una riga semplice l'una, look.open (cosa non sei riuscito a verificare), look.next (cosa fare, solo se serve).
 Rispondi per chi non legge codice: prima la risposta, poi il motivo. Se non lo sai, scrivi cosa manca per saperlo e non riempire

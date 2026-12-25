@@ -1,12 +1,13 @@
 // HTML is never written by an agent: the template plus the plan data, joined here.
 import fs from "node:fs";
 import { loadTeam } from "./bootstrap.mjs";
-import { loadSimilar } from "./history.mjs";
+import { loadSimilar } from "./similar.mjs";
 import { isApproved } from "./approval.mjs";
 import { acceptanceStatus, metricsOf, closingTexts, loadOutcome, repoNames, workItemOf } from "./outcome.mjs";
 import { questionsOf } from "./questions.mjs";
 import { momentOf, isShort, stopsOf } from "./journey.mjs";
-import { screensOf, riskMap, businessRulesFor } from "./insight.mjs";
+import { screensOf, riskMap } from "./insight.mjs";
+import { businessRulesFor, rulesForPlan } from "./domain.mjs";
 import { commentsView } from "./comments.mjs";
 import { loadBlast } from "./blast.mjs";
 import { findRepos } from "./stack.mjs";
@@ -58,7 +59,7 @@ export function planData(root, id) {
     blast: loadBlast(root, id), blastJob: blastJob(root, id),
     sides: sidesOf(root, { ...findRepos(root), ...plan.repos }),
     dirs: Object.fromEntries(Object.entries({ ...findRepos(root), ...plan.repos }).map(([n, rel]) => [n, path.resolve(root, rel).replace(/\\/g, "/")])),
-    businessRules: businessRulesFor(root, plan),
+    businessRules: businessRulesFor(root, plan).filter((r) => !r.found), domain: rulesForPlan(root, plan),
     closing: (plan.todos ?? []).some((t) => state.todos?.[t.id]?.status === "done") ? closingTexts(root, id) : null,
     similar: loadSimilar(root, id),
     team: (() => { const t = loadTeam(root); return t ? { lines: (t.common?.length ?? 0) + (t.be?.length ?? 0) + (t.fe?.length ?? 0), decisions: t.decisions?.length ?? 0, updatedAt: t.updatedAt } : null; })(),

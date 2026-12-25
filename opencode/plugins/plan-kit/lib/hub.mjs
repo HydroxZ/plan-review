@@ -3,9 +3,8 @@
 // Sessions and locks are also on disk, so a restart or a second opencode window does not lose the work.
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
-import { hash, now, readJson, writeJson } from "./util.mjs";
+import { hash, homeDir, now, readJson, writeJson } from "./util.mjs";
 import { Meter } from "./usage.mjs";
 import { listPlans, loadPlan, loadState, plansDir, todoState, updateState, finishRun } from "./store.mjs";
 
@@ -67,7 +66,7 @@ export const repoLock = (dir) => `repo ${process.platform === "win32" ? dir.toLo
 
 // ---------- the page's key: kept in the user's own folder, never in the repos, so a page left open works again after a
 // restart. It only opens the local page of this folder; a page not used for two weeks needs a new one.
-const keyFile = (root) => path.join(process.env.PLAN_KIT_HOME ?? path.join(os.homedir(), ".plan-kit"), `${hash(process.platform === "win32" ? path.resolve(root).toLowerCase() : path.resolve(root))}.json`);
+const keyFile = (root) => path.join(homeDir(), `${hash(process.platform === "win32" ? path.resolve(root).toLowerCase() : path.resolve(root))}.json`);
 const KEEP = 14 * 24 * 3600_000;
 export function pageKey(root) {
   let k = null; try { k = JSON.parse(fs.readFileSync(keyFile(root), "utf8")); } catch { /* first time */ }

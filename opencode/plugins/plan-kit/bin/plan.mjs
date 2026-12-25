@@ -53,7 +53,7 @@ const HELP = `plan-kit · comandi senza AI
   data <id> [B1 file]              script per bonificare i dati; con un file, legge i conteggi della ricerca
   contract <id>                    confronta DTO Java e tipi TypeScript
   close <id>                       scrive i testi per PR e work item
-  metrics <id> | ideas | legacy <Entità>   misure, idee di template, righe con regole di business
+  metrics <id> | ideas | rules <Entità>   misure, idee di template, regole di dominio scritte nel codice
   patch <id> <file.json>           applica modifiche (lista di op o feedback.json)
   todo <id> <todo> retry|skip|unskip [--hint "nota"]
   rules-export <id>                scrive le regole approvate nei repo
@@ -86,7 +86,7 @@ try {
       const plan = K.loadPlan(root, id);
       const p = K.buildPacket(plan, arg);
       const repoTodos = plan.todos.filter((t) => t.repo === p.repo).map((t) => t.id);
-      const shared = K.unitPrompt(plan, p.repo, [p.todo, ...repoTodos.filter((t) => t !== p.todo)], { versions: K.loadStack(root).repos?.[p.repo]?.versions, team: K.teamForUnit(K.loadTeam(root), K.loadStack(root).repos?.[p.repo]?.role, plan, repoTodos), lessons: K.lessonsFor(root, id, p.repo) });
+      const shared = K.unitPrompt(plan, p.repo, [p.todo, ...repoTodos.filter((t) => t !== p.todo)], { versions: K.loadStack(root).repos?.[p.repo]?.versions, team: K.teamForUnit(K.loadTeam(root), K.loadStack(root).repos?.[p.repo]?.role, plan, repoTodos), lessons: K.lessonsFor(root, id, p.repo), ...K.rulesForUnit(root, plan, p.repo) });
       out(flags.shared ? shared : K.stepText(p));
       console.error(`\n— passo ${K.stepText(p).length} caratteri · contesto comune del repo ${shared.length} caratteri (~${Math.round(shared.length / 4)} token, una volta per sessione)`);
       break;
@@ -124,7 +124,7 @@ try {
     case "close": out(K.writeClosing(root, id).files.join("\n")); break;
     case "metrics": out(K.metricsOf(K.loadPlan(root, id), K.loadState(root, id))); break;
     case "ideas": out(K.templateIdeas(root) ?? "nessuno storico: node plan.mjs history"); break;
-    case "legacy": out(K.scanBusinessRules(root, id)); break;
+    case "legacy": case "rules": { const r = await K.askReading(root, { entities: [id], text: id, want: ["rules"], all: true }); out(r.rules.map((x) => `${x.t}${x.w ? `\n    quando ${x.w}` : ""}${x.differ ? `\n    non coincide: ${x.differ}` : ""}\n    ${x.where[0].repo}/${x.where[0].file}:${x.where[0].line}${x.places > 1 ? ` e altri ${x.places - 1}` : ""}`).join("\n") || `Nessuna regola su ${id} in ${r.total} file`); break; }
     case "manual": K.setManual(root, id, arg, !flags.undo); K.writeOutcome(root, id); out("✓"); break;
     case "patch": {
       const data = JSON.parse(fs.readFileSync(arg, "utf8"));
@@ -156,8 +156,8 @@ try {
     case "similar": {
       const h = K.loadHistory(root);
       if (!h) { out("nessuno storico: node plan.mjs history"); break; }
-      if (flags.text) out(K.formatCases(K.similar(h, { text: flags.text, kind: flags.kind, limit: Number(flags.limit ?? 3), glossary: K.loadTeam(root)?.glossary })));
-      else out(K.formatCases(K.similarForPlan(root, K.loadPlan(root, id), { limit: Number(flags.limit ?? 3) }).cases));
+      const r = flags.text ? await K.aroundText(root, flags.text, { kind: flags.kind, limit: Number(flags.limit ?? 3), wait: 180_000 }) : await K.aroundPlan(root, id, { limit: Number(flags.limit ?? 3), wait: 180_000 });
+      out(K.formatCases(r.sim.cases, r.sim.teach));
       break;
     }
     case "stats": out(K.kindStats(K.loadHistory(root), id)); break;

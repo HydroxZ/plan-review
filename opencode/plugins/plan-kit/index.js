@@ -145,6 +145,9 @@ export default {
       try { const list = await ctx.tool.list?.(); return list?.length ? K.mcpAzure(list, context) : null; } catch { return null; }
     };
 
+    // The past changes stay fresh by themselves: only what is new since the last time, aside.
+    const keepFresh = (client) => K.keepFresh(root, { client, onDone: () => K.bus.emit("change", { kind: "history" }) });
+
     // The search of a clean-up, run by this code through the database's MCP server: no tokens, and the rows stay out of the model.
     const countData = async ({ id, bid, via, remember }, context = lastContext) => {
       const r = await K.countData(root, id, bid, { tools: (await ctx.tool.list?.()) ?? [], context, via, remember, prefer: opts.database });
@@ -516,6 +519,7 @@ export default {
           const r = K.routePlan(root, t), s = await ensureServer(), url = s.url(r.id);
           if (context?.sessionID && !tracked.has(context.sessionID)) hub.meter.begin(context.sessionID, r.kind === "new" ? null : r.id ?? null, await usageOf(context.sessionID));
           if (["new", "ask"].includes(r.kind) && context?.sessionID && !tracked.has(context.sessionID)) asked(context.sessionID, t);
+          if (["new", "ask"].includes(r.kind)) keepFresh(await adoClient(context));
           if (["calibra", "impara", "legacy", "drift"].includes(r.kind)) (hub.used ??= new Map()).set(context?.sessionID, "all");
           const done = (x) => `${x}\n\nRiporta questo all'utente così com'è e fermati.`;
           switch (r.kind) {
@@ -541,8 +545,14 @@ export default {
               return K.playbook("modifica", { ...r, url });
             case "ask": return K.playbook(r.about, { text: r.text });
             case "new": return `${K.loadStack(root).calibrated ? "" : "I repo non sono ancora calibrati: a fine lavoro ricorda all'utente di lanciare una volta /plan calibra.\n\n"}${K.playbook("nuovo", { text: r.text })}`;
+            case "rules": if (!r.text) return done("Dimmi su cosa, con il nome che usa il codice o con le vostre parole. Per esempio: /plan regole Customer"); {
+              const { id, n, total, late } = await K.rulesPage(root, r.text); K.writeStatic(root, id); return done(late ? `Sto leggendo le regole nel codice, la prima volta ci vuole un po': compaiono qui da sole. ${s.url(id)}` : n ? `${n === 1 ? "Una regola" : `${n} regole`} su «${r.text}», con il punto del codice dove sono scritte: ${s.url(id)}` : `In ${total} file non trovo regole con queste parole. Prova con il nome della classe o della tabella, per esempio: /plan regole Customer`);
+            }
             default: {
               if (r.kind === "legacy" && !r.args[0]) return done("Dimmi l'entità, per esempio: /plan legacy Customer");
+              const again = r.kind === "calibra" && /^(da capo|tutto|di nuovo tutto|rifai)\b/i.test(r.text ?? ""), was = r.kind === "calibra" && !again ? K.calibrationState(root) : null;
+              if (was?.done && !was.added.length && !r.text) return done(await K.refreshCalibration(root, { client: await adoClient(context) }));
+              if (r.kind === "calibra") return `${K.playbook("calibra")}${again ? "" : K.calibrationNotes(root)}${r.text && !again ? `\n\nNote dell'utente: ${r.text}` : ""}`;
               return `${K.playbook(r.kind, { 1: r.args?.[0] ?? "" })}${r.text && r.kind === "calibra" ? `\n\nNote dell'utente: ${r.text}` : ""}`;
             }
           }
@@ -575,7 +585,7 @@ export default {
 
       add("plan_write", "Create a new plan (version 1). The full plan JSON as described in the plan-architect instructions. Returns validation errors to fix, if any.",
         { plan: { type: "object", description: "The whole plan object" } }, ["plan"],
-        ({ plan }, context) => {
+        async ({ plan }, context) => {
           plan.version = 1;
           delete plan.approval; // only the user approves
           plan.status ??= "draft";
@@ -590,8 +600,10 @@ export default {
           plan.history = [{ version: 1, at: K.now(), by: "plan-architect", reason: "prima stesura", ops: [] }];
           K.savePlan(root, plan); born(plan.id, context);
           const sql = K.writeData(root, plan.id).length;
+          // Now the files are known: the rules they hold and what similar changes touched, before anybody approves
+          const near = plan.todos?.length ? await K.aroundPlan(root, plan.id, { wait: 12_000 }) : null, teach = K.teachText(near?.sim?.teach);
           K.writeStatic(root, plan.id);
-          return `✓ piano ${plan.id} v1 salvato${sql ? ` · ${sql} script in .plans/${plan.id}/dati: li lancia l'utente, dalla pagina` : ""}${v.warnings.length ? `\n${K.formatErrors(v)}` : ""}`;
+          return `✓ piano ${plan.id} v1 salvato${sql ? ` · ${sql} script in .plans/${plan.id}/dati: li lancia l'utente, dalla pagina` : ""}${v.warnings.length ? `\n${K.formatErrors(v)}` : ""}${near?.domain?.rules?.length ? `\n${K.formatRules(near.domain, { max: 10 })}` : ""}${teach.length ? `\nDai casi simili (aggiungi quello che serve con plan_patch, o lascialo):\n- ${teach.join("\n- ")}` : ""}`;
         });
 
       add("plan_patch", "Change a plan with small operations; creates a new version. ops: {op:set|merge, path:'todos/T2/allowedFiles', value} | {op:add, collection, item} | {op:remove, collection, id}.",
@@ -661,8 +673,7 @@ export default {
           K.writeStatic(root, r.plan.id);
           const open = r.plan.decisions.filter((d) => d.status === "proposed").map((d) => `${d.id}: ${d.title}`);
           const gaps = [...r.plan.contracts, ...r.plan.todos].filter((x) => JSON.stringify(x).includes("⟨")).map((x) => x.id);
-          let sim = K.similarForPlan(root, r.plan);
-          if (sim) sim = await K.addAzureMatches(root, sim, await adoClient(context), [r.plan.title, ...K.paramWords(r.plan.template?.params)].join(" "));
+          const near = await K.aroundPlan(root, r.plan.id, { client: await adoClient(context) });
           const fromHistory = r.plan.assumptions.filter((a) => a.source === "history").map((a) => `${a.id}: ${a.text}`);
           return [
             `✓ piano ${r.plan.id} v1 dal template ${template}: ${r.plan.todos.map((t) => t.id).join(", ")}`,
@@ -670,7 +681,7 @@ export default {
             gaps.length ? `Da completare con plan_patch: ${gaps.join(", ")} (testi tra ⟨ ⟩)` : "",
             r.warnings.length ? `Avvisi:\n- ${r.warnings.join("\n- ")}` : "",
             fromHistory.length ? `Dallo storico (verifiche aggiunte al piano):\n- ${fromHistory.join("\n- ")}` : "",
-            sim ? `Casi simili (fai come lì, salvo motivo; segnala le differenze nel "why" delle decisioni):\n${K.formatCases(sim.cases)}` : "Nessuno storico: plan_history lo costruisce da git e Azure.",
+            K.formatAround(near),
             r.next ? `Prima di tutto: ${r.next}` : "",
             "Ora: cerca solo ciò che il template non sa (file esatti della schermata, casi particolari) e aggiungilo con plan_patch.",
           ].filter(Boolean).join("\n");
@@ -726,12 +737,12 @@ export default {
           return L.join("\n");
         });
 
-      add("plan_history", "Build or refresh the index of past changes used to find similar cases: commits of every repo (last 2 years) grouped by ticket and, through the Azure DevOps MCP server (or the Azure CLI), completed PRs, work item titles and PR review comments. Azure data goes to plan-kit directly, not through you. Azure answers are cached. Returns counts per kind of change, what such changes usually touch, and sample review comments.",
+      add("plan_history", "Build or refresh the index of past changes used to find similar cases: commits of every repo (last 2 years) grouped by ticket and, through the Azure DevOps MCP server (or the Azure CLI), completed PRs, work item titles and PR review comments. Azure data goes to plan-kit directly, not through you. Only what is new since the last time is read, also after a new installation. Returns counts per kind of change, what such changes usually touch, and sample review comments.",
         { azure: { type: "boolean", description: "Default true" }, threads: { type: "number", description: "Max new PRs whose review comments are read (default 30)" } }, [],
         async ({ azure = true, threads = 30 }, context) => {
           const h = await K.buildHistory(root, { azure, threads, client: azure ? await adoClient(context) : null });
           const s = K.historySummary(h);
-          const L = [`✓ .plans/history.json · ${s.cases} casi (${s.git} da git, ${s.plans} piani) · ${s.withWorkItem} con work item · ${s.withPr} con PR · ${s.reviews} commenti di review · Azure: ${s.azure}${s.via ? ` (${s.via})` : ""}`];
+          const L = [K.newsText(h), `✓ .plans/history.json · ${s.cases} casi (${s.git} da git, ${s.plans} piani) · ${s.withWorkItem} con work item · ${s.withPr} con PR · ${s.reviews} commenti di review · Azure: ${s.azure}${s.via ? ` (${s.via})` : ""}`];
           if (s.errors.length) L.push(`Errori Azure: ${s.errors.slice(0, 3).join(" · ")}`);
           L.push(`Per tipo: ${Object.entries(s.byKind).map(([k, n]) => `${k} ${n}`).join(", ")}`);
           for (const kind of K.KINDS) {
@@ -743,23 +754,17 @@ export default {
           return L.join("\n");
         });
 
-      add("plan_similar", "Find past changes similar to a request or to a plan: work item, PRs, commits, files, review comments, earlier plan-kit decisions and failures; with the Azure DevOps MCP server also older work items found by Azure's text search. With plan, the result is saved next to the plan (shown in the page, review notes go to the workers).",
-        { text: { type: "string" }, plan: { type: "string" }, kind: { type: "string", enum: ["campo", "obbligatorieta", "modale", "alert", "stato", "colonna", "calcolo", "permesso"] }, limit: { type: "number" } }, [],
-        async ({ text, plan, kind, limit = 3 }, context) => {
-          const h = K.loadHistory(root);
-          if (!h) return "Nessuno storico: chiama prima plan_history.";
-          const age = Math.round((Date.now() - Date.parse(h.builtAt)) / 864e5);
-          const note = age > 14 ? `\n(indice di ${age} giorni fa: plan_history per aggiornarlo)` : "";
-          const client = await adoClient(context);
-          if (plan) {
-            const p = K.loadPlan(root, plan);
-            const saved = await K.addAzureMatches(root, K.similarForPlan(root, p, { limit }), client, text ?? p.title);
-            return K.formatCases(saved.cases) + note;
-          }
-          if (!text) return "Passa text o plan.";
-          const found = { cases: K.similar(h, { text, kind, limit, glossary: K.loadTeam(root)?.glossary }).map(K.compactCase) };
-          return K.formatCases((await K.addAzureMatches(root, found, client, text)).cases) + note;
+      add("plan_similar", "What is already there about a request, or about a plan: past changes like it (work item, PRs, files, review comments, what had to be fixed afterwards), the rules of the domain already in the code, and the files it is probably about. No AI. If you already know some files, pass them: the cases become much more precise. With plan, the result is saved next to the plan (page and workers read it).",
+        { text: { type: "string" }, plan: { type: "string" }, files: { type: "array", items: { type: "string" }, description: "file names or paths you already know will change" }, kind: { type: "string", enum: K.KINDS }, limit: { type: "number" } }, [],
+        async ({ text, plan, files = [], kind, limit = 3 }, context) => {
+          if (!plan && !text) return "Passa text o plan.";
+          const client = await adoClient(context), note = keepFresh(client);
+          return K.formatAround(plan ? await K.aroundPlan(root, plan, { client, limit }) : await K.aroundText(root, text, { client, kind, files, limit }), { files: !plan && !files.length }) + note;
         });
+
+      add("plan_rules", "Rules of the domain written in the code about an entity or a request, found without AI: refusals with their condition, limits, allowed changes of state, constraints of the database, validations, tests, and what Semgrep or ESLint already check. text: names the code uses (class, table, field) or words of the domain, in Italian too.",
+        { text: { type: "string", description: "e.g. Customer, or: chiusura contratto" }, fields: { type: "array", items: { type: "string" } }, all: { type: "boolean", description: "every rule of the entity, not only the closest" } }, ["text"],
+        async ({ text, fields = [], all = false }) => K.formatRules(await K.askReading(root, { text, entities: /^\S+$/.test(text) ? [text] : [], fields, all, want: ["rules"] }), { max: all ? 60 : 20 }));
 
       add("plan_team_write", "Save the team knowledge distilled from the repos: { common: [lines], be: [lines], fe: [lines], glossary: { term: meaning }, decisions: [{ id, title, source, repos }] }. Short lines that change the code an agent would write; limits are enforced.",
         { team: { type: "object" } }, ["team"],
@@ -881,10 +886,7 @@ export default {
       add("plan_template_save", "Save a team template in .plans/templates after the user agreed. Checked before saving.", { template: { type: "object" } }, ["template"],
         ({ template }) => `✓ ${path.relative(root, K.saveTemplate(root, template))}`);
 
-      add("plan_legacy_scan", "Lines of code that look like business rules about an entity (no AI): file, line, code.", { entity: { type: "string", description: "Class or table name, e.g. Customer" } }, ["entity"],
-        ({ entity }) => K.scanBusinessRules(root, entity).map((h) => `${h.repo}/${h.file}:${h.line} ${h.code}`).join("\n") || "niente di riconoscibile");
-
-      add("plan_legacy_save", "Propose business rules found in the code: [{ entity, text (Italian, one sentence), repo, file, line }]. The user confirms them in the plan page; only confirmed ones reach the workers.",
+      add("plan_legacy_save", "Propose sentences for rules of old code that plan_rules could not read (their meaning is spread over many lines): [{ entity, text (Italian, one sentence), repo, file, line }]. The user confirms them in the plan page; only confirmed ones reach the workers.",
         { rules: { type: "array", items: { type: "object" } } }, ["rules"],
         ({ rules }) => { const r = K.proposeBusinessRules(root, rules); return `✓ ${r.added.length} proposte${r.refused.length ? `\nRifiutate:\n${r.refused.join("\n")}` : ""}`; });
 

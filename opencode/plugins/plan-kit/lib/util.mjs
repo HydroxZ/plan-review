@@ -2,8 +2,11 @@
 import { createHash, randomBytes } from "node:crypto";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 
+// The user's own folder, outside the repos: the key of the page, what Azure already answered.
+export const homeDir = () => process.env.PLAN_KIT_HOME ?? path.join(os.homedir(), ".plan-kit");
 export const now = () => new Date().toISOString();
 export const rid = (prefix = "r") => `${prefix}-${Date.now().toString(36)}-${randomBytes(3).toString("hex")}`;
 
@@ -27,10 +30,13 @@ export function readJson(file, fallback) {
   catch (err) { if (fallback !== undefined && err.code === "ENOENT") return fallback; throw err; }
 }
 
-export function writeJson(file, data) {
+export const writeJson = (file, data) => writeText(file, JSON.stringify(data, null, 2) + "\n");
+// The big files nobody reads by hand: one line. mode: 0o600 for what stays private to the user.
+export const writeCache = (file, data, { mode } = {}) => writeText(file, JSON.stringify(data), mode);
+function writeText(file, text, mode) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(data, null, 2) + "\n");
+  fs.writeFileSync(tmp, text, mode ? { mode } : undefined);
   // Windows refuses the rename while someone (editor, antivirus) is reading the file: wait a moment and retry.
   for (let i = 0; ; i++) {
     try { return fs.renameSync(tmp, file); }

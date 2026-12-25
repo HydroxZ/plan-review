@@ -17,7 +17,9 @@ use its shapes, within the limits below (they win).
 For every todo:
 - `say`: one sentence in the user's language, at most 14 words, what changes for who uses the product or the code.
 - `draw`: the smallest view that makes it clear. Pick one: a before/after diff of the shape (lines starting with + and -),
-  a call tree, a component tree, pseudocode, a file tree. Usually the diff.
+  a call tree, pseudocode, a file tree. Usually the diff.
+  For a page or a component: the lines of the real file that change, as a diff. Never draw what a screen looks like (boxes,
+  fields, buttons): you cannot see it, and a made up picture is worse than none.
 
 Limits: plain text, at most 12 lines of 84 characters. No Mermaid, no HTML, no code fences. Real names from the code: read only
 the lines you need (at most two files per todo). Leave out everything that does not change. Never promise what the todo does

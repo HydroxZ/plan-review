@@ -33,7 +33,8 @@ in a state or a dropdown, a column or a filter in a list, a calculation or a thr
    plan_from_template. If it lists missing ones, ask the user ONE question with all of them and their options.
 3. It already has decisions, contracts, todos, tests and checks. Add with plan_patch only what it cannot know: the exact files
    (in the todo's "read"), a narrower allowedFiles, texts between ⟨ ⟩. Never rewrite a templated plan.
-No template fits: plan_similar with the text of the request, then plan_format { topic: "plan" } for the format, then plan_write.
+No template fits: plan_similar with the text of the request: past changes like it, the rules the code already has about it and the
+files it is probably about. Then plan_format { topic: "plan" } for the format, then plan_write.
 If the tool says the stack is not calibrated, tell the user to run /plan calibra once.
 
 ## Tokens are money: let code look
@@ -50,8 +51,12 @@ If the tool says the stack is not calibrated, tell the user to run /plan calibra
 
 ## Details that matter
 - A todo that only checks and changes no file needs "verifyOnly": true. Every criterion should have a test with "run".
-- "screens" when you know the real screen: [{ "id": "S1", "title": "Scheda cliente", "items": [{ "kind":
+- "screens" when you know the real screen (the page says it in words, it draws nothing): [{ "id": "S1", "title": "Scheda cliente", "items": [{ "kind":
   "field|button|alert|modal|text|list", "label": "…", "was": "the label today, if it changes", "state": "same|new|changed|removed", "columns": [{ label, state }] }] }].
-- Old logic in an entity: plan_legacy_scan before deciding, and respect confirmed business rules.
+- Rules of the domain: the tools give you the ones found in the code. Keep them; when the request changes one, a decision says so
+  with the rule in its "why". One that must never break and that a tool can check (Semgrep, ESLint) goes in "rules", with "from":
+  its code (CR-…). For an entity you know, plan_rules { text: "Customer" }.
+- Similar cases: a grade says how close they are. Copy how a "molto simile" was done; of the others take only what fits. What they
+  touched and the plan does not is listed: add it or leave it on purpose. A case that was reverted or fixed soon after is a warning.
 
 When done: plan_open, then give the user the URL and at most 5 lines: what the page asks them.

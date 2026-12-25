@@ -11,6 +11,9 @@ export const playbook = (name, values = {}) => fs.readFileSync(path.join(DIR, `$
 const WORDS = { stato: "status", status: "status", esegui: "run", run: "run", parti: "run", riprendi: "run", continua: "run", testi: "close", chiudi: "close", correggi: "fix", fix: "fix", apri: "open", open: "open" };
 const GLOBAL = { calibra: "calibra", calibrate: "calibra", bootstrap: "calibra", impara: "impara", legacy: "legacy", drift: "drift" };
 
+// The rules of the domain about something: "regole Customer", "le regole di business sulla chiusura del contratto"
+const RULES = /^(?:(?:quali\s+sono|mostra(?:mi)?|trova(?:mi)?|cerca|dammi|vedi)\s+)?(?:le\s+)?regole(?:\s+(?:di\s+)?(?:dominio|business))?(?:\s+(?:su|di|del|dello|della|dei|degli|delle|sul|sullo|sulla|sui|sugli|sulle|per)(?=\s)|\s+(?:dell|sull|d)['’])?\s*(.{2,60}?)?[?.!]*$/i;
+
 const ASKS = [
   ["errore", /^(errore|errori|eccezione|exception|log|stacktrace|stack)\b|^(c'[eè]|ci sono|vedo|ho|abbiamo|trovo|esce|escono)\s+(quest[oi]\s+|un\s+|degli\s+)?(errore|errori|eccezione|eccezioni)\b/i],
   ["elenco", /^(elenco|estrai|estrazione|excel|quant[ie])\b|^(mi\s+serv\w+|serv\w+|dammi|fammi|vorrei|voglio)\s+(un\s+|una\s+|l'|la\s+|il\s+)?(elenco|lista|estrazione|excel|file\s+excel)\b/i],
@@ -24,7 +27,7 @@ const TRACE = /\bat\s+[\w.$/]+\([\w$]+\.(java|kt):\d+\)|\b[\w.]+(Exception|Error
 // The open pull requests: "pr", "pr 1234", "rivedi la pr 1234", or the link of one
 const PR = /^(?:(?:rivedi|riguarda|leggi|controlla|review|mostra(?:mi)?|fammi vedere|apri)\s+)?(?:(?:la|le|una)\s+)?(?:pr|prs|pull[\s-]?requests?)(?:\s+(?:aperte|da rivedere))?(?:\s+(?:numero\s+|n[.°]?\s*)?[#!]?(\d+))?[?.!]*$/i, PR_LINK = /^(?:\S+\s+){0,4}?(https?:\/\/\S+\/pullrequest\/(\d+)\S*)$/i;
 
-// → { kind: archive | open | status | run | close | fix | revise | new | ask | prs | pr | calibra | impara | legacy | drift, id, args, text }
+// → { kind: archive | open | status | run | close | fix | revise | new | ask | prs | pr | rules | calibra | impara | legacy | drift, id, args, text }
 export function routePlan(root, input) {
   const text = String(input ?? "").trim();
   if (!text) return { kind: "archive" };
@@ -34,6 +37,7 @@ export function routePlan(root, input) {
   const id = listPlans(root).find((p) => p === first.replace(/^#/, "").replace(/[:,]$/, ""));
   if (!id) {
     const link = text.match(PR_LINK), pr = link ? { id: Number(link[2]), url: link[1] } : text.match(PR); if (pr) return link ? { kind: "pr", pr } : pr[1] ? { kind: "pr", pr: { id: Number(pr[1]) } } : { kind: "prs" };
+    const about1 = !CHANGE.test(text) && text.match(RULES); if (about1) return { kind: "rules", text: (about1[1] ?? "").replace(/^(dominio|business)$/i, "").trim() };
     // A question is not a change: it gets an answer, not a plan. "#4821 perché …" keeps the number of the ticket.
     const ask = text.replace(/^#?\d+[:,]?\s+/, ""), about = ASKS.find(([k, rx]) => rx.test(ask) && !(k !== "capire" && CHANGE.test(ask)))?.[0] ?? (TRACE.test(ask) ? "errore" : null);
     return about ? { kind: "ask", about, text } : { kind: "new", text };

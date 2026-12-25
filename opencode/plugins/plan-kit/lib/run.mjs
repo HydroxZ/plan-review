@@ -8,6 +8,7 @@ import { listPlans, loadPlan, loadState, updateState, setTodo, todoState, repoDi
 import { validatePlan, formatErrors } from "./validate.mjs";
 import { buildPacket, packetHash, unitPrompt, stepText, retryPrompt } from "./packet.mjs";
 import { runGate, runFinalChecks } from "./gate.mjs";
+import { deltaLines, rulesOfStep } from "./rulekeep.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { prepareRepo, checkpoint, shelve, unshelve, dropShelf, findShelf, currentBranch, changedFiles, diffNames } from "./git.mjs";
@@ -15,13 +16,13 @@ import { takeLock, lockHolder, planLock, repoLock, interrupted } from "./hub.mjs
 import { matchesAny, now, clip, byId } from "./util.mjs";
 import { loadStack, exampleText } from "./stack.mjs";
 import { loadTeam, teamForUnit } from "./bootstrap.mjs";
-import { lessonsFor } from "./history.mjs";
+import { lessonsFor } from "./similar.mjs";
 import { approvalProblem } from "./approval.mjs";
 import { verifyAcceptance, writeOutcome } from "./outcome.mjs";
 import { runContractCheck } from "./contract.mjs";
 import { gridGaps } from "./look.mjs";
 import { askCode } from "./blast-run.mjs";
-import { businessRulesFor } from "./insight.mjs";
+import { rulesForUnit } from "./domain.mjs";
 
 const RUNNABLE = new Set(["pending", "stale", "running"]);
 const SATISFIED = new Set(["done", "skipped"]);
@@ -204,8 +205,8 @@ async function execute({ root, id, executor, parallel = 3, only, maxAttempts = 3
     // Team conventions: common lines, this repo's role, glossary terms the work mentions.
     const team = teamForUnit(loadTeam(root), role, plan, todoIds);
     const lessons = lessonsFor(root, id, repo);
-    const business = businessRulesFor(root, plan).filter((r) => r.status === "confirmed").map((r) => r.text);
-    const unit = new Unit({ root, id, plan, repo, dir, todoIds, maxAttempts, mode: checkpointMode, spare: spare[repo], log: ulog, example, versions, team, lessons, business,
+    const { business, found } = rulesForUnit(root, plan, repo);
+    const unit = new Unit({ root, id, plan, repo, dir, todoIds, maxAttempts, mode: checkpointMode, spare: spare[repo], log: ulog, example, versions, team, lessons, business, found,
       model: byId(plan.todos, todoIds[0]).model ?? model, escalateModel, rollAfter });
     let completed = 0;
     try {
@@ -277,8 +278,8 @@ async function execute({ root, id, executor, parallel = 3, only, maxAttempts = 3
 
 // One repo, its todos in order, one agent session.
 class Unit {
-  constructor({ root, id, plan, repo, dir, todoIds, maxAttempts = 3, mode = "commit", spare, log = () => {}, example, versions, team, lessons, business, model, escalateModel, rollAfter = 6 }) {
-    Object.assign(this, { root, id, plan, repo, dir, todoIds, maxAttempts, mode, log, example, versions, team, lessons, business, escalateModel, rollAfter });
+  constructor({ root, id, plan, repo, dir, todoIds, maxAttempts = 3, mode = "commit", spare, log = () => {}, example, versions, team, lessons, business, found, model, escalateModel, rollAfter = 6 }) {
+    Object.assign(this, { root, id, plan, repo, dir, todoIds, maxAttempts, mode, log, example, versions, team, lessons, business, found, escalateModel, rollAfter });
     this.spare = spare ?? { files: new Set(), adopted: new Set() }; // files in the repo that are not the agent's
     this.trace = null; // what the agent touched in this todo; null = unknown
     this.baseModel = model;
@@ -316,7 +317,7 @@ class Unit {
     if (!first) { this.prompt = null; return; }
     const { p, back } = await this.begin(first);
     const rest = this.todoIds.filter((t) => t !== first && !SATISFIED.has(this.state(t).status));
-    const prompt = unitPrompt(this.plan, this.repo, [first, ...rest].slice(0, this.limit), { cwd: this.dir, example: this.example, versions: this.versions, team: this.team, lessons: this.lessons, business: this.business });
+    const prompt = unitPrompt(this.plan, this.repo, [first, ...rest].slice(0, this.limit), { cwd: this.dir, example: this.example, versions: this.versions, team: this.team, lessons: this.lessons, business: this.business, found: this.found });
     this.prompt = prompt + (p.hint ? `\nNote from the reviewer: ${p.hint}` : "") + back + this.previousFailure(first);
   }
   async begin(tid) {
@@ -453,11 +454,18 @@ class Unit {
 
     const gate = await runGate({ plan: this.plan, todo: t, dir: this.dir, mode: this.mode, mine: (l) => this.mine(l, cur), onLog: this.log, onCheck: (c) => feed({ id: `c${tryNo}-${c.label}`, kind: "check", ...c }), allowEmpty: !!this.state(cur).doneBefore });
     if (gate.ok) {
+      // A rule the code had and now has not, or has different: the agent says once if it is on purpose, and the user reads it at the end.
+      const moved = await rulesOfStep(this.dir, gate.files, this.mode).catch(() => []), label = "Regole che c'erano già", lines = moved.map((d) => (d.how === "gone" ? `Tolta: ${d.text}` : `Cambiata: ${d.text}. Prima: ${d.was}. Ora: ${d.now}`)).join("\n");
+      if (moved.length && !this.state(cur).rulesAsked) {
+        setTodo(this.root, this.id, cur, { rulesAsked: true }); feed({ id: `c${tryNo}-${label}`, kind: "check", label, status: "error", excerpt: lines }); this.log(`${cur} · ${moved.length} regole già nel codice cambiano: chiedo conferma all'agente`);
+        return `The checks pass, but your change touches rules that were already in the code:\n- ${deltaLines(moved).join("\n- ")}\nIf the todo or a decision asks for this, call plan_report again for ${cur} with status done and say in the summary which rule changes and why. Otherwise put them back first, then report.`;
+      }
+      if (this.state(cur).rulesAsked) feed({ id: `c${tryNo}-${label}`, kind: "check", label, status: "ok", ...(moved.length ? { excerpt: lines } : {}) });
       const sha = await checkpoint(this.dir, `[plan ${this.id}] ${cur}: ${clip(t.text, 60)}`, { mode: this.mode, files: gate.files });
       const old = this.state(cur).restored;
       if (old) await dropShelf(this.dir, old);
       this.leave(gate.extra, "file creati dai controlli, non committati");
-      setTodo(this.root, this.id, cur, { status: "done", doneBefore: true, proof: (gate.ran ?? []).map((x) => `✓ ${x}`), ...(gate.files.length ? { files: gate.files } : {}), ...(sha ? { commit: sha } : {}), finishedAt: now(), failure: undefined, lastFailure: undefined, blocked: undefined, hint: undefined, saved: undefined, restored: undefined });
+      setTodo(this.root, this.id, cur, { status: "done", doneBefore: true, rulesAsked: undefined, rulesMoved: moved.length ? moved : undefined, proof: (gate.ran ?? []).map((x) => `✓ ${x}`), ...(gate.files.length ? { files: gate.files } : {}), ...(sha ? { commit: sha } : {}), finishedAt: now(), failure: undefined, lastFailure: undefined, blocked: undefined, hint: undefined, saved: undefined, restored: undefined });
       feed({ kind: "end", status: "done", text: clip(summary, 600), files: gate.files.length, ...(sha ? { commit: sha } : {}) });
       this.completed++;
       this.log(`${cur} fatta · ${gate.files.length} file${sha ? ` · commit ${sha}` : ""}`);

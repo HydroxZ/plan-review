@@ -784,11 +784,11 @@ function richWorkspace() {
     }),
     fakeTool("azure-devops_repo_pull_request_thread", (i) => (D.threads[`${i.repositoryId}:${i.pullRequestId}`] ?? []).map((t) => ({ ...t, comments: t.comments.map((c) => ({ ...c, commentType: c.commentType === "text" ? 1 : 3 })) }))),
     fakeTool("azure-devops_wit_work_item", (i) => i.action === "get_batch" ? i.ids.map((id) => D.workItems[id]).filter(Boolean) : { ...D.workItems[i.id], relations: [{ rel: "System.LinkTypes.Hierarchy-Forward", url: "https://x/_apis/wit/workItems/1202" }] }),
-    fakeTool("azure-devops_search_workitem", () => ({ count: 2, results: [{ fields: { "system.id": "999", "system.title": "Partita IVA per i clienti esteri", "system.workitemtype": "User Story", "system.state": "Closed" } }, { fields: { "system.id": "1201", "system.title": "Aggiungere la partita IVA" } }] })),
+    fakeTool("azure-devops_search_workitem", () => ({ count: 3, results: [{ fields: { "system.id": "998", "system.title": "Elenco clienti lento", "system.workitemtype": "Bug", "system.state": "Closed" } }, { fields: { "system.id": "999", "system.title": "Codice SAP per i clienti esteri", "system.workitemtype": "User Story", "system.state": "Closed" } }, { fields: { "system.id": "1201", "system.title": "Aggiungere la partita IVA" } }] })),
   ];
   const client = K.mcpAzure(mcpTools, { sessionID: "ses_x", agent: "plan-architect", messageID: "m1", id: "call1" });
   assert.equal(client.kind, "mcp"); assert.equal(client.server, "azure-devops");
-  fs.rmSync(K.historyFile(root));
+  fs.rmSync(K.historyFile(root)); fs.rmSync(K.memoryFile({ url: "https://dev.azure.com/acme", project: "Billing" }));
   h = await K.buildHistory(root, { client });
   assert.equal(h.status.azure, "ok", JSON.stringify(h.status)); assert.equal(h.status.via, "MCP azure-devops");
   const vat2 = h.cases.find((c) => c.id === "t:1201");
@@ -801,11 +801,21 @@ function richWorkspace() {
   const n = mcpCalls.length;
   await K.buildHistory(root, { client });
   assert.ok(!mcpCalls.slice(n).some((c) => c.input.action === "get_batch" || c.input.action === "list_by_commits" || c.id.endsWith("thread")), "seconda volta: solo l'elenco delle PR");
+  // Installed again, .plans cleaned: what Azure said is still there and git gives only what is new
+  const m0 = mcpCalls.length; fs.rmSync(K.historyFile(root)); h = await K.buildHistory(root, { client });
+  assert.deepEqual([...new Set(mcpCalls.slice(m0).map((c) => c.input.action))], ["list"], "dopo una reinstallazione: solo l'elenco, per vedere se c'è qualcosa di nuovo");
+  assert.equal(h.cases.find((c) => c.id === "t:1201").reviews.length, 2); assert.equal(h.got.workItems, 0); assert.equal(h.got.commits, 0, "i commit già letti non si rileggono");
+  const m1 = mcpCalls.length; h = await K.buildHistory(root, { client, maxAge: 36e5 }); assert.equal(mcpCalls.length, m1, "chiesto da poco: Azure non si disturba"); assert.equal(h.status.azure, "da memoria"); assert.equal(h.cases.find((c) => c.id === "t:1201").prs.length, 2);
+  await K.buildHistory(root, { client });
+  // Coming from the version that kept Azure's answers inside history.json: they are taken from there, not from Azure
+  const mem = K.memoryFile({ url: "https://dev.azure.com/acme", project: "Billing" }), d0 = JSON.parse(fs.readFileSync(mem, "utf8")), v1 = { version: 1, builtAt: "2026-01-01T00:00:00Z", cases: [], azureCache: { workItems: d0.workItems, commitPrs: d0.commitPrs, prs: d0.prs, threads: { "customer-service:45": d0.threads[45], "web-portal:17": d0.threads[17], "customer-service:52": d0.threads[52] ?? [] } } };
+  fs.rmSync(mem); fs.writeFileSync(K.historyFile(root), JSON.stringify(v1)); const m2 = mcpCalls.length; h = await K.buildHistory(root, { client }); assert.deepEqual([...new Set(mcpCalls.slice(m2).map((c) => c.input.action))], ["list"], "lo storico di prima non si riscarica"); assert.equal(h.cases.find((c) => c.id === "t:1201").reviews.length, 2); assert.ok(fs.existsSync(mem));
   const withAzure = await K.addAzureMatches(root, K.similarForPlan(root, K.loadPlan(root, "5000")), client, "Codice SAP nella scheda cliente");
   const wi999 = withAzure.cases.find((c) => c.ticket === "999");
   assert.ok(wi999 && wi999.foundBy === "ricerca Azure" && wi999.workItem.url.endsWith("/_workitems/edit/999"));
   assert.equal(withAzure.cases.filter((c) => c.ticket === "1201").length, 1, "nessun doppione");
-  assert.ok(K.loadSimilar(root, "5000").cases.some((c) => c.ticket === "999"), "salvato accanto al piano");
+  assert.ok(K.loadSimilar(root, "5000").cases.some((c) => c.ticket === "999"), "salvato accanto al piano"); assert.ok(!withAzure.cases.some((c) => c.ticket === "998"), "ha in comune solo «cliente»: non è un caso simile");
+  assert.ok(mcpCalls.filter((c) => c.id.endsWith("search_workitem")).every((c) => c.input.searchText.split(" ").length <= 5), "poche parole rare: Azure le vuole tutte");
   const one = await client.workItem({ url: "https://dev.azure.com/acme", project: "Billing", repo: "x" }, 1201);
   assert.equal(one.data.title, "Aggiungere la partita IVA nella scheda cliente"); assert.deepEqual(one.data.children, [1202]);
   step("nomi vecchi degli strumenti MCP");
@@ -935,10 +945,10 @@ export const clienteSchema = base.extend({
     K.savePlan(root, mini);
   }
 
-  step("regole di business dal codice: proposte, confermate, nel prompt");
+  step("regole di business scritte da un agente: proposte, confermate, nel prompt");
   write(root, "customer-service/src/main/java/app/CustomerService.java", "class CustomerService {\n  void close(Customer c) {\n    if (c.status == 3) throw new IllegalStateException(\"fatture aperte\");\n  }\n}\n");
-  const hit = K.scanBusinessRules(root, "Customer")[0];
-  assert.equal(hit.line, 3);
+  const read = await K.askReading(root, { text: "Customer", entities: ["Customer"], want: ["rules"], all: true }), top = read.rules.find((r) => /fatture aperte/i.test(r.t)), hit = top.where[0];
+  assert.equal(hit.line, 3); assert.equal(top.w, "c.status = 3");
   const pr = K.proposeBusinessRules(root, [{ entity: "Customer", text: "Un cliente con fatture aperte non si chiude", ...hit }, { entity: "Customer", text: "inventata", repo: "customer-service", file: "No.java", line: 9 }]);
   assert.equal(pr.added.length, 1); assert.equal(pr.refused.length, 1, "senza riga vera viene rifiutata");
   assert.equal(K.businessRulesFor(root, mini)[0].status, "proposed");
@@ -1316,4 +1326,5 @@ export const clienteSchema = base.extend({
 await import("./look.test.mjs");
 await import("./page.test.mjs");
 await import("./pr.test.mjs");
+await import("./domain.test.mjs");
 console.log("TUTTO OK");

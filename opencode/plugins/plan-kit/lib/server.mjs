@@ -16,14 +16,14 @@ import { approvePlan } from "./approval.mjs";
 import { setManual, writeOutcome } from "./outcome.mjs";
 import { runContractCheck } from "./contract.mjs";
 import { saveCounts } from "./dml.mjs";
-import { setBusinessRule, businessRulesFor } from "./insight.mjs";
+import { aroundPlan, askReading, followPlan, hideRule, rulesForUnit, setBusinessRule } from "./domain.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { checkEvidence, runTest, trialRule } from "./checks.mjs";
 import { exportRules } from "./rules.mjs";
 import { buildPacket, unitPrompt, stepText } from "./packet.mjs";
 import { loadTeam, teamForUnit } from "./bootstrap.mjs";
-import { similarForPlan, lessonsFor } from "./history.mjs";
+import { lessonsFor, voteCase } from "./similar.mjs";
 import { repoDir } from "./store.mjs";
 import { stepDiff, undoStep } from "./steps.mjs";
 import { editorsOf, openInIdea } from "./editor.mjs";
@@ -61,7 +61,9 @@ export function startServer({ root, port = 7420, token = randomBytes(12).toStrin
   const resume = (id, more = {}) => { if (agent) background(agent.run({ id, ...more })); return !!agent; };
   // The blast radius follows the plan by itself, aside: a page opened, a plan changed, a step finished.
   const later = new Map(), look = (id, wait = 1200) => { if (!blast) return; clearTimeout(later.get(id)); const t = setTimeout(() => { later.delete(id); refreshBlast(root, id, typeof blast === "object" ? blast : {}).then((j) => j?.done).catch(() => {}); }, wait); t.unref?.(); later.set(id, t); };
-  const onChange = (e) => { if (e.kind === "plan" || e.kind === "blast") look(String(e.id)); };
+  // The rules of the code about the plan and the cases like it: the same way, only when the plan changed what it is about.
+  const rules = new Map(), follow = (id, wait = 1500) => { clearTimeout(rules.get(id)); const t = setTimeout(() => { rules.delete(id); followPlan(root, id).catch(() => {}); }, wait); t.unref?.(); rules.set(id, t); };
+  const onChange = (e) => { if (e.kind === "plan" || e.kind === "blast") look(String(e.id)); if (e.kind === "plan") follow(String(e.id)); };
   bus.on("change", onChange);
   // The drawings of the steps: only for a plan someone is looking at, complete, not approved yet. Aside, and nobody waits for them.
   const drawing = new Map(), draw = (id) => { if (!agent?.show || !sketches || agent.sketching?.(id)) return; clearTimeout(drawing.get(id)); const t = setTimeout(() => { drawing.delete(id); try { const plan = loadPlan(root, id); if (momentOf(plan, loadState(root, id), loadOutcome(root, id)) === "decide" && !readiness(plan, { approval: false }).length && staleSketches(root, id).length) agent.show({ id }).catch(onError); } catch { /* gone meanwhile */ } }, 2500); t.unref?.(); drawing.set(id, t); };
@@ -131,7 +133,7 @@ export function startServer({ root, port = 7420, token = randomBytes(12).toStrin
           const plan = loadPlan(root, id);
           const packet = buildPacket(plan, rest[1]);
           const repoTodos = plan.todos.filter((t) => t.repo === packet.repo).map((t) => t.id);
-          const shared = unitPrompt(plan, packet.repo, [packet.todo, ...repoTodos.filter((t) => t !== packet.todo)], { versions: loadStack(root).repos?.[packet.repo]?.versions, team: teamForUnit(loadTeam(root), loadStack(root).repos?.[packet.repo]?.role, plan, repoTodos), lessons: lessonsFor(root, id, packet.repo), business: businessRulesFor(root, plan).filter((r) => r.status === "confirmed").map((r) => r.text) });
+          const shared = unitPrompt(plan, packet.repo, [packet.todo, ...repoTodos.filter((t) => t !== packet.todo)], { versions: loadStack(root).repos?.[packet.repo]?.versions, team: teamForUnit(loadTeam(root), loadStack(root).repos?.[packet.repo]?.role, plan, repoTodos), lessons: lessonsFor(root, id, packet.repo), ...rulesForUnit(root, plan, packet.repo) });
           const step = stepText(packet);
           return json(res, 200, { packet, step, shared, chars: step.length, sharedChars: shared.length });
         }
@@ -249,7 +251,7 @@ export function startServer({ root, port = 7420, token = randomBytes(12).toStrin
           return json(res, 200, { found: r.found, total: r.total });
         }
         case "business": {
-          const r = setBusinessRule(root, rest[1], body.status);
+          const r = body.status === "off" ? hideRule(root, id, rest[1]) : setBusinessRule(root, rest[1], body.status, { plan: id }); // off: only for this plan
           bus.emit("change", { id });
           return json(res, 200, r);
         }
@@ -272,11 +274,13 @@ export function startServer({ root, port = 7420, token = randomBytes(12).toStrin
         case "feedback":
           return json(res, 200, { file: writeFeedback(root, id, body) });
         case "similar": {
-          const saved = similarForPlan(root, loadPlan(root, id), { limit: body.limit ?? 3 });
+          if (rest[1]) { const saved = voteCase(root, loadPlan(root, id), rest[1], body.good ?? null); bus.emit("change", { id }); return json(res, 200, saved ?? {}); } // «Utile» or «Non c'entra»
+          const { sim: saved } = await aroundPlan(root, id, { client: agent?.azure ? await agent.azure() : null, limit: body.limit ?? 3, force: true });
           if (!saved) return json(res, 409, { error: "Nessuno storico: lancia /plan calibra" });
           bus.emit("change", { id });
           return json(res, 200, saved);
         }
+        case "rules": { const q = String(body.text ?? "").trim().slice(0, 200); if (!q) return json(res, 400, { error: "scrivi cosa cercare" }); const r = await Promise.race([askReading(root, { text: q, entities: /^\S+$/.test(q) ? [q] : [], want: ["rules"], limit: 40 }), new Promise((ok) => setTimeout(() => ok({ late: true, rules: [] }), 60_000).unref?.())]); return json(res, 200, r); }
         case "agent":
           if (!agent) return json(res, 501, { error: "Agenti disponibili solo con il runner avviato da opencode" });
           return json(res, 202, { runId: await agent.start({ id, kind: body.kind, target: body.target, text: body.text }) });
@@ -321,6 +325,7 @@ export function startServer({ root, port = 7420, token = randomBytes(12).toStrin
 
   return new Promise((resolve, reject) => {
     let tries = 0;
+    server.keepAliveTimeout = 65_000; // a page left still for some seconds never meets a connection that is being closed
     const listen = () => server.listen(actualPort, "127.0.0.1");
     server.on("error", (err) => {
       if (err.code === "EADDRINUSE" && tries++ < 10) { actualPort++; listen(); }
@@ -330,7 +335,7 @@ export function startServer({ root, port = 7420, token = randomBytes(12).toStrin
       port: actualPort, token,
       url: (id) => `http://127.0.0.1:${actualPort}/${id ? `plans/${encodeURIComponent(id)}` : ""}?t=${token}`,
       page: (p) => `http://127.0.0.1:${actualPort}/${p}?t=${token}`,
-      close: () => { bus.off("change", onChange); for (const t of later.values()) clearTimeout(t); stopBlast(root); server.closeAllConnections?.(); return new Promise((r) => server.close(() => r())); },
+      close: () => { bus.off("change", onChange); for (const t of [...later.values(), ...rules.values()]) clearTimeout(t); stopBlast(root); server.closeAllConnections?.(); return new Promise((r) => server.close(() => r())); },
     }));
     listen();
   });

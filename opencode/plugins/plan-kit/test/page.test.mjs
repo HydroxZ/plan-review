@@ -124,9 +124,9 @@ step("la pagina: un file solo, che non chiede niente fuori");
   assert.deepEqual(css.match(/#[0-9a-f]{3,8}\b/gi) ?? [], []); assert.deepEqual(js.match(/["'`:]#[0-9a-f]{6}\b/gi) ?? [], []); assert.match(page, /prefers-color-scheme:dark/); assert.deepEqual(dark, light, "ogni colore ha la sua versione scura");
 }
 
-step("gli schizzi mostrano com'è oggi e come diventa");
+step("cosa cambia nella schermata si dice a parole, senza disegnarla");
 {
-  const p = { template: { id: "stato", params: { screen: "Scheda", label: "Stato", valueLabel: "Sospeso" } } }, i = K.screensOf(p)[0].items.find((x) => x.state === "changed"); assert.equal(i.was, "Stato"); assert.match(i.label, /Sospeso/);
+  const p = { template: { id: "stato", params: { screen: "Scheda", label: "Stato", valueLabel: "Sospeso" } } }, i = K.screensOf(p)[0].items.find((x) => x.state === "changed"); assert.equal(i.label, "Stato"); assert.match(i.note, /anche «Sospeso»/); assert.doesNotMatch(fs.readFileSync(new URL("../template/plan.html", import.meta.url), "utf8"), /function sketch\(|class: "bt"/);
 }
 await cleanup?.();
 console.log("✓ richieste dalla pagina, chiusura con task e PR");

@@ -5,7 +5,7 @@ Spendi pochi token: la scansione fa il grosso senza AI, tu leggi solo i file ind
 
 1. plan_calibrate senza salvare. Leggi il riepilogo.
 2. plan_history: indice dei casi passati (commit degli ultimi 2 anni e, tramite il server MCP Azure DevOps
-   o `az`, PR, work item e commenti di review). Se Azure risulta saltato, dillo nel riepilogo finale con il
+   o `az`, PR, work item e commenti di review). Scarica solo quello che non ha già. Se Azure risulta saltato, dillo nel riepilogo finale con il
    motivo che riporta.
 3. Leggi SOLO i file "DA LEGGERE" di ogni repo (a pezzi se grandi). Da ADR e documenti prendi titolo e
    sostanza delle decisioni, non tutto il testo.

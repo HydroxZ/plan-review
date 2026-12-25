@@ -10,6 +10,7 @@ Pensato per un team Java (Spring, Liquibase) + React con più microservizi e Azu
       │
       ├─ template (codice, non AI) per i casi ricorrenti: campo nuovo, obbligatorietà, alert, modale
       ├─ casi simili già fatti dal team: git + Azure DevOps (PR, work item, commenti di review)
+      ├─ regole del dominio che il codice ha già, trovate senza AI
       ▼
 pagina HTML: rispondi a due domande, APPROVI ──► il lavoro parte
                                               │
@@ -42,7 +43,7 @@ opencode                                              ← e dentro: /plan calibr
 ```
 
 `/plan calibra` si lancia una volta: legge i repo, impara le convenzioni del team, costruisce lo storico
-dei casi simili e alla fine fa **una sola domanda** di conferma.
+dei casi simili e alla fine fa **una sola domanda** di conferma. Se reinstalli o la rilanci, scarica solo le novità.
 
 Preferisci farlo fare a un agente? Incolla in opencode il prompt di [docs/PROMPT-SETUP.md](docs/PROMPT-SETUP.md).
 
@@ -62,7 +63,7 @@ Il comando è uno solo. Da solo apre la prima pagina; il resto lo capisce da que
 | `/plan calibra` | Una volta all'inizio: legge i repo e impara come lavora il team |
 
 Il resto si fa dalla pagina. Per chi preferisce scrivere: `/plan 4821 esegui [T2,T3]`, `/plan 4821 stato`,
-`/plan 4821 correggi T3 [nota]`, `/plan 4821 testi`, `/plan legacy <Entità>`, `/plan impara`, `/plan drift [base]`.
+`/plan 4821 correggi T3 [nota]`, `/plan 4821 testi`, `/plan regole <argomento>`, `/plan legacy <Entità>`, `/plan impara`, `/plan drift [base]`.
 
 ## Documentazione
 
