@@ -7,6 +7,8 @@ import { git } from "./git.mjs";
 import { sh, tail, hash, now, globToRegExp, which, byId } from "./util.mjs";
 import { runSemgrep } from "./rules.mjs";
 import { commandProblem, onlyLooks } from "./safety.mjs";
+import { cleanErrors, errorsText } from "./errors.mjs";
+import { missing } from "./runner.mjs";
 import { isApproved } from "./approval.mjs";
 
 async function repoKey(dir) {
@@ -87,7 +89,7 @@ export async function runTest(root, plan, testId) {
   const dir = workDirFor(root, plan, t.repo ?? Object.keys(plan.repos)[0]);
   updateState(root, plan.id, (s) => { s.tests[testId] = { ...(s.tests[testId] ?? {}), status: "running", at: now() }; });
   const r = await sh(t.run, { cwd: dir, timeoutMs: (t.timeoutSec ?? 900) * 1000 });
-  const res = { status: r.code === 0 ? "ok" : "fail", excerpt: tail(r.out, r.code === 0 ? 4 : 30), ms: r.ms, at: now(), where: path.relative(root, dir) || "." };
+  const res = { status: r.code === 0 ? "ok" : "fail", excerpt: r.code === 0 ? tail(r.out, 4) : missing(r.code, r.out) ?? errorsText(cleanErrors(r.out, { dir }), { lang: "it", max: 2400 }), ms: r.ms, at: now(), where: path.relative(root, dir) || "." };
   updateState(root, plan.id, (s) => { s.tests[testId] = res; });
   return res;
 }

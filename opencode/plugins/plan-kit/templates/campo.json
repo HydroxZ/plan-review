@@ -192,6 +192,7 @@
         "ne": "solo-fe"
       }
     },
+    { "id": "like", "label": "Campo simile da copiare (nome tecnico, facoltativo)", "help": "Un campo dello stesso tipo che fa già lo stesso giro: il codice ne copia le righe", "default": "" },
     {
       "id": "why",
       "label": "Perché serve (dal work item)",

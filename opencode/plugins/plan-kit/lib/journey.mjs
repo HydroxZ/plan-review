@@ -40,7 +40,8 @@ export function stopsOf(root, plan, state) {
     else if (["incomplete", "error"].includes(f?.kind)) out.push({ ...base, title: `«${t.text}» si è interrotto`, text: `${f.kind === "error" ? "La sessione dell'agente è caduta." : "L'agente si è fermato senza chiudere il passo."}${ts.saved ? " Il lavoro fatto è al sicuro: riprendo da lì." : ""}`, choices: ["resume", ...fresh, "skip"] });
     else if (f?.kind === "allowlist") out.push({ ...base, title: `«${t.text}» deve toccare ${f.files.length === 1 ? "un file non previsto" : `${f.files.length} file non previsti`}`, text: `${f.files.slice(0, 4).join(", ")}${f.files.length > 4 ? "…" : ""}. Lo aggiungo al piano?${ts.saved ? " Il lavoro fatto è al sicuro." : ""}`, choices: ["allow", "retry", ...fresh, "skip"] });
     else if (f?.kind === "empty") out.push({ ...base, title: `«${t.text}»: l'agente dice fatto, ma non ha cambiato niente`, text: "Se il lavoro c'era già, salta il passo. Altrimenti riprova con una nota.", choices: ["retry", "skip"] });
-    else out.push({ ...base, title: `«${t.text}» non passa il controllo`, text: f?.command ? `Il comando «${(t.doneWhen ?? []).find((d) => d.run === f.command)?.label ?? clip(f.command, 80)}» fallisce dopo ${ts.attempts ?? 0} tentativi.` : f?.kind === "rules" ? "Il codice scritto viola una regola di dominio." : f?.excerpt ? clip(f.excerpt, 200) : "L'agente si è fermato prima di finire.", choices: ["fix", "retry", ...fresh, "skip"] });
+    else if (f?.kind === "tool") out.push({ ...base, output: undefined, title: `«${t.text}»: un controllo non parte su questo PC`, text: `${f.excerpt}. Sistemato il PC, riprova: il lavoro fatto è al sicuro.`, choices: ["retry", "skip"] });
+    else out.push({ ...base, title: `«${t.text}» non passa il controllo`, text: f?.command ? `${f.list?.length > 1 ? "Non passano" : "Non passa"} «${f.label ?? (t.doneWhen ?? []).find((d) => d.run === f.command)?.label ?? clip(f.command, 80)}», dopo ${ts.attempts === 1 ? "un tentativo" : `${ts.attempts ?? 0} tentativi`}.` : f?.kind === "rules" ? "Il codice scritto viola una regola di dominio." : f?.excerpt ? clip(f.excerpt, 200) : "L'agente si è fermato prima di finire.", choices: ["fix", "retry", ...fresh, "skip"] });
   }
   if (ex.status === "running") return out;
   if (ex.status === "interrupted" && !ex.problems?.length) out.push({ title: "Il lavoro si è interrotto a metà", text: "opencode è stato chiuso mentre gli agenti lavoravano. I passi finiti restano; quello a metà riprende da dove era.", choices: ["resume"] });
@@ -50,7 +51,7 @@ export function stopsOf(root, plan, state) {
     else if (p.kind === "branch") out.push({ repo: p.repo, title: `${name}: le tue modifiche impediscono il cambio di branch`, text: list, output: p.text, choices: ["aside", "run"] });
     else out.push({ title: "Il lavoro non è partito", text: `${p.repo ? `${name}: ` : ""}${p.text}`, choices: ["run"] });
   }
-  for (const [repo, f] of Object.entries(ex.final ?? {})) out.push({ title: `${names[repo] ?? repo}: la build completa fallisce`, text: f.command, output: f.excerpt, choices: ["run"] });
+  for (const [repo, f] of Object.entries(ex.final ?? {})) out.push({ title: `${names[repo] ?? repo}: ${f.kind === "tool" ? "un controllo finale non parte su questo PC" : "il controllo finale non passa"}`, text: f.label ?? f.command, output: f.excerpt, choices: ["run"] });
   if (ex.status === "needs-attention" && !out.length) for (const a of acceptanceStatus(plan, state).filter((x) => x.status === "fail")) out.push({ title: "Un test dice che non funziona ancora", text: a.text, output: a.tests.map((t) => state.tests?.[t]?.excerpt).filter(Boolean).join("\n"), choices: ["run", "proofs"] });
   return out;
 }

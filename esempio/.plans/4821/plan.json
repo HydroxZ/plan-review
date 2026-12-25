@@ -28,7 +28,8 @@
       "e2e": "sì",
       "table": "customer",
       "column": "sap_code",
-      "otherClients": "no"
+      "otherClients": "no",
+      "like": ""
     },
     "calibrated": true
   },
@@ -462,7 +463,7 @@
   "history": [
     {
       "version": 1,
-      "at": "2026-12-25T00:02:36.645Z",
+      "at": "2026-12-25T21:17:23.989Z",
       "by": "template campo",
       "reason": "piano generato dal template",
       "ops": []

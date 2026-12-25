@@ -206,7 +206,7 @@ export function parseJava(text) {
   return e;
 }
 // Annotations out, with their parentheses.
-function clean(s) {
+export function clean(s) {
   let out = "";
   for (let i = 0; i < s.length; i++) {
     if (s[i] === "@" && /[A-Za-z]/.test(s[i + 1] ?? "")) {

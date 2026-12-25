@@ -53,7 +53,7 @@ const HELP = `plan-kit · comandi senza AI
   data <id> [B1 file]              script per bonificare i dati; con un file, legge i conteggi della ricerca
   contract <id>                    confronta DTO Java e tipi TypeScript
   close <id>                       scrive i testi per PR e work item
-  metrics <id> | ideas | rules <Entità>   misure, idee di template, regole di dominio scritte nel codice
+  metrics <id> | referto | ideas | rules <Entità>   misure, idee di template, regole di dominio scritte nel codice
   patch <id> <file.json>           applica modifiche (lista di op o feedback.json)
   todo <id> <todo> retry|skip|unskip [--hint "nota"]
   rules-export <id>                scrive le regole approvate nei repo
@@ -123,6 +123,7 @@ try {
     case "contract": out(K.formatContract(await K.runContractCheck(root, id, { timeoutMs: 300_000 }))); break;
     case "close": out(K.writeClosing(root, id).files.join("\n")); break;
     case "metrics": out(K.metricsOf(K.loadPlan(root, id), K.loadState(root, id))); break;
+    case "referto": out(K.reportText(K.writeReport(root, {}).data)); break;
     case "ideas": out(K.templateIdeas(root) ?? "nessuno storico: node plan.mjs history"); break;
     case "legacy": case "rules": { const r = await K.askReading(root, { entities: [id], text: id, want: ["rules"], all: true }); out(r.rules.map((x) => `${x.t}${x.w ? `\n    quando ${x.w}` : ""}${x.differ ? `\n    non coincide: ${x.differ}` : ""}\n    ${x.where[0].repo}/${x.where[0].file}:${x.where[0].line}${x.places > 1 ? ` e altri ${x.places - 1}` : ""}`).join("\n") || `Nessuna regola su ${id} in ${r.total} file`); break; }
     case "manual": K.setManual(root, id, arg, !flags.undo); K.writeOutcome(root, id); out("✓"); break;

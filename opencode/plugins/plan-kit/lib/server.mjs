@@ -3,7 +3,9 @@
 import http from "node:http";
 import { randomBytes } from "node:crypto";
 import { bus, planDir, loadPlan, loadState, updateState, todoState, loadRun, loadProposal, closeProposal } from "./store.mjs";
-import { planData, renderHtml, archiveHtml, askHtml, writeFeedback, writeStatic } from "./render.mjs";
+import { planData, renderHtml, archiveHtml, reportHtml, askHtml, writeFeedback, writeStatic } from "./render.mjs";
+import { writeReport, reportText } from "./report.mjs";
+import { noteProblem } from "./ledger.mjs";
 import { answerQuestion } from "./questions.mjs";
 import { archive, laterTouches, reviewPlan, followUp } from "./journey.mjs";
 import { publishPreview, publishPlan, closePlan, refreshPrs } from "./publish.mjs";
@@ -53,7 +55,7 @@ export function startServer({ root, port = 7420, token = randomBytes(12).toStrin
     req.on("data", (d) => { size += d.length; if (size > 1_000_000) { reject(new Error("body troppo grande")); req.destroy(); } else buf += d; });
     req.on("end", () => { try { resolve(buf ? JSON.parse(buf) : {}); } catch (e) { reject(e); } });
   });
-  const background = (p) => p.catch((err) => { onError(err); bus.emit("toast", { level: "error", text: err.message }); });
+  const background = (p) => p.catch((err) => { onError(err); noteProblem(root, err, "pagina"); bus.emit("toast", { level: "error", text: err.message }); });
 
   const live = { live: true, token, api: "", agents: !!agent, azureWrite, editor: editorsOf(editor) };
   // The MCP server of opencode when it can write, else the Azure CLI when someone is logged in.
@@ -114,6 +116,7 @@ export function startServer({ root, port = 7420, token = randomBytes(12).toStrin
         if (!parts[2]) return json(res, 202, await agent.ask({ text }));
         await agent.reask({ key: parts[2], text }); return json(res, 202, { ok: true });
       }
+      if (parts[0] === "referto" && method === "GET") { const { data } = writeReport(root, { about: (await agent?.about?.()) ?? {} }); return html(res, reportHtml(data, reportText(data), live)); }
       if (await prs(req, res, url, parts)) return;
       if (parts[0] !== "api" || parts[1] !== "plans" || !parts[2]) return json(res, 404, { error: "non trovato" });
       const id = parts[2];
@@ -319,7 +322,7 @@ export function startServer({ root, port = 7420, token = randomBytes(12).toStrin
           return json(res, 404, { error: "azione sconosciuta" });
       }
     } catch (err) {
-      return json(res, err.validation ? 422 : 500, { error: err.message, validation: err.validation });
+      noteProblem(root, err, "pagina"); return json(res, err.validation ? 422 : 500, { error: err.message, validation: err.validation });
     }
   });
 

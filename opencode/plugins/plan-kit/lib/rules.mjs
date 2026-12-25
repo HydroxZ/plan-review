@@ -18,20 +18,23 @@ export function semgrepYaml(rules) {
 export const approvedRules = (plan, engine, repo) =>
   (plan.rules ?? []).filter((r) => r.engine === engine && r.status === "approved" && (!r.repo || !repo || r.repo === repo));
 
-// Runs Semgrep with the given rules. Returns { ok, skipped?, count, excerpt }.
-export async function runSemgrep(rules, cwd, targets = ["."]) {
+let there = false; // once found it stays found; when missing it is looked for again, someone may be installing it
+export const semgrepReady = async () => (there ||= await which("semgrep"));
+// Runs Semgrep with the given rules. Returns { ok, skipped?, count, excerpt, clean } (clean: as cleanErrors, one reason per rule).
+export async function runSemgrep(rules, cwd, targets = ["."], { signal } = {}) {
   if (!rules.length) return { ok: true, count: 0, skipped: "nessuna regola" };
-  if (!(await which("semgrep"))) return { ok: true, count: 0, skipped: "semgrep non installato" };
+  if (!(await semgrepReady())) return { ok: true, count: 0, skipped: "semgrep non installato" };
   const file = path.join(os.tmpdir(), `plan-kit-${process.pid}-${Date.now()}.yml`);
   fs.writeFileSync(file, semgrepYaml(rules));
   const quoted = targets.map((t) => JSON.stringify(t)).join(" ");
-  const r = await sh(`semgrep --config ${JSON.stringify(file)} --json --metrics=off --quiet ${quoted}`, { cwd, timeoutMs: 5 * 60_000 });
+  const r = await sh(`semgrep --config ${JSON.stringify(file)} --json --metrics=off --quiet ${quoted}`, { cwd, timeoutMs: 5 * 60_000, signal });
   fs.rmSync(file, { force: true });
   try {
     const json = JSON.parse(r.out.slice(r.out.indexOf("{")));
     const results = json.results ?? [];
     const lines = results.slice(0, 15).map((x) => `${x.path}:${x.start?.line} ${x.check_id}: ${x.extra?.message ?? ""}`);
-    return { ok: results.length === 0, count: results.length, excerpt: lines.join("\n") + (results.length > 15 ? `\n… altre ${results.length - 15}` : "") };
+    const by = new Map(); for (const x of results) { const g = by.get(x.check_id) ?? { msg: x.extra?.message ?? x.check_id, code: String(x.check_id).split(".").at(-1), at: [] }; by.set(x.check_id, g); g.at.push({ f: String(x.path).replace(/\\/g, "/"), l: x.start?.line ?? null }); }
+    return { ok: results.length === 0, count: results.length, clean: { n: results.length, groups: [...by.values()] }, excerpt: lines.join("\n") + (results.length > 15 ? `\n… altre ${results.length - 15}` : "") };
   } catch {
     return { ok: r.code === 0, count: r.code === 0 ? 0 : -1, excerpt: tail(r.out) };
   }

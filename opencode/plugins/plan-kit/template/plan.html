@@ -109,7 +109,8 @@ pre.code{background:var(--bg);color:var(--ink);border:1px solid var(--line);bord
 .did>summary,.fo>summary{display:flex;align-items:center;gap:10px;min-height:32px;font-size:14px;line-height:1.45;color:var(--mute);cursor:pointer;list-style:none}.did>summary::-webkit-details-marker,.fo>summary::-webkit-details-marker{display:none}.did>summary>span,.fo>summary>span{flex:1;min-width:0;overflow-wrap:anywhere}.did b,.now b{color:var(--ink);font-weight:600}.did[open]>summary .ch,.fo[open]>summary .ch{transform:rotate(90deg)}.ch{flex:none;transition:transform .12s}
 .did .in,.fo .in{padding-top:8px}.now{display:flex;flex-direction:column;gap:12px}.now>.t{display:flex;gap:10px;align-items:center;font-size:14px;line-height:1.45}.now>.t span:nth-child(2){flex:1;min-width:0}
 .story1{display:flex;flex-direction:column;gap:14px}
-.trail{list-style:none;margin:0 0 0 7px;padding:0 0 0 18px;border-left:1.5px solid var(--line);display:flex;flex-direction:column;gap:9px;font-size:14px;line-height:1.45;color:var(--mute)}.trail li{display:flex;gap:10px;align-items:flex-start}.trail li>svg,.trail li>.vivo{flex:none;margin-top:3px}.trail li>span:last-child{flex:1;min-width:0;overflow-wrap:anywhere}.trail li.run{color:var(--ink)}
+.report section{display:flex;flex-direction:column;gap:8px}.report h2{margin:0;font-size:17px}.report p{margin:0}.report .plainlist{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px}.report .scroll{overflow-x:auto}.report table{border-collapse:collapse;width:100%;font-size:14px}.report th,.report td{text-align:left;padding:7px 14px 7px 0;border-bottom:1px solid var(--line);vertical-align:top;font-weight:400}.report thead th{color:var(--mute);font-size:13px}.report .n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.trail .why{display:block;font-size:13px;color:var(--mute);overflow-wrap:anywhere}.trail{list-style:none;margin:0 0 0 7px;padding:0 0 0 18px;border-left:1.5px solid var(--line);display:flex;flex-direction:column;gap:9px;font-size:14px;line-height:1.45;color:var(--mute)}.trail li{display:flex;gap:10px;align-items:flex-start}.trail li>svg,.trail li>.vivo{flex:none;margin-top:3px}.trail li>span:last-child{flex:1;min-width:0;overflow-wrap:anywhere}.trail li.run{color:var(--ink)}
 .vivo{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--clay);flex:none;animation:respira 1.8s ease-in-out infinite}@keyframes respira{50%{opacity:.4}}
 .ask1{margin:0;min-width:0;border:1px solid var(--line);border-radius:16px;background:var(--card);padding:18px;display:flex;flex-direction:column;gap:12px}.ask1>legend{float:left;width:100%;padding:0;font-size:16px;font-weight:600;line-height:1.4}.ask1>p{margin:0;font-size:14px;line-height:1.5;color:var(--mute);clear:both;overflow-wrap:anywhere}
 .pickone{display:flex;gap:12px;align-items:flex-start;padding:12px 14px;border:1px solid var(--line);border-radius:12px;cursor:pointer;font-size:15px;line-height:1.4;background:var(--card)}.pickone:hover{border-color:var(--edge)}.pickone.on{border-color:var(--ink);background:var(--bg)}.pickone input{margin:2px 0 0;width:18px;height:18px;flex:none;accent-color:var(--ink)}.pickone b{display:block;font-weight:600}.pickone span span{color:var(--mute);font-size:14px}
@@ -172,8 +173,8 @@ kbd{font:500 12px/1 var(--mono);color:var(--mute);border:1px solid var(--edge);b
 "use strict";
 let D = JSON.parse(document.getElementById("plan-data").textContent);
 const LIVE = !!D.live, TOKEN = D.token || "";
-const ARCH = D.archive, ASK = D.ask, PRS = D.prs, REV = !!D.review; // the list of the plans · a request that has no plan yet · the open pull requests · one of them · else a plan
-const NOPLAN = !!(ARCH || ASK || PRS || REV), ID = REV ? D.review.key : NOPLAN ? null : D.plan.id, BASE = REV ? "/api/" + ID : "/api/plans/" + encodeURIComponent(ID);
+const ARCH = D.archive, ASK = D.ask, PRS = D.prs, REV = !!D.review, REPORT = D.report; // the numbers of plan-kit · the list of the plans · a request that has no plan yet · the open pull requests · one of them · else a plan
+const NOPLAN = !!(ARCH || ASK || PRS || REV || REPORT), ID = REV ? D.review.key : NOPLAN ? null : D.plan.id, BASE = REV ? "/api/" + ID : "/api/plans/" + encodeURIComponent(ID);
 const CLI = "node .opencode/plugins/plan-kit/bin/plan.mjs";
 const ui = { edit: {}, open: {}, pick: {}, ask: {}, redo: null, deep: null, side: null, all: false, find: "", drawer: null, runCache: {}, packetCache: {}, data: {}, part: null, wide: false, toast: null };
 const KEY = "plan-kit:pending:" + ID;
@@ -238,13 +239,13 @@ let es = null, again = null, retry = null;
 function connect() {
   clearTimeout(retry); es?.close();
   es = new EventSource("/api/events?t=" + TOKEN);
-  es.addEventListener("open", () => { const was = ui.off; ui.off = null; if (ARCH) { if (was) location.reload(); return; } if (ASK) return void reloadAsk(); if (REV) refresh(); for (const k of Object.keys(feeds)) loadFeed(k, true); if (was) { toast("✓ ricollegato"); refresh(); } });
+  es.addEventListener("open", () => { const was = ui.off; ui.off = null; if (ARCH) { if (was) location.reload(); return; } if (ASK) return void reloadAsk(); if (REPORT) return; if (REV) refresh(); for (const k of Object.keys(feeds)) loadFeed(k, true); if (was) { toast("✓ ricollegato"); refresh(); } });
   es.addEventListener("error", async () => {
     es.close(); retry = setTimeout(connect, 3000);
     if (!ui.off) { ui.off = "gone"; render(); }
     try { const r = await fetch(!ID ? "/" : BASE + "/data", { headers: { "x-plan-token": TOKEN } }); if (r.status === 401 && ui.off !== "key") { ui.off = "key"; clearTimeout(retry); render(); } } catch { /* still closed */ }
   });
-  es.addEventListener("change", (e) => { const d = JSON.parse(e.data); if (PRS || String(d.id).startsWith("prs/") && !REV) { if (PRS && String(d.id).startsWith("prs/")) { clearTimeout(again); again = setTimeout(loadPrs, 1500); } return; } if (ARCH) { clearTimeout(again); if (!ui.find && !writeBox?.area.value) again = setTimeout(() => location.reload(), 1500); return; } if (!ID) return; if (String(d.id) === String(ID)) refresh(); });
+  es.addEventListener("change", (e) => { const d = JSON.parse(e.data); if (REPORT) return; if (PRS || String(d.id).startsWith("prs/") && !REV) { if (PRS && String(d.id).startsWith("prs/")) { clearTimeout(again); again = setTimeout(loadPrs, 1500); } return; } if (ARCH) { clearTimeout(again); if (!ui.find && !writeBox?.area.value) again = setTimeout(() => location.reload(), 1500); return; } if (!ID) return; if (String(d.id) === String(ID)) refresh(); });
   es.addEventListener("log", (e) => {
     const d = JSON.parse(e.data);
     if (String(d.id) !== String(ID)) return;
@@ -750,7 +751,7 @@ function drawer() {
 }
 
 // ================= the page: the talk on the left, the sheet on the right. The address keeps the sheet; without one, the plan's own moment.
-const ICON = { wide: "M9.5 2.5h4v4M13.5 2.5 9 7M6.5 13.5h-4v-4M2.5 13.5 7 9", side: "M2.5 3h11v10h-11zM6.5 3v10", file: "M4 2h5l3 3v9H4zM9 2v3h3", find: "M11.2 7a4.2 4.2 0 1 1-8.4 0 4.2 4.2 0 0 1 8.4 0M10.2 10.2 14 14", edit: "M3 13l.7-3L11 2.7l2.3 2.3L6 12.3z", ok: "M3 8.5l3.2 3.2L13 5", x: "M4 4l8 8M12 4l-8 8", run: "M3 4l4 4-4 4M8.5 12H13", up: "M8 13V3M3.5 7.5 8 3l4.5 4.5", ch: "M6 4l4 4-4 4", back: "M10 3 5 8l5 5", aim: "M8 1.5v3M8 11.5v3M1.5 8h3M11.5 8h3M12 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0", plan: "M3 4h10M3 8h10M3 12h6", stop: "" };
+const ICON = { wide: "M9.5 2.5h4v4M13.5 2.5 9 7M6.5 13.5h-4v-4M2.5 13.5 7 9", side: "M2.5 3h11v10h-11zM6.5 3v10", file: "M4 2h5l3 3v9H4zM9 2v3h3", find: "M11.2 7a4.2 4.2 0 1 1-8.4 0 4.2 4.2 0 0 1 8.4 0M10.2 10.2 14 14", edit: "M3 13l.7-3L11 2.7l2.3 2.3L6 12.3z", ok: "M3 8.5l3.2 3.2L13 5", x: "M4 4l8 8M12 4l-8 8", run: "M3 4l4 4-4 4M8.5 12H13", up: "M8 13V3M3.5 7.5 8 3l4.5 4.5", ch: "M6 4l4 4-4 4", back: "M10 3 5 8l5 5", aim: "M8 1.5v3M8 11.5v3M1.5 8h3M11.5 8h3M12 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0", plan: "M3 4h10M3 8h10M3 12h6", wait: "M8 4.8V8l2.4 1.6M14 8A6 6 0 1 1 2 8a6 6 0 0 1 12 0", stop: "" };
 function icon(name, { size = 16, cls } = {}) {
   const NS = "http://www.w3.org/2000/svg", s = document.createElementNS(NS, "svg");
   for (const [k, v] of Object.entries({ width: size, height: size, viewBox: "0 0 16 16", fill: "none", stroke: "currentColor", "stroke-width": 1.5, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" })) s.setAttribute(k, v);
@@ -795,7 +796,8 @@ const fold = (key, head, body, { open = false, ok = false, cls = "fo" } = {}) =>
 
 // ---------- the story of an agent, in lines
 const TOOL = { read: "file", grep: "find", glob: "find", edit: "edit", write: "edit", patch: "edit", shell: "run" };
-const oneLine = (e) => e.kind === "check" ? h("li", { class: e.status === "running" ? "run" : e.status === "error" ? "bad" : "" }, e.status === "running" ? h("span", { class: "vivo" }) : icon(e.status === "error" ? "x" : "ok"), h("span", null, e.status === "running" ? `Controllo: ${e.label}` : e.label, h("span", { class: "sr" }, e.status === "ok" ? " passato" : e.status === "error" ? " non passato" : " in corso")))
+const whyLine = (t) => { const s = t.split("\n").slice(0, 2).map((x) => x.trim()).filter(Boolean).join(" · "); return s.length > 220 ? s.slice(0, 219) + "…" : s; };
+const oneLine = (e) => e.kind === "check" ? h("li", { class: e.status === "running" ? "run" : e.status === "error" ? "bad" : "" }, e.status === "running" ? h("span", { class: "vivo" }) : icon({ error: "x", skip: "wait" }[e.status] || "ok"), h("span", null, e.status === "running" ? `Controllo: ${e.label}` : e.status === "skip" ? `${e.label}: al prossimo giro` : e.label, h("span", { class: "sr" }, { ok: " passato", error: " non passato", running: " in corso" }[e.status] || ""), e.status === "error" && e.excerpt ? h("span", { class: "why" }, whyLine(e.excerpt)) : null))
   : h("li", { class: e.status === "running" ? "run" : "" }, e.status === "running" ? h("span", { class: "vivo" }) : icon(e.status === "error" ? "x" : TOOL[e.tool] || "plan"), h("span", null, phrase(e, e.status !== "running"), e.diff ? h("span", null, " · ", h("span", { class: "ok" }, `+${e.diff.add}`), e.diff.del ? h("span", { class: "bad" }, ` −${e.diff.del}`) : null) : null, e.status === "error" ? " (non riuscito)" : ""));
 const trail = (items) => h("ul", { class: "trail" }, items.map(oneLine));
 function tally(items) {
@@ -1085,8 +1087,8 @@ function phrase(e, past) {
 }
 // The line under a step, and the last line of the feed.
 function nowLine(key) {
-  const e = (feeds[key] || []).at(-1);
-  return !e ? "Si prepara" : e.kind === "check" ? (e.status === "running" ? `Controllo: ${e.label}` : e.status === "error" ? "Corregge l'errore" : "Controllo") : e.kind === "tool" && e.status === "running" ? phrase(e) : e.kind === "say" ? "Scrive" : "Ci pensa";
+  const e = (feeds[key] || []).at(-1), going = (feeds[key] || []).filter((x) => x.kind === "check" && x.status === "running").map((x) => x.label); if (going.length > 1) return `Controlli: ${going.join(", ")}`;
+  return !e ? "Si prepara" : e.kind === "check" ? (going.length ? `Controllo: ${going[0]}` : (feeds[key] || []).slice((feeds[key] || []).findLastIndex((x) => x.kind !== "check") + 1).some((x) => x.status === "error") ? "Corregge" : "Controllo") : e.kind === "tool" && e.status === "running" ? phrase(e) : e.kind === "say" ? "Scrive" : "Ci pensa";
 }
 const clock = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`; };
 function foldable(cls, key, dflt, summary, body) {
@@ -1385,7 +1387,7 @@ function drawHome(app) {
     const ex = (t, x) => h("button", { type: "button", disabled: !D.agents, onclick: () => { writeBox.area.value = x; writeBox.fit(); writeBox.area.focus(); } }, h("b", null, t), h("span", null, x));
     homeEl = { off: h("div"), rest: h("div", { style: "display:contents" }), tip: h("div", { style: "display:contents" }) };
     const prs = D.agents ? h("a", { href: "/prs?t=" + TOKEN, class: "big", style: "align-self:flex-start" }, "Rivedi una PR aperta") : null;
-    homeEl.main = h("main", { class: "home" }, h("div", { style: "display:flex;flex-direction:column;gap:20px" }, h("h1", null, "Cosa ti serve oggi?"), writeBox.el, h("div", { class: "exs" }, ex("Cambia qualcosa", "aggiungi il codice SAP alla scheda cliente"), ex("Capisci perché", "perché il cliente 125 ha l'email vuota?"), ex("Tira fuori un elenco", "mi serve un elenco dei clienti attivi senza email")), prs), homeEl.rest);
+    homeEl.main = h("main", { class: "home" }, h("div", { style: "display:flex;flex-direction:column;gap:20px" }, h("h1", null, "Cosa ti serve oggi?"), writeBox.el, h("div", { class: "exs" }, ex("Cambia qualcosa", "aggiungi il codice SAP alla scheda cliente"), ex("Capisci perché", "perché il cliente 125 ha l'email vuota?"), ex("Tira fuori un elenco", "mi serve un elenco dei clienti attivi senza email")), prs), homeEl.rest, h("p", { class: "small muted", style: "margin:0" }, h("a", { href: "/referto?t=" + TOKEN }, "Come sta andando plan-kit"), ": tempi, token e controlli, solo numeri"));
     app.replaceChildren(homeEl.off, homeEl.main, homeEl.tip); if (D.agents && innerWidth > 700) writeBox.area.focus();
   }
   const had = document.activeElement?.id === "cerca", at = had ? document.activeElement.selectionStart : 0;
@@ -1395,6 +1397,13 @@ function drawHome(app) {
 async function call(path, body, method = "POST") {
   const r = await fetch(path, { method, headers: { "content-type": "application/json", "x-plan-token": TOKEN }, body: method === "GET" ? undefined : JSON.stringify(body || {}) }), j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || r.statusText); return j;
+}
+// ---------- the report: how plan-kit is doing, in numbers, to read and to copy
+function drawReport(app) {
+  document.title = "Referto"; app.className = "one"; const num = (r, i) => i > 0 && r.length > 2 && /^[\d–<]/.test(String(r[i]));
+  app.replaceChildren(h("main", { class: "home report" }, h("div", { class: "crumbs" }, h("a", { class: "back", href: "/?t=" + TOKEN, "aria-label": "Tutti i piani" }, icon("back", { size: 18 })), h("b", null, "Referto")),
+    h("div", { style: "display:flex;flex-direction:column;gap:12px" }, h("h1", null, "Come sta andando plan-kit"), h("ul", { class: "plainlist" }, REPORT.lines.map((l) => h("li", null, l))), h("div", null, copyBtn("Copia il referto", D.text, "big")), h("p", { class: "small muted", style: "margin:0" }, `Ultimi ${REPORT.days} giorni. Solo numeri e nomi di strumenti: niente codice, file, ticket o dati. Resta su questo PC finché non lo copi.`)),
+    REPORT.parts.map((p) => h("section", null, h("h2", null, p.title), p.note ? h("p", { class: "small muted" }, p.note) : null, h("div", { class: "scroll", tabindex: "0", role: "region", "aria-label": p.title }, h("table", null, p.head.length > 2 ? h("thead", null, h("tr", null, p.head.map((x, i) => h("th", { scope: "col", class: num(p.rows[0], i) ? "n" : null }, x || h("span", { class: "sr" }, "Voce"))))) : null, h("tbody", null, p.rows.map((r) => h("tr", null, r.map((c, i) => h(i ? "td" : "th", { scope: i ? null : "row", class: num(r, i) ? "n" : null }, String(c))))))))))));
 }
 // ---------- a request that has no plan yet: only the conversation
 let askEl = null;
@@ -1536,6 +1545,7 @@ function draw() {
   const a = document.activeElement, app = document.getElementById("app");
   if (ARCH) return drawHome(app);
   if (ASK) return drawAsk(app);
+  if (REPORT) return drawReport(app);
   if (PRS) return drawPrs(app);
   if (REV) return drawPr(app);
   if (!frame) build(app);

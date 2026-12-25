@@ -63,7 +63,7 @@ Il comando è uno solo. Da solo apre la prima pagina; il resto lo capisce da que
 | `/plan calibra` | Una volta all'inizio: legge i repo e impara come lavora il team |
 
 Il resto si fa dalla pagina. Per chi preferisce scrivere: `/plan 4821 esegui [T2,T3]`, `/plan 4821 stato`,
-`/plan 4821 correggi T3 [nota]`, `/plan 4821 testi`, `/plan regole <argomento>`, `/plan legacy <Entità>`, `/plan impara`, `/plan drift [base]`.
+`/plan 4821 correggi T3 [nota]`, `/plan 4821 testi`, `/plan regole <argomento>`, `/plan legacy <Entità>`, `/plan impara`, `/plan drift [base]`, `/plan referto`.
 
 ## Documentazione
 

@@ -86,6 +86,9 @@ export const archiveHtml = (items, { token = "", asks = [], agents = false } = {
 // A request written in the page, until it has a plan.
 export const askHtml = (ask, live) => renderHtml({ ask }, live);
 
+// How plan-kit is doing: numbers only (report.mjs).
+export const reportHtml = (report, text, live) => renderHtml({ report, text }, live);
+
 export function writeFeedback(root, id, feedback) {
   const file = path.join(planDir(root, id), "feedback.json");
   writeJson(file, feedback);

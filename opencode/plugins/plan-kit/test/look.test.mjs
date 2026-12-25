@@ -221,10 +221,10 @@ step("una colonna: schizzo dell'elenco e passi");
 step("token: ogni agente vede solo gli strumenti che usa");
 {
   const see = async (agent, sessionID = "x") => { const e = { agent, sessionID, tools: Object.fromEntries(["read", ...Object.keys(tools)].map((n) => [n, {}])) }; await hooks["session.context"](e); return Object.keys(e.tools); };
-  assert.deepEqual(await see("plan-worker"), ["read", "plan_report"]); assert.deepEqual((await see("plan-sketch")).slice(1), ["plan_show"]); assert.ok((await see("plan-checker")).length <= 4);
+  assert.deepEqual(await see("plan-worker"), ["read", "plan_report", "plan_file"]); assert.deepEqual((await see("plan-sketch")).slice(1), ["plan_show"]); assert.ok((await see("plan-checker")).length <= 4);
   const a = await see("plan-architect"); assert.ok(a.includes("plan_write") && a.includes("plan_look") && !a.includes("plan_calibrate")); assert.ok((await see("build", "altra")).length <= 5, "chi non usa i piani non li paga");
   assert.ok(Object.values(tools).every((t) => t.options?.codemode === false)); assert.match(await T("plan_format", { topic: "data" }), /rules/);
-  const size = (names) => names.filter((n) => tools[n]).reduce((s, n) => s + JSON.stringify({ d: tools[n].description, i: tools[n].input }).length, 0); assert.ok(size(await see("plan-worker")) * 8 < size(Object.keys(tools)));
+  const size = (names) => names.filter((n) => tools[n]).reduce((s, n) => s + JSON.stringify({ d: tools[n].description, i: tools[n].input }).length, 0); console.log("  strumenti di chi scrive codice:", Math.round(size(await see("plan-worker")) / 3.6), "token su", Math.round(size(Object.keys(tools)) / 3.6)); assert.ok(size(await see("plan-worker")) * 5 < size(Object.keys(tools)));
 }
 await cleanup?.();
 console.log("✓ domande, errori, elenchi, query lente, quattro template, token");

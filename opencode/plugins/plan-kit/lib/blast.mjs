@@ -7,7 +7,7 @@ import { lex, liner, isTest, updateIndex, withTexts } from "./codeindex.mjs";
 import { loadPlan, loadState, planDir, todoState } from "./store.mjs";
 import { filesAt, git } from "./git.mjs";
 import { findRepos, loadStack } from "./stack.mjs";
-import { matchesAny, hash, now, clip, readJson, writeJson } from "./util.mjs";
+import { matchesAny, hash, now, clip, readJson, writeJson, jsonc } from "./util.mjs";
 import { Assemblers, fieldReader } from "./assembler.mjs";
 
 const EXT = [".tsx", ".ts", ".jsx", ".js", ".mjs", ".d.ts", "/index.ts", "/index.tsx", "/index.js", "/index.jsx"];
@@ -15,7 +15,6 @@ const PAGE = /(^|\/)(pages?|views?|screens?|routes)\//i, UI = /\.(tsx|jsx)$/;
 const LIMIT = { targets: 25, points: 80, nodes: 1500, depth: 14, pages: 40 };
 const isComponent = (file, name) => UI.test(file) && (/^[A-Z]/.test(name) || name === "default");
 const word = (w) => w.replace(/[$]/g, "\\$&");
-const jsonc = (t) => JSON.parse(t.replace(/"(?:[^"\\]|\\.)*"|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, (m) => (m[0] === '"' ? m : "")).replace(/,(\s*[}\]])/g, "$1"));
 // CustomerDto, CustomerResponse, ICustomer and customerSchema talk about the same thing
 const same = (n) => { let s = n.replace(/^I(?=[A-Z])/, "").toLowerCase(); for (let p; p !== s;) { p = s; s = s.replace(/(dto|vo|request|response|schema|type|model|payload|resource)$/, ""); } return s; };
 

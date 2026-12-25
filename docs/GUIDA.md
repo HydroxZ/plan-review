@@ -42,7 +42,7 @@ Il comando è uno solo. Da solo mostra tutti i piani; il resto lo capisce da que
 | `/plan calibra` | Una volta all'inizio: legge i repo e impara come lavora il team |
 
 Il resto si fa dalla pagina. Per chi preferisce scrivere: `/plan 4821 esegui [T2,T3]`, `/plan 4821 stato`,
-`/plan 4821 correggi T3 [nota]`, `/plan 4821 testi`, `/plan regole <argomento>`, `/plan legacy <Entità>`, `/plan impara`, `/plan drift [base]`.
+`/plan 4821 correggi T3 [nota]`, `/plan 4821 testi`, `/plan regole <argomento>`, `/plan legacy <Entità>`, `/plan impara`, `/plan drift [base]`, `/plan referto`.
 
 ## I template
 
@@ -71,6 +71,11 @@ Ogni template porta già:
 - **contratti esatti** (DB, API, UI), voci con perimetro di file e comandi di verifica dal profilo dello stack
 - test e prove
 - una checklist "Da non dimenticare" (export, filtri, legacy, audit, altri client...)
+
+**«Aggiungi un campo» parte da un campo simile.** Indica un campo dello stesso tipo che fa già lo stesso giro (per esempio la partita
+IVA per il codice SAP): il codice ne copia le righe in entità, DTO, mapper, schema, form e testi, con il nome nuovo. L'agente le controlla,
+prende quelle buone e scrive il resto: validazioni, condizioni, query e test non si copiano mai. Se non lo indichi, l'agente vede i nomi dei
+candidati e sceglie lui. Le righe copiate passano dagli stessi controlli di tutte le altre.
 
 Le **scelte standard sono già approvate** e compaiono come "Standard". Ti chiede di decidere solo quelle con
 un rischio vero, per esempio:
@@ -492,6 +497,17 @@ partire: `"acceptance": false` in `.plans/config.json`. `test-results/` va nel `
 L'esito finisce in `.plans/<id>/outcome.json`: **va committato**, perché il controllo drift su altri PC e in
 pipeline si basa su quello.
 
+## I controlli di un passo
+
+Quando l'agente dice «fatto», partono **insieme** tutti i controlli che leggono soltanto (tipi, lint, test del frontend, Checkstyle); quelli che
+usano la stessa cartella di build vanno in fila. L'agente riceve **tutti gli errori in una volta**, ridotti alla causa: file, riga, messaggio e la riga di
+codice. Settanta errori uguali diventano uno con i suoi posti; di un test Spring che non parte arriva il bean che manca, non lo stack.
+- Se un controllo non passa, gli altri hanno ancora 30 secondi; poi si rimandano al giro dopo («al prossimo giro» nella pagina).
+- «Compila» subito prima dei test degli stessi moduli non parte due volte: lo fanno già i test.
+- TypeScript rilegge solo quello che cambia: la sua memoria sta in `.plans/cache`. Un `tsconfig.json` che rimanda ad altri (come quello di Vite)
+  da solo non controlla niente: plan-kit controlla quelli a cui rimanda.
+- Se sul PC manca il comando (Maven, Java…), il passo si ferma subito e te lo dice, senza consumare tentativi.
+
 ## Quando una voce fallisce
 
 Una voce dichiarata fatta senza nessun file modificato fallisce. Se deve solo verificare qualcosa: `"verifyOnly": true`.
@@ -499,7 +515,7 @@ Una voce dichiarata fatta senza nessun file modificato fallisce. Se deve solo ve
 | Motivo | Cosa succede prima di fermarsi |
 |---|---|
 | File fuori dal perimetro della voce | L'agente riceve solo l'elenco dei file da sistemare e riprova |
-| Comando di verifica fallito | L'agente riceve solo comando + ultime 40 righe e riprova |
+| Comando di verifica fallito | L'agente riceve tutti gli errori insieme, già puliti, e riprova |
 | Regole di dominio violate | Come sopra, con le violazioni Semgrep |
 | Tutti i tentativi falliti | Con `models.escalate`, una **sessione nuova con il modello più forte** riprova solo quella voce |
 | Contratto che non regge | L'agente si ferma (**bloccata**) e propone il nuovo testo del contratto |
@@ -537,6 +553,10 @@ un contratto ripartono le voci che lo usano e nient'altro.
   ordine delle voci, controlli, commit, HTML, riconciliazione, drift.
 - **Una sessione per repo**: il contesto comune (vincoli, decisioni, contratti, convenzioni, versioni, esempio del team)
   arriva una volta, poi solo il passo della voce corrente (100-200 token).
+- **I file in breve**: ogni passo arriva con lo scheletro dei suoi file (dichiarazioni e numeri di riga). L'agente chiede solo le parti che gli
+  servono, da più file in una volta (`plan_file`). Su modifiche vere di progetti pubblici si legge un quarto dei token in Java, metà in React.
+- **Un passo, una chiamata**: le modifiche viaggiano dentro il report. Entrano solo nei file del passo, il testo da cambiare deve esserci una volta sola,
+  fine riga e codifica del file restano quelle.
 - **Il controllo dentro la risposta**: appena l'agente dice "T2 fatta", il controllo parte e la risposta è
   già la voce successiva o l'errore. Nessun giro in più.
 - **Controlli solo sui file toccati**: `{tsFiles}`, `{javaTests}`, `{modules}` nei comandi, quindi
@@ -546,11 +566,17 @@ un contratto ripartono le voci che lo usano e nient'altro.
   distrae il modello e costa di più.
 - **Modello economico di default, quello forte solo dove serve** (`models.worker` / `models.escalate`).
 - **Ogni agente vede solo i suoi strumenti.** Prima ogni sessione di opencode, anche quelle che non usano i piani, si portava dietro la
-  descrizione di tutti gli strumenti di plan-kit: circa 3.600 token. Ora chi scrive codice ne vede uno (circa 240 token), chi verifica due, e
+  descrizione di tutti gli strumenti di plan-kit: circa 3.600 token. Ora chi scrive codice ne vede due (circa 640 token), chi verifica tre, e
   le altre chat tre (circa 500) finché non usano `/plan`. Sono stime a 3,6 caratteri per token.
 - **Istruzioni a pezzi.** Quelle di chi scrive il piano sono scese da circa 3.400 a 1.200 token: il formato completo si carica solo quando
   nessun template va bene.
 - **Ripresa mirata**, cache dei controlli, letture del piano a pezzi, work item compatti.
+
+### Il referto
+
+`/plan referto`, o il link in fondo alla pagina iniziale, mostra come sta andando: dove vanno i token, cosa riempie la memoria degli agenti, quali
+controlli non passano e quanto durano, gli errori di plan-kit. **Solo numeri**: niente codice, nomi di file, repo, persone, ticket o dati; le regole con un nome
+vostro sono contate insieme. Resta sul PC. «Copia il referto» serve se vuoi mandarlo a chi cura plan-kit: leggilo prima, è fatto per quello.
 
 ## Opzioni
 

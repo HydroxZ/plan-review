@@ -95,7 +95,7 @@ export function scanRepo(dir) {
       compile: maven ? `${build} -q${multi ? " -pl {modules} -am" : ""} -DskipTests compile` : `${build} compileJava`,
       unitTest: testRunner,
       fullCheck: maven ? `${build} -q verify` : `${build} check`,
-      checkstyle: /maven-checkstyle-plugin/.test(pom) ? `${build} -q checkstyle:check` : null,
+      checkstyle: /maven-checkstyle-plugin/.test(pom) ? `${build} -q${multi ? " -pl {modules}" : ""} checkstyle:check` : null,
       archunit: /archunit/.test(pom) || null,
       liquibase: changelogMaster ? { master: changelogMaster, dir: changelogDir, format: changelogMaster.split(".").pop(), recentFiles: recent } : null,
       validation, mapstruct, lombok, dtoSuffix,

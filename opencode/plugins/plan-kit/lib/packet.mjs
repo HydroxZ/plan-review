@@ -1,6 +1,7 @@
 // What agents receive. One session per repo: the shared context once, then one todo at a time.
 import { hash, byId, clip } from "./util.mjs";
 import { casesText, rolesText } from "./look.mjs";
+import { errorsText, looksLikePc } from "./errors.mjs";
 
 // Everything a todo depends on. Its hash decides what must run again after a plan change.
 export function buildPacket(plan, todoId) {
@@ -73,22 +74,29 @@ export function unitPrompt(plan, repo, todoIds, { cwd, example, versions, team, 
   L.push(`\n## Your todos, in this order\n${packets.map((p) => `- ${p.todo}: ${p.text}`).join("\n")}`);
   L.push(`\n## How to work
 - One todo at a time. Edit only the paths listed for the current todo.
-- When it is done, call plan_report { plan: "${plan.id}", todo, status: "done", summary (max 3 lines) }.
-  The tool checks your work and answers with the next todo, or with the error to fix. Wait for it.
+- Read with plan_file: several files in one call, only the parts you need (method names, a word, "120-160").
+- Then ONE call: plan_report { plan: "${plan.id}", todo, status: "done", summary (max 3 lines), edits: [all the changes] }.
+  It writes them, runs every check and answers with the next todo or with all the errors to fix. Wait for it.
+- plan_report runs compiler, linter and tests: do not run them yourself, unless its answer is not enough to understand a failure.
 - Do not commit, push or switch branches. No refactors outside the todo.
 - When the tool says everything is done, stop.`);
   L.push(`\n${stepText(packets[0])}`);
   return L.join("\n");
 }
 
-// A retry sends only what failed.
+// A retry sends only what failed: all of it, so one answer can fix everything.
 export function retryPrompt(failure, hint) {
-  const L = [`Check failed (${failure.kind}). Fix only this, then call plan_report again for the same todo.`];
-  if (failure.command) L.push(`Command: \`${failure.command}\``);
+  const L = failure.list ? failuresText(failure) : [`Check failed (${failure.kind}). Fix only this, then call plan_report again for the same todo.`];
   if (failure.files?.length) L.push(`Files outside the allowed paths: ${failure.files.join(", ")} — undo only what you changed there, by editing; the user may have work in them: never use git checkout, restore or clean.`);
-  if (failure.excerpt) L.push("```\n" + failure.excerpt + "\n```");
+  if (!failure.list && failure.excerpt) L.push("```\n" + failure.excerpt + "\n```");
   if (hint) L.push(`Note from the reviewer: ${hint}`);
   return L.join("\n");
+}
+export function failuresText({ list, passed = [], left = [] }, { room = 4200, head = true } = {}) {
+  const max = Math.max(900, Math.floor(room / list.length)), L = head ? [`Checks failed: ${list.map((x) => x.label).join(", ")}.${passed.length ? ` Passed: ${passed.join(", ")}.` : ""}${left.length ? ` Not run yet: ${left.join(", ")}.` : ""} Fix everything below together, then call plan_report again for the same todo.`] : [];
+  for (const x of list) L.push(`${list.length > 1 || !head ? `${x.label}${x.clean?.rest != null ? ` · \`${clip(x.command, 160)}\`` : ""}\n` : x.clean?.rest != null ? `Command: \`${clip(x.command, 160)}\`\n` : ""}${x.clean?.late ? `Stopped after ${Math.round(x.clean.late / 60)} minutes without an end.\n` : ""}\`\`\`\n${errorsText(x.clean, { lang: "en", max }) || x.excerpt || `(no output, exit code ${x.exit})`}\n\`\`\``);
+  if (list.some((x) => looksLikePc(x.clean))) L.push(`This looks like the PC (a service that is not running, a download), not your code. If your change has nothing to do with it do not work around it: report the todo "blocked" and say what is missing.`);
+  return L;
 }
 
 // Read-only slices of the plan for agents.

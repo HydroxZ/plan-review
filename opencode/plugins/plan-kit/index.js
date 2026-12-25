@@ -60,7 +60,7 @@ export default {
     let ownServer = null;
     if (!executions.size) K.settleExecutions(root); // left half done by an opencode that was closed
 
-    const calls = hub.calls;
+    const calls = hub.calls, oops = (err) => { K.noteProblem(root, err); K.bus.emit("toast", { level: "error", text: err.message }); };
     // ---------- what the agents do, live on the page (no extra tokens). key(): the feed to write to, now.
     function feedFor({ id, key, dir }) {
       const words = new Map(); // message part → { key, text, timer }
@@ -180,6 +180,7 @@ export default {
     // ---------- agent actions behind the HTML buttons
     const agentApi = {
       count: countData, look: lookAt,
+      async about() { let list = []; try { list = (await ctx.tool.list?.()) ?? []; } catch { /* idem */ } const has = (rx) => (list.some((t) => rx.test(t.name ?? t.id ?? "")) ? "collegato" : "non collegato"); return { opencode: ctx.version ?? ctx.app?.version, azure: has(/wit_|repo_.*pull|azure/i), database: list.some((t) => K.isDbTool(t.name ?? t.id ?? "")) ? "collegato" : "non collegato", logs: list.some((t) => K.isLogTool(t.name ?? t.id ?? "")) ? "collegato" : "non collegato" }; },
       async start({ id, kind, target, text: note, touches }) {
         const plan = K.loadPlan(root, id);
         const LABEL = { check: "Verifica", fix: "Correzione del piano", alt: "Alternativa a", update: "Aggiornamento dal piano", cover: "Punti fuori dal piano", solve: "Preparo la modifica" };
@@ -201,7 +202,7 @@ export default {
           const ts = K.todoState(K.loadState(root, id), target);
           const failure = ts.failure ?? ts.lastFailure;
           prompt = kind === "fix"
-            ? `${head}\nTodo ${target} needs a plan change.\n${ts.blocked ? `Worker blocked: ${ts.blocked.reason}\n` : ""}${failure ? `Gate failure (${failure.kind})${failure.command ? ` on \`${failure.command}\`` : ""}:\n\`\`\`\n${failure.excerpt ?? (failure.files ?? []).join("\n")}\n\`\`\`\n` : ""}${note ? `Reviewer note: ${note}\n` : ""}Find the cause in the plan (packet scope, allowed files, doneWhen, contract, dependency). Propose the smallest fix with plan_propose, then plan_report.`
+            ? `${head}\nTodo ${target} needs a plan change.\n${ts.blocked ? `Worker blocked: ${ts.blocked.reason}\n` : ""}${failure?.list ? `Checks that failed:\n${K.failuresText(failure, { head: false, room: 2600 }).join("\n")}\n` : failure ? `Gate failure (${failure.kind}):\n\`\`\`\n${failure.excerpt ?? (failure.files ?? []).join("\n")}\n\`\`\`\n` : ""}${note ? `Reviewer note: ${note}\n` : ""}Find the cause in the plan (packet scope, allowed files, doneWhen, contract, dependency). Propose the smallest fix with plan_propose, then plan_report.`
             : `${head}\nPropose one alternative to decision ${target}${note ? ` (${note})` : ""}. Use plan_propose with ops that change the decision and every contract or todo it affects. Then plan_report.`;
         } else if (kind === "update") {
           agent = "plan-architect"; model = opts.models.architect;
@@ -240,7 +241,7 @@ export default {
           executions.delete(id); started.delete(ac);
           K.writeStatic(root, id);
           K.bus.emit("change", { id, kind: "blast" });
-          if (again.delete(id) && !ac.signal.aborted) agentApi.run({ id }).catch((err) => K.bus.emit("toast", { level: "error", text: err.message }));
+          if (again.delete(id) && !ac.signal.aborted) agentApi.run({ id }).catch(oops);
         }
       },
       async stop({ id }) { again.delete(id); executions.get(id)?.abort(); },
@@ -430,7 +431,7 @@ export default {
     const startRun = async ({ id, only }) => {
       const problems = K.readiness(K.loadPlan(root, id)), s = await ensureServer();
       if (problems.length) return `Non posso partire:\n${problems.join("\n")}\nPagina: ${s.url(id)}`;
-      agentApi.run({ id, only }).catch((err) => K.bus.emit("toast", { level: "error", text: err.message }));
+      agentApi.run({ id, only }).catch(oops);
       return `Esecuzione avviata. Segui qui: ${s.url(id)}`;
     };
     const statusText = (id) => {
@@ -462,6 +463,7 @@ export default {
     await ctx.tool.hook("execute.after", (e) => {
       const t = tracked.get(e.sessionID); if (!t) heard(e.sessionID);
       try { t?.unit?.saw(e); (t?.feed ?? hub.asks.get(e.sessionID)?.feed)?.tool(e, e.status === "error" ? "error" : "ok"); } catch { /* idem */ }
+      if (t) try { const f = e.input?.filePath ?? e.input?.path, seen = (t.seen ??= new Set()), again = e.tool === "read" && !!f && seen.has(f); if (e.tool === "read" && f) seen.add(f); K.noteTool(root, { kind: t.kind ?? "altro", tool: K.toolName(e.tool), back: K.sizeOf(e), sent: JSON.stringify(e.input ?? "").length, again }); } catch { /* only numbers */ }
       t?.live?.step(e);
       if (t?.onLog && !String(e.tool).startsWith("plan_")) t.onLog(describeCall(e));
     });
@@ -482,13 +484,13 @@ export default {
       if (!done) return said;
       const rest = K.loadPlan(root, id).todos.some((x) => !["done", "skipped"].includes(K.todoState(K.loadState(root, id), x.id).status));
       await ensureServer();
-      agentApi.run({ id }).catch((err) => K.bus.emit("toast", { level: "error", text: err.message }));
+      agentApi.run({ id }).catch(oops);
       return `✓ ${input.todo} recorded and committed. ${rest ? "The other todos go on by themselves, with their own agents." : "The final checks are running."} Stop now.`;
     }
 
     // ---------- every agent sees only the plan_* tools it needs. Definitions travel with every request: 34 of them cost more than most
     // prompts, also in the chats that have nothing to do with a plan. Without this hook opencode lists them all in its own catalog.
-    const NEEDS = { "plan-worker": ["plan_report"], "plan-checker": ["plan_get", "plan_report"], "plan-fixer": ["plan_get", "plan_propose", "plan_report"], "plan-guide": ["plan_get", "plan_propose", "plan_look", "plan_blast"], "plan-sketch": ["plan_show"], "plan-reviewer": ["plan_pr", "plan_review"] };
+    const NEEDS = { "plan-worker": ["plan_report", "plan_file"], "plan-checker": ["plan_get", "plan_report", "plan_file"], "plan-fixer": ["plan_get", "plan_propose", "plan_report", "plan_file"], "plan-guide": ["plan_get", "plan_propose", "plan_look", "plan_blast", "plan_file"], "plan-sketch": ["plan_show"], "plan-reviewer": ["plan_pr", "plan_review"] };
     const RARE = ["plan_calibrate", "plan_history", "plan_team_write", "plan_template_save", "plan_template_ideas", "plan_legacy_save", "plan_drift", "plan_metrics", "plan_validate", "plan_show", "plan_pr", "plan_review"]; // for calibra, impara, legacy, drift and the pull requests only
     let lean = false;
     if (opts.tools) try {
@@ -507,7 +509,7 @@ export default {
         execute: async (input, context) => {
           lastContext = context ?? lastContext; if (context?.sessionID && !hub.used?.has(context.sessionID)) (hub.used ??= new Map()).set(context.sessionID, "base");
           try { return text(await execute(input ?? {}, context)); }
-          catch (err) { return text(`✗ ${err.message}`); }
+          catch (err) { K.noteProblem(root, err, name); return text(`✗ ${err.message}`); }
           finally { await follow(name, input ?? {}, context); }
         },
       });
@@ -525,6 +527,7 @@ export default {
           switch (r.kind) {
             case "archive": return done(`Tutti i piani: ${url}`);
             case "prs": return done(`Le PR aperte: ${s.page("prs")}`);
+            case "report": return done(`Il referto, solo numeri: ${s.page("referto")}`);
             case "pr": { // asked by name: the agent starts by itself
               const azure = () => K.azureOrCli(root, () => adoClient(context)), key = await K.findPrKey(root, r.pr, await azure()); await K.readPr(root, key, { client: azure, blast: opts.blast !== false, force: true });
               const v = K.prView(root, key).review; if (v.error) return done(v.error); if (v.read?.status !== "done" && v.read?.status !== "running") agentApi.pr.read({ key }).catch((e) => K.bus.emit("toast", { level: "error", text: `✗ ${e.message}` }));
@@ -639,6 +642,8 @@ export default {
           status: { type: "string", enum: ["done", "blocked", "ok", "fail", "answer"] },
           summary: { type: "string", description: "At most 5 lines (answers: up to 15)" },
           findings: { type: "array", items: { type: "object", properties: { text: { type: "string" }, file: { type: "string" }, severity: { type: "string" } } } },
+          edits: { type: "array", description: "Workers: all the changes of the todo, written before the checks run. { file, old, new } replaces a text found once (all: true for every place) · { file, after | before, add } puts lines next to a line found once · { file, text } a new file · { file, imports: [\"a.b.C\"] } for Java · { file, remove: true }", items: { type: "object", properties: { file: { type: "string" }, old: { type: "string" }, new: { type: "string" }, all: { type: "boolean" }, after: { type: "string" }, before: { type: "string" }, add: { type: "string" }, text: { type: "string" }, imports: { type: "array", items: { type: "string" } }, remove: { type: "boolean" } }, required: ["file"] } },
+          take: { type: "string", description: "Workers: the ready lines to write, when the todo gives them: \"all\" or \"1-6,9\"" },
           contractChange: { type: "object", properties: { contract: { type: "string" }, body: { type: "string" }, reason: { type: "string" } } },
         }, ["status", "summary"],
         async (input, context) => {
@@ -654,6 +659,14 @@ export default {
             });
           }
           return "Report salvato. Hai finito: non aggiungere altro.";
+        });
+
+      add("plan_file", "Read files cheaply: an outline (declarations with line numbers) or, with show, only the parts you ask for: names of methods, fields or functions, \"imports\", lines \"120-160\", a JSON key, or any word (the lines around it). Several files in one call. Small files come whole.",
+        { files: { type: "array", items: { type: "object", properties: { path: { type: "string" }, show: { type: "array", items: { type: "string" } } }, required: ["path"] } }, like: { type: "string", description: "Only when a todo offers it: the field to copy the new one from" } }, [],
+        async ({ files = [], like }, context) => {
+          const u = tracked.get(context?.sessionID)?.unit, dir = u?.dir ?? (path.resolve(context?.directory ?? ctx.location.directory).startsWith(path.resolve(root)) ? path.resolve(context?.directory ?? ctx.location.directory) : root);
+          if (like) return u ? await u.readyLines(String(like)) : "Only for the todos of a plan.";
+          return files.length ? K.showFiles(dir, files) : "Say which files: files: [{ path, show }]";
         });
 
       add("plan_templates", "List the plan templates (recurring change types) and their parameters. Use one whenever the request fits: it is much cheaper than writing a plan.",

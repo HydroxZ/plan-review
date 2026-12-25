@@ -150,7 +150,7 @@ modello per ruolo. Scrivi i nomi come li vedi nel selettore dei modelli di openc
 
 Altre opzioni:
 - `parallel`: quanti repo in parallelo.
-- `maxAttempts`: tentativi per voce prima di fermarsi.
+- `maxAttempts`: tentativi per voce prima di fermarsi. Una modifica scritta male (testo non trovato) non conta come tentativo.
 - `rollAfter`: dopo quante voci un agente passa la mano a una sessione nuova, per non accumulare contesto.
 - `branch`:
   - `auto`: su main, master, develop o release* crea `feature/<id>`, altrimenti resta sul branch corrente;

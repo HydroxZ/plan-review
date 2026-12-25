@@ -21,7 +21,7 @@ Typical causes and fixes:
 - todo too big → split it: remove + add two todos with their own allowedFiles and doneWhen
 
 Rules:
-- Read only what you need: plan_get section "todos" with ids, "contracts" with ids, and the files in the error.
+- Read only what you need: plan_get section "todos" with ids, "contracts" with ids, and the files in the error (plan_file: only the parts).
 - Ops: {op:set|merge, path:"todos/T2/allowedFiles", value} | {op:add, collection, item} | {op:remove, collection, id}.
 - One proposal, with a rationale of at most 4 lines. If the cause is in the code, not in the plan,
   say so in plan_report and propose nothing.

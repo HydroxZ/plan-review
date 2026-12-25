@@ -16,6 +16,12 @@ opencode/plugins/plan-kit/
     validate.mjs, patch.mjs       validazione del piano, modifiche a operazioni, versioni
     packet.mjs                    prompt per repo (contesto comune una volta, poi le voci)
     run.mjs, gate.mjs, git.mjs    esecuzione sul posto, controllo dopo ogni voce, commit per voce
+    runner.mjs                    i controlli di un passo insieme: chi legge in parallelo, chi compila in fila; gli stessi comandi, più svelti
+    errors.mjs                    dall'uscita di un controllo alla causa: un lettore per strumento, errori uguali raggruppati
+    outline.mjs                   un file in breve (dichiarazioni e righe) e solo le parti chieste; quali file non si leggono
+    edits.mjs                     le modifiche dentro plan_report: dove, una volta sola, fine riga e codifica rispettate
+    twin.mjs                      «aggiungi un campo»: le righe copiate da un campo simile
+    ledger.mjs, report.mjs        i numeri di ogni giorno e il referto
     template.mjs                  template → piano (parametri, condizioni, segnaposto)
     stack.mjs, bootstrap.mjs      scansione dei repo, convenzioni, team.json
     history.mjs, azure.mjs        storico dei cambiamenti; Azure via MCP di opencode o via az
@@ -72,6 +78,7 @@ opencode/plugins/plan-kit/
   test/page.test.mjs              richieste scritte nella pagina, testi e link di chiusura (lo lancia anche e2e)
   test/pr.test.mjs                le PR aperte, con git vero e un Azure finto (lo lancia anche e2e)
   test/domain.test.mjs            regole trovate nel codice, casi simili, novità senza riscaricare (lo lancia anche e2e)
+  test/checks.test.mjs            errori, controlli, scheletro, modifiche, campo gemello, referto (lo lancia anche e2e)
   test/dml-postgres.mjs           gli script di bonifica su un PostgreSQL vero (serve PGlite, non fa parte del plugin)
 docs/                             configurazione, prompt, guida
 ```
@@ -116,6 +123,12 @@ docs/                             configurazione, prompt, guida
   prima di andare al modello o su disco.
 - **Ogni strumento nuovo pesa su tutte le sessioni.** In `index.js`, `NEEDS` dice quali vede ogni agente e `RARE` quelli dei comandi rari: se aggiungi
   uno strumento, mettilo al posto giusto. Le istruzioni lunghe stanno nei playbook o in `plan_format`, non nel file dell'agente.
+- **All'agente arriva la causa, mai l'uscita intera.** Un lettore nuovo in `errors.mjs` va provato su uscite vere, non inventate; quello che nessuno riconosce si
+  accorcia (`shorten`), non si perde. Un controllo che cambia dei file non può girare insieme agli altri (`kindOf`).
+- **Le modifiche dell'agente passano da `applyEdits`** solo nei file del passo, e il testo si trova una volta sola o non si scrive. Nel dubbio si dice cosa c'è lì adesso.
+- **Il campo simile lo sceglie chi conosce il campo**, non il codice: provato sulle modifiche vere, da solo il codice ci prendeva una volta su tre. `twin.mjs`
+  copia solo righe che portano il campo da una parte all'altra; condizioni, query e validazioni restano all'agente.
+- **Nel referto e nel diario solo conteggi**: un nome nuovo entra solo se è pubblico (strumenti, regole note). Il resto si conta come «regole vostre».
 - **Ogni comando preso dal piano** passa da `commandProblem()` prima di partire ed è parte dell'ok dell'utente.
 - **Niente dati sensibili su disco:** niente token (la chiave della pagina locale sta fuori dai repo, vedi `pageKey`), niente URL con credenziali. Dai commenti di review
   togliere menzioni e id.

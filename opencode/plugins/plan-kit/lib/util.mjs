@@ -32,6 +32,8 @@ export function readJson(file, fallback) {
   catch (err) { if (fallback !== undefined && err.code === "ENOENT") return fallback; throw err; }
 }
 
+// tsconfig and friends: JSON with comments and commas at the end.
+export const jsonc = (t) => JSON.parse(t.replace(/"(?:[^"\\]|\\.)*"|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, (m) => (m[0] === '"' ? m : "")).replace(/,(\s*[}\]])/g, "$1"));
 export const writeJson = (file, data) => writeText(file, JSON.stringify(data, null, 2) + "\n");
 // The big files nobody reads by hand: one line. mode: 0o600 for what stays private to the user.
 export const writeCache = (file, data, { mode } = {}) => writeText(file, JSON.stringify(data), mode);
@@ -113,8 +115,7 @@ export function sh(command, { cwd, timeoutMs = 10 * 60_000, env, signal } = {}) 
     const end = (r) => { if (ended) return; ended = true; clearTimeout(timer); signal?.removeEventListener?.("abort", kill); resolve({ ...r, ms: Date.now() - started }); };
     let out = "";
     const add = (d) => { out += d; if (out.length > 400_000) out = out.slice(-200_000); };
-    child.stdout.on("data", add);
-    child.stderr.on("data", add);
+    for (const s of [child.stdout, child.stderr]) { s.setEncoding("utf8"); s.on("data", add); } // a letter with an accent may arrive in two pieces
     // The whole tree: the shell alone would leave Maven or npm running, and us waiting for them.
     const kill = () => {
       try { if (win) spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true }).on("error", () => child.kill()); else process.kill(-child.pid, "SIGTERM"); } catch { try { child.kill(); } catch {} }

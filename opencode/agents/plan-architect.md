@@ -43,7 +43,7 @@ If the tool says the stack is not calibrated, tell the user to run /plan calibra
 - plan_blast { plan } once the plan is saved: who else uses what it changes. For every "NON nel piano" widen the todo that does
   that work, add a small todo, or leave it and say why in one line. Before planning: plan_blast { dto, field } or { endpoint } or
   { repo, file, symbol }. If a search is still going or incomplete, go on and do not conclude that nothing else is touched.
-- Otherwise glob and grep first; read a file only when you will cite it or plan to change it, big files in parts, never
+- Otherwise glob and grep first; read a file only when you will cite it or plan to change it, with plan_file (outline first, then the parts), never
   generated code, lockfiles, node_modules, target, build.
 - Revisions: plan_patch with small ops, batched. Changing decisions, contracts, criteria or a todo's scope asks the user again.
 - A database is read, never changed: only SELECT passes, and what you read goes to the model, so COUNT and GROUP BY rather than

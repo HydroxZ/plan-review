@@ -9,7 +9,7 @@ const DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "playb
 export const playbook = (name, values = {}) => fs.readFileSync(path.join(DIR, `${name}.md`), "utf8").replace(/\{(\w+)\}/g, (all, k) => (k in values || /^\d$/.test(k) ? String(values[k] ?? "") : all)).trim();
 
 const WORDS = { stato: "status", status: "status", esegui: "run", run: "run", parti: "run", riprendi: "run", continua: "run", testi: "close", chiudi: "close", correggi: "fix", fix: "fix", apri: "open", open: "open" };
-const GLOBAL = { calibra: "calibra", calibrate: "calibra", bootstrap: "calibra", impara: "impara", legacy: "legacy", drift: "drift" };
+const GLOBAL = { calibra: "calibra", calibrate: "calibra", bootstrap: "calibra", impara: "impara", legacy: "legacy", drift: "drift", referto: "report" };
 
 // The rules of the domain about something: "regole Customer", "le regole di business sulla chiusura del contratto"
 const RULES = /^(?:(?:quali\s+sono|mostra(?:mi)?|trova(?:mi)?|cerca|dammi|vedi)\s+)?(?:le\s+)?regole(?:\s+(?:di\s+)?(?:dominio|business))?(?:\s+(?:su|di|del|dello|della|dei|degli|delle|sul|sullo|sulla|sui|sugli|sulle|per)(?=\s)|\s+(?:dell|sull|d)['’])?\s*(.{2,60}?)?[?.!]*$/i;
@@ -27,7 +27,7 @@ const TRACE = /\bat\s+[\w.$/]+\([\w$]+\.(java|kt):\d+\)|\b[\w.]+(Exception|Error
 // The open pull requests: "pr", "pr 1234", "rivedi la pr 1234", or the link of one
 const PR = /^(?:(?:rivedi|riguarda|leggi|controlla|review|mostra(?:mi)?|fammi vedere|apri)\s+)?(?:(?:la|le|una)\s+)?(?:pr|prs|pull[\s-]?requests?)(?:\s+(?:aperte|da rivedere))?(?:\s+(?:numero\s+|n[.°]?\s*)?[#!]?(\d+))?[?.!]*$/i, PR_LINK = /^(?:\S+\s+){0,4}?(https?:\/\/\S+\/pullrequest\/(\d+)\S*)$/i;
 
-// → { kind: archive | open | status | run | close | fix | revise | new | ask | prs | pr | rules | calibra | impara | legacy | drift, id, args, text }
+// → { kind: archive | open | status | run | close | fix | revise | new | ask | prs | pr | rules | calibra | impara | legacy | drift | report, id, args, text }
 export function routePlan(root, input) {
   const text = String(input ?? "").trim();
   if (!text) return { kind: "archive" };

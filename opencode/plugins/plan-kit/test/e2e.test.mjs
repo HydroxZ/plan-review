@@ -271,8 +271,8 @@ function fakeAgent(sessions) {
   step("l'agente non manda il report: decide il controllo");
   {
     const { root, dir } = make(); put(root, small("1")); const said = [];
-    await K.runPlan({ root, id: "1", executor: { work: async ({ unit }) => { write(dir, "src/b.txt", "a meta"); for (let s; (s = await unit.quiet());) { said.push(s); if (/Check failed/.test(s)) write(dir, "src/b.txt", "finito"); } } } });
-    assert.match(said[0], /plan_report/); assert.match(said[1], /Check failed/); assert.equal(said.length, 2); assert.equal(T1(root).status, "done");
+    await K.runPlan({ root, id: "1", executor: { work: async ({ unit }) => { write(dir, "src/b.txt", "a meta"); for (let s; (s = await unit.quiet());) { said.push(s); if (/Checks? failed/.test(s)) write(dir, "src/b.txt", "finito"); } } } });
+    assert.match(said[0], /plan_report/); assert.match(said[1], /Checks? failed/); assert.equal(said.length, 2); assert.equal(T1(root).status, "done");
   }
   step("mentre l'agente lavora l'utente modifica un altro file: resta dov'è, fuori dal commit");
   {
@@ -1327,4 +1327,5 @@ await import("./look.test.mjs");
 await import("./page.test.mjs");
 await import("./pr.test.mjs");
 await import("./domain.test.mjs");
+await import("./checks.test.mjs");
 console.log("TUTTO OK");
