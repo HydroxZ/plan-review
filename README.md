@@ -56,6 +56,8 @@ Il comando è uno solo. Da solo apre la prima pagina; il resto lo capisce da que
 | `/plan perché il cliente 125 ha l'email vuota?` | Ti risponde, senza cambiare niente (anche errori nei log, elenchi in Excel, query lente) |
 | `/plan 4821` | Lo riapre, dal punto in cui è |
 | `/plan` | La prima pagina: scrivi lì cosa ti serve, e trovi tutti i piani |
+| `/plan pr` | Le PR aperte dei vostri repo: ne scegli una e la guardate insieme |
+| `/plan pr 1234`, o il link della PR | La apre e l'agente comincia subito a leggerla |
 | `/plan 4821 <modifica a parole>` | Cambia il piano |
 | `/plan calibra` | Una volta all'inizio: legge i repo e impara come lavora il team |
 

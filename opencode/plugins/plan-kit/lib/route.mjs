@@ -21,7 +21,10 @@ const ASKS = [
 const CHANGE = /(?<![\wà-ù])(aggiung(i|ere|iamo)|aggiunta|togli(ere|amo)?|rimuov(i|ere)|elimina(re)?|cambia(re|mo)?|modifica(re)?|rend(i|ere)|sposta(re)?|mett(i|ere)|rinomina(re)?)(?![\wà-ù])/i;
 const TRACE = /\bat\s+[\w.$/]+\([\w$]+\.(java|kt):\d+\)|\b[\w.]+(Exception|Error):/;
 
-// → { kind: archive | open | status | run | close | fix | revise | new | ask | calibra | impara | legacy | drift, id, args, text }
+// The open pull requests: "pr", "pr 1234", "rivedi la pr 1234", or the link of one
+const PR = /^(?:(?:rivedi|riguarda|leggi|controlla|review|mostra(?:mi)?|fammi vedere|apri)\s+)?(?:(?:la|le|una)\s+)?(?:pr|prs|pull[\s-]?requests?)(?:\s+(?:aperte|da rivedere))?(?:\s+(?:numero\s+|n[.°]?\s*)?[#!]?(\d+))?[?.!]*$/i, PR_LINK = /^(?:\S+\s+){0,4}?(https?:\/\/\S+\/pullrequest\/(\d+)\S*)$/i;
+
+// → { kind: archive | open | status | run | close | fix | revise | new | ask | prs | pr | calibra | impara | legacy | drift, id, args, text }
 export function routePlan(root, input) {
   const text = String(input ?? "").trim();
   if (!text) return { kind: "archive" };
@@ -30,6 +33,7 @@ export function routePlan(root, input) {
   if (g && (rest.length <= 1 || g === "calibra")) return { kind: g, args: rest, text: rest.join(" ") };
   const id = listPlans(root).find((p) => p === first.replace(/^#/, "").replace(/[:,]$/, ""));
   if (!id) {
+    const link = text.match(PR_LINK), pr = link ? { id: Number(link[2]), url: link[1] } : text.match(PR); if (pr) return link ? { kind: "pr", pr } : pr[1] ? { kind: "pr", pr: { id: Number(pr[1]) } } : { kind: "prs" };
     // A question is not a change: it gets an answer, not a plan. "#4821 perché …" keeps the number of the ticket.
     const ask = text.replace(/^#?\d+[:,]?\s+/, ""), about = ASKS.find(([k, rx]) => rx.test(ask) && !(k !== "capire" && CHANGE.test(ask)))?.[0] ?? (TRACE.test(ask) ? "errore" : null);
     return about ? { kind: "ask", about, text } : { kind: "new", text };

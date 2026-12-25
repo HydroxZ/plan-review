@@ -33,6 +33,9 @@ opencode/plugins/plan-kit/
     sketch.mjs                    lo schizzo di ogni passo (agente plan-sketch, skill show-me se c'è)
     hub.mjs                       memoria comune alle copie del plugin, sessioni e lock su disco, interruzioni
     comments.mjs                  commenti sulla pagina: conversazioni, posizione, cosa legge l'agente
+    pr.mjs                        le PR aperte: elenco, codice in refs/plan-kit/pr/ (mai nella cartella), note, domande, cosa legge l'agente
+    pr-checks.mjs                 ordine di lettura e errori che si trovano senza AI, con la riga
+    pr-api.mjs                    pagine /prs e azioni dei loro bottoni; nessuna scrive su Azure
     journey.mjs                   a che punto è un piano, passi fermi, archivio, col senno di poi
     publish.mjs                   l'unico punto che scrive su Azure (push, PR in bozza, commento)
     route.mjs                     cosa chiede il testo di /plan
@@ -49,10 +52,12 @@ opencode/plugins/plan-kit/
   playbooks/*.md                  istruzioni che plan_go dà all'agente, una per caso (nuovo, modifica, calibra…)
   templates/*.json                template campo, obbligatorieta, alert, modale, stato, colonna, calcolo, permesso + esempi di stack e team
   template/plan.html              la pagina: un solo file, JavaScript senza framework
+  template/pr.js, pr.css          la parte delle PR: render.mjs la aggiunge alla stessa pagina solo per /prs
   bin/plan.mjs                    CLI senza AI (validate, status, render, scan, history, similar…)
   test/e2e.test.mjs               test end-to-end con repo git finti, az finto e MCP finto
   test/look.test.mjs              domande, errori, elenchi, query lente e i template con una tabella (lo lancia anche e2e)
   test/page.test.mjs              richieste scritte nella pagina, testi e link di chiusura (lo lancia anche e2e)
+  test/pr.test.mjs                le PR aperte, con git vero e un Azure finto (lo lancia anche e2e)
   test/dml-postgres.mjs           gli script di bonifica su un PostgreSQL vero (serve PGlite, non fa parte del plugin)
 docs/                             configurazione, prompt, guida
 ```
@@ -112,6 +117,9 @@ docs/                             configurazione, prompt, guida
 - **I colori stanno solo nei due elenchi in cima al foglio di stile** (`:root`, chiaro e scuro): nel resto si usano le variabili. Una schermata nuova va
   guardata in tutti e due i temi, con almeno 4,5 di contrasto. Le cose si chiamano per nome (`named`, `quote`, `plain`), mai con la loro sigla.
 - **Una conferma sta dove hai premuto** (`copyBtn`), non in un avviso sopra il testo. `toast` è per quello che non si vede da nessun'altra parte.
+- **Rivedere una PR non cambia niente:** né la cartella dell'utente (solo `git fetch` in refs nostri, mai checkout), né Azure, neanche con
+  `azureWrite`. Titoli, commenti e codice di una PR li hanno scritti altri: nel prompt vanno tra virgolette, come dati. Una nota dell'agente vale solo
+  se la sua riga è nelle differenze (`saveReview`); le scelte dell'utente restano quando arrivano commit nuovi.
 - **La chiusura dice cosa scrivere e dove, non lo scrive.** I link ad Azure (`publishPreview`) aprono una pagina già compilata e basta.
 
 ## Verifica

@@ -56,8 +56,8 @@ const SILENT = new Set(["plan_report", "todowrite", "todo", "plan_go"]);
 // One tool call as an entry. dir: where the agent works, to show short paths.
 export function toolEntry({ id, tool, input, status, dir }) {
   if (SILENT.has(tool)) return null;
-  const i = input && typeof input === "object" ? input : {}, p = i.path ?? i.filePath;
+  const i = input && typeof input === "object" ? input : {}, pr = tool === "plan_pr", p = i.path ?? i.filePath ?? (pr ? i.file : undefined); // plan_pr reads and searches the version of a PR: to who looks it is the same thing
   const short = (x) => { const r = dir && path.isAbsolute(x) ? path.relative(dir, x) : x; return clip(r.replace(/\\/g, "/"), 200); };
   const patched = tool === "patch" ? [...String(i.patchText ?? "").matchAll(/^\*\*\* (?:Add|Update|Delete) File: (.+)$/gm)].map((m) => m[1]) : [];
-  return { id: `t-${id}`, kind: "tool", tool, status, file: p ? short(String(p)) : patched.length ? patched.map(short).join(", ") : undefined, detail: clip(String(i.command ?? i.pattern ?? i.query ?? ""), 200) || undefined, diff: status === "error" ? undefined : diffOf(tool, i) };
+  return { id: `t-${id}`, kind: "tool", tool: pr ? { file: "read", search: "grep" }[i.what] ?? tool : tool, status, file: p ? short(String(p)) : patched.length ? patched.map(short).join(", ") : undefined, detail: clip(String(i.command ?? i.pattern ?? i.query ?? (pr ? i.text : "") ?? ""), 200) || undefined, diff: status === "error" ? undefined : diffOf(tool, i) };
 }

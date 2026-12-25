@@ -36,6 +36,8 @@ Il comando è uno solo. Da solo mostra tutti i piani; il resto lo capisce da que
 | `/plan perché il cliente 125 ha l'email vuota?` | Ti risponde, senza cambiare niente (vedi «Fare una domanda») |
 | `/plan 4821` | Lo riapre, dal punto in cui è |
 | `/plan` | La prima pagina: scrivi lì cosa ti serve, e trovi tutti i piani |
+| `/plan pr` | Le PR aperte dei vostri repo: ne scegli una e la guardate insieme (vedi «Rivedere una PR aperta») |
+| `/plan pr 1234`, o il link della PR | La apre e l'agente comincia subito a leggerla |
 | `/plan 4821 <modifica a parole>` | Cambia il piano |
 | `/plan calibra` | Una volta all'inizio: legge i repo e impara come lavora il team |
 
@@ -114,6 +116,37 @@ di lettura non c'è, perché chiederlo scrive in una tabella: si vedono righe e 
 **Log.** Serve il server MCP di Dynatrace in opencode; senza, incolla lo stack trace. Le ricerche si pagano a GB letti: plan-kit mette
 sempre un periodo e un tetto, **1 GB a ricerca** (si cambia, vedi CONFIGURAZIONE), e la pagina scrive quanti GB ha letto. Se il tetto ferma la
 ricerca a metà la pagina lo dice: più preciso sei sull'orario, meno log deve leggere.
+
+## Rivedere una PR aperta
+
+È una cosa a parte dai piani: parte solo se la chiedi, con `/plan pr` o con «Rivedi una PR aperta» nella prima pagina. **Su Azure si legge e
+basta**: i commenti li copi e li incolli tu.
+
+L'elenco divide le PR in «Aspettano te», «Di altri» e «Le tue». Se apri una PR dall'elenco vedi subito il codice, senza usare token; l'agente la legge quando
+premi **«Leggila»**. Con `/plan pr 1234` comincia da solo.
+
+- **Codice.** I file sono nell'ordine in cui conviene leggerli: database, dati che viaggiano, logica, chiamate, schermate, test. I generati
+  (`package-lock.json`, minificati) stanno in fondo. Clicchi un file e lo vedi con le note accanto alla loro riga; «Visto, avanti» (tasto `V`)
+  lo segna e passa al prossimo. «Tutto il file» mostra anche quello che non cambia.
+- **Le note.** Ognuna è «Da sistemare», «Da chiedere» o «Un'idea», con la riga e il commento già scritto. **Tieni il commento** (`T`) o **Lascia stare**
+  (`X`) e arriva la prossima; `N` le scorre.
+- **Chiedi.** Scrivi nel campo, o clicca il numero di una riga per parlare di quella. «Tienilo come commento mio» lo aggiunge ai tuoi.
+- **Contesto.** Se fa quello che chiede il task, criterio per criterio; chi altro usa quello che cambia, anche nell'altro repo; cosa hanno già
+  scritto i colleghi.
+- **Commenti.** I testi che hai tenuto: li ritocchi, li copi uno per uno o tutti insieme, e un link apre la PR su Azure.
+
+Se arrivano commit nuovi la pagina lo dice: l'agente rilegge **solo le novità** e segna le note risolte. I file cambiati tornano da vedere, le tue
+scelte restano.
+
+**Cosa trova il codice, senza AI:** un changeset Liquibase già pubblicato che viene cambiato; una colonna nuova obbligatoria senza un valore di partenza; un campo o
+una chiamata che spariscono, cambiano tipo o diventano obbligatori mentre qualcuno li usa ancora; conflitti rimasti, `.only`, `debugger`, test spenti,
+stampe, password scritte nel codice; molta logica nuova senza test; una regola di business confermata che cambia.
+
+**La tua cartella non si tocca.** Il codice della PR si scarica con `git fetch` in un posto a parte (`refs/plan-kit/pr/…`): branch, file e modifiche
+in corso restano come sono. Per questo «Apri in IntelliJ» apre il file che hai sul PC, che può essere diverso da quello della PR. «Chi altro usa»
+cerca nei repo come li hai adesso: se l'altro repo è vecchio, aggiornalo.
+
+Le revisioni stanno in `.plans/prs/`, che si esclude da solo da git. Il codice di una PR chiusa si toglie dopo due settimane.
 
 ## Bootstrap sui vostri repo (`/plan calibra`)
 
@@ -502,6 +535,7 @@ In `.plans/config.json` (oppure come `options` del plugin nella configurazione d
 .plans/<id>/shots/            immagini dei test
 .plans/business-rules.json    regole di business trovate nel codice
 .plans/<id>/blast.json        chi usa quello che cambia (si ricostruisce)
+.plans/prs/                   le revisioni delle PR aperte (tue, non si committano)
 .plans/cache/                 indice dei file dei repo per «Dove si sente» (si ricostruisce)
 .plans/<id>/similar.json      casi simili di un piano (pagina e agenti)
 .plans/templates/*.json       template del team (facoltativi)

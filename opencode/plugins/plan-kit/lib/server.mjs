@@ -7,7 +7,7 @@ import { planData, renderHtml, archiveHtml, askHtml, writeFeedback, writeStatic 
 import { answerQuestion } from "./questions.mjs";
 import { archive, laterTouches, reviewPlan, followUp } from "./journey.mjs";
 import { publishPreview, publishPlan, closePlan, refreshPrs } from "./publish.mjs";
-import { cliAzure } from "./azure.mjs";
+import { azureOrCli } from "./azure.mjs";
 import { loadFeed } from "./activity.mjs";
 import { addComment, replyComment, resolveComment, settleComments } from "./comments.mjs";
 import { patchPlan } from "./patch.mjs";
@@ -32,6 +32,7 @@ import { loadStack } from "./stack.mjs";
 import { staleSketches } from "./sketch.mjs";
 import { momentOf } from "./journey.mjs";
 import { loadOutcome } from "./outcome.mjs";
+import { prApi } from "./pr-api.mjs";
 
 /**
  * agent (optional, given by the opencode plugin):
@@ -41,6 +42,7 @@ import { loadOutcome } from "./outcome.mjs";
  *   stop({ id }) → void
  *   ask({ text }) → { key } | { plan }             a request written in the page · reask, stopAsk, askView, asks
  *   say({ id, todo, text }) → true when the agent at work got it
+ *   pr: { read({ key, only }), ask({ key, cid }), stop({ key }) }   an open pull request (pr.mjs)
  *   azure() → an azure.mjs client over opencode's MCP server, or null
  */
 export function startServer({ root, port = 7420, token = randomBytes(12).toString("hex"), agent = null, azureWrite = false, blast = true, editor, ideaPath, sketches = true, checkpoint = "commit", onError = console.error }) {
@@ -55,12 +57,7 @@ export function startServer({ root, port = 7420, token = randomBytes(12).toStrin
 
   const live = { live: true, token, api: "", agents: !!agent, azureWrite, editor: editorsOf(editor) };
   // The MCP server of opencode when it can write, else the Azure CLI when someone is logged in.
-  const azureClient = async ({ write = false } = {}) => {
-    const mcp = await agent?.azure?.();
-    if (mcp && (!write || mcp.canWrite)) return mcp;
-    const cli = cliAzure(root);
-    return (await cli.ready()).ok ? cli : null;
-  };
+  const azureClient = (o) => azureOrCli(root, () => agent?.azure?.(), o);
   const resume = (id, more = {}) => { if (agent) background(agent.run({ id, ...more })); return !!agent; };
   // The blast radius follows the plan by itself, aside: a page opened, a plan changed, a step finished.
   const later = new Map(), look = (id, wait = 1200) => { if (!blast) return; clearTimeout(later.get(id)); const t = setTimeout(() => { later.delete(id); refreshBlast(root, id, typeof blast === "object" ? blast : {}).then((j) => j?.done).catch(() => {}); }, wait); t.unref?.(); later.set(id, t); };
@@ -71,6 +68,7 @@ export function startServer({ root, port = 7420, token = randomBytes(12).toStrin
   const page = (id) => { draw(id); return { ...planData(root, id), sketching: !!agent?.sketching?.(id) }; };
 
   if (agent) settleComments(root);
+  const prs = prApi({ root, live, agent, azureClient, background, json, html, readBody, ideaPath, blast });
   let actualPort = port;
   const server = http.createServer(async (req, res) => {
     try {
@@ -114,6 +112,7 @@ export function startServer({ root, port = 7420, token = randomBytes(12).toStrin
         if (!parts[2]) return json(res, 202, await agent.ask({ text }));
         await agent.reask({ key: parts[2], text }); return json(res, 202, { ok: true });
       }
+      if (await prs(req, res, url, parts)) return;
       if (parts[0] !== "api" || parts[1] !== "plans" || !parts[2]) return json(res, 404, { error: "non trovato" });
       const id = parts[2];
       const rest = parts.slice(3);
@@ -330,6 +329,7 @@ export function startServer({ root, port = 7420, token = randomBytes(12).toStrin
     server.on("listening", () => resolve({
       port: actualPort, token,
       url: (id) => `http://127.0.0.1:${actualPort}/${id ? `plans/${encodeURIComponent(id)}` : ""}?t=${token}`,
+      page: (p) => `http://127.0.0.1:${actualPort}/${p}?t=${token}`,
       close: () => { bus.off("change", onChange); for (const t of later.values()) clearTimeout(t); stopBlast(root); server.closeAllConnections?.(); return new Promise((r) => server.close(() => r())); },
     }));
     listen();

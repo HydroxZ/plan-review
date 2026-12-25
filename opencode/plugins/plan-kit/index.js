@@ -50,7 +50,7 @@ export default {
       tools: o.tools !== "all",           // every agent sees only the plan_* tools it needs: fewer tokens in every request
       database: o.database ?? {},         // { postgres, db2 }: name of the MCP tool or server that counts, when there is more than one
       sketches: o.sketches !== false,     // a small drawing of every step before the yes; false: only with the button
-      models: o.models ?? {}, // { worker, escalate, checker, fixer, guide, sketch } as "provider/model"
+      models: o.models ?? {}, // { worker, escalate, checker, fixer, guide, sketch, reviewer } as "provider/model"
     };
 
     // sessionID → { planId, kind, target, runId, onLog, report }
@@ -268,7 +268,7 @@ export default {
         }
       })();
     }
-    const DOING = { read: (i) => `Leggo ${path.basename(String(i.filePath ?? i.path ?? "un file"))}`, grep: () => "Cerco nel codice", glob: () => "Cerco nel codice", plan_get: () => "Guardo il piano", plan_propose: () => "Preparo la modifica", plan_example: () => "Guardo come avete già fatto" };
+    const DOING = { read: (i) => `Leggo ${path.basename(String(i.filePath ?? i.path ?? "un file"))}`, grep: () => "Cerco nel codice", glob: () => "Cerco nel codice", plan_get: () => "Guardo il piano", plan_propose: () => "Preparo la modifica", plan_example: () => "Guardo come avete già fatto", plan_pr: (i) => (i.what === "search" ? "Cerco nel codice" : i.file ? `Leggo ${path.basename(String(i.file))}` : "Rileggo le modifiche") };
     const answering = new Map(); // comment id → { sid, stopped }
 
     agentApi.comment = async ({ id, cid }) => {
@@ -329,6 +329,38 @@ export default {
       if (!job) return;
       job.stopped = true;
       if (job.sid) await ctx.session.interrupt({ sessionID: job.sid }).catch(() => {});
+    };
+
+    // ---------- a pull request: one agent reads it and leaves its notes; the questions go on in the same session, which already knows the code
+    const prJobs = (hub.prJobs ??= new Map()); // key → { sid, stopped }
+    const prDir = (key) => path.resolve(root, K.findRepos(root)[K.loadPr(root, key)?.repo] ?? ".");
+    agentApi.pr = {
+      async read({ key, only }) {
+        if (prJobs.has(key)) return; const r = K.loadPr(root, key); if (!r?.head) throw new Error("Il codice della PR non è ancora pronto: riprova tra un momento");
+        const job = { sid: null, stopped: false }, mode = only === "new" && r.read?.sha ? "new" : "all", t0 = Date.now(); prJobs.set(key, job);
+        K.setRead(root, key, { status: "running", at: K.now(), mode, saved: false, error: undefined }); K.startFeed(root, key, "lettura"); let status = "failed", error;
+        try {
+          job.sid = await openSession({ agent: "plan-reviewer", title: `PR ${r.id} · ${K.clip(r.pr.title, 50)}`, cwd: prDir(key), model: opts.models.reviewer ?? opts.models.checker, prompt: await K.prPrompt(root, key, { only: mode }), info: { planId: key, kind: "review", target: key, feed: feedFor({ id: key, key: () => "lettura", dir: prDir(key) }) } });
+          if (job.stopped) await ctx.session.interrupt({ sessionID: job.sid }).catch(() => {});
+          await waitFor(job.sid); if (!job.stopped && !K.loadPr(root, key).read.saved) { await ctx.session.prompt({ sessionID: job.sid, text: "Nothing was saved: send the review now with plan_review." }); await waitFor(job.sid); }
+          status = K.loadPr(root, key).read.saved ? "done" : job.stopped ? "stopped" : "failed";
+        } catch (e) { error = e.message; } finally {
+          prJobs.delete(key); K.setRead(root, key, { status, error, ms: Date.now() - t0, session: job.sid, ...(status === "done" ? { sha: r.head } : {}) });
+        }
+      },
+      async ask({ key, cid }) {
+        const r = K.loadPr(root, key), c = r.comments.find((x) => x.id === cid), job = { sid: null, stopped: false }, live = { message: null, parts: [], timer: null, doing: null }; prJobs.set(`${key}|${cid}`, job);
+        const text = () => live.parts.filter(Boolean).join("\n\n"); live.send = () => { live.timer ??= setTimeout(() => { live.timer = null; K.bus.emit("note", { id: key, comment: cid, text: text(), doing: live.doing }); }, 40); };
+        live.step = (e) => { const d = DOING[e.tool]; if (d) { live.doing = d(e.input && typeof e.input === "object" ? e.input : {}); live.parts = []; live.send(); } };
+        const info = { planId: key, kind: "comment", target: key, live, onLog: null, feed: null }; let status = "failed", answer = "";
+        try {
+          if (r.read?.session) try { await continueSession(r.read.session, K.askPrompt(root, key, c, { first: false }), info); job.sid = r.read.session; } catch { /* the session is gone: a new one */ }
+          job.sid ??= await openSession({ agent: "plan-reviewer", title: `PR ${r.id} · domanda`, cwd: prDir(key), model: opts.models.reviewer ?? opts.models.checker, info, prompt: K.askPrompt(root, key, c, { first: true }) });
+          if (r.read?.session !== job.sid) K.setRead(root, key, { session: job.sid }); if (job.stopped) await ctx.session.interrupt({ sessionID: job.sid }).catch(() => {});
+          await waitFor(job.sid); await new Promise((x) => setTimeout(x, 120)); answer = text(); status = job.stopped ? "stopped" : answer ? "done" : "failed";
+        } finally { clearTimeout(live.timer); prJobs.delete(`${key}|${cid}`); K.endAskPr(root, key, cid, { text: answer, status }); K.bus.emit("note", { id: key, comment: cid, text: answer, status }); }
+      },
+      async stop({ key }) { for (const [k, job] of prJobs) if (k === key || k.startsWith(`${key}|`)) { job.stopped = true; if (job.sid) await ctx.session.interrupt({ sessionID: job.sid }).catch(() => {}); } },
     };
 
     function finishIfOpen(planId, runId, sessionID) {
@@ -453,8 +485,8 @@ export default {
 
     // ---------- every agent sees only the plan_* tools it needs. Definitions travel with every request: 34 of them cost more than most
     // prompts, also in the chats that have nothing to do with a plan. Without this hook opencode lists them all in its own catalog.
-    const NEEDS = { "plan-worker": ["plan_report"], "plan-checker": ["plan_get", "plan_report"], "plan-fixer": ["plan_get", "plan_propose", "plan_report"], "plan-guide": ["plan_get", "plan_propose", "plan_look", "plan_blast"], "plan-sketch": ["plan_show"] };
-    const RARE = ["plan_calibrate", "plan_history", "plan_team_write", "plan_template_save", "plan_template_ideas", "plan_legacy_save", "plan_drift", "plan_metrics", "plan_validate", "plan_show"]; // for calibra, impara, legacy and drift only
+    const NEEDS = { "plan-worker": ["plan_report"], "plan-checker": ["plan_get", "plan_report"], "plan-fixer": ["plan_get", "plan_propose", "plan_report"], "plan-guide": ["plan_get", "plan_propose", "plan_look", "plan_blast"], "plan-sketch": ["plan_show"], "plan-reviewer": ["plan_pr", "plan_review"] };
+    const RARE = ["plan_calibrate", "plan_history", "plan_team_write", "plan_template_save", "plan_template_ideas", "plan_legacy_save", "plan_drift", "plan_metrics", "plan_validate", "plan_show", "plan_pr", "plan_review"]; // for calibra, impara, legacy, drift and the pull requests only
     let lean = false;
     if (opts.tools) try {
       await ctx.session.hook?.("context", (e) => {
@@ -488,6 +520,12 @@ export default {
           const done = (x) => `${x}\n\nRiporta questo all'utente così com'è e fermati.`;
           switch (r.kind) {
             case "archive": return done(`Tutti i piani: ${url}`);
+            case "prs": return done(`Le PR aperte: ${s.page("prs")}`);
+            case "pr": { // asked by name: the agent starts by itself
+              const azure = () => K.azureOrCli(root, () => adoClient(context)), key = await K.findPrKey(root, r.pr, await azure()); await K.readPr(root, key, { client: azure, blast: opts.blast !== false, force: true });
+              const v = K.prView(root, key).review; if (v.error) return done(v.error); if (v.read?.status !== "done" && v.read?.status !== "running") agentApi.pr.read({ key }).catch((e) => K.bus.emit("toast", { level: "error", text: `✗ ${e.message}` }));
+              return done(`PR ${v.id}, «${v.pr.title}»: ${v.files.length} file. ${v.read?.status === "done" ? "L'ho già letta" : "La sto leggendo"}: ${s.page(key)}`);
+            }
             case "open": {
               K.writeStatic(root, r.id);
               const p = K.loadPlan(root, r.id), what = { look: "la risposta è nella pagina", decide: "aspetta le tue risposte e il tuo ok", follow: "in lavorazione", close: "finito, da controllare", done: "chiuso: scheda del piano" }[K.momentOf(p, K.loadState(root, r.id), K.loadOutcome(root, r.id))];
@@ -509,6 +547,21 @@ export default {
             }
           }
         });
+
+      // ---------- the reviewer's two tools: the version of the PR, which is not the one on disk, and its notes
+      const prOf = (context) => { const t = tracked.get(context?.sessionID) ?? K.recallSession(root, context?.sessionID); if (!K.isPrKey(t?.target)) throw new Error("only for the review of a pull request"); return t.target; };
+      add("plan_pr", "Read the version of the code in the pull request you are reviewing (the folder on disk is on another branch). diff: files not shown in the prompt. file: lines from..to of a file. search: an exact text in the whole repo.",
+        { what: { type: "string", enum: ["diff", "file", "search"] }, files: { type: "array", items: { type: "string" } }, file: { type: "string" }, from: { type: "number" }, to: { type: "number" }, text: { type: "string" } }, ["what"],
+        (input, context) => K.prLook(root, prOf(context), input));
+      const PLACE = { file: { type: "string" }, line: { type: "number", description: "line in the new version, inside the diff" } };
+      add("plan_review", "Send the review: once, with everything. It is saved on the user's page, nothing goes to Azure.",
+        {
+          summary: { type: "string", description: "What the pull request does and whether it holds, 1-3 plain sentences" },
+          criteria: { type: "array", items: { type: "object", properties: { text: { type: "string" }, status: { type: "string", enum: ["ok", "missing", "unclear"] }, note: { type: "string" }, ...PLACE }, required: ["text", "status"] } },
+          notes: { type: "array", items: { type: "object", properties: { kind: { type: "string", enum: ["fix", "ask", "idea"] }, title: { type: "string" }, text: { type: "string" }, comment: { type: "string" }, ...PLACE }, required: ["kind", "title", "text", "comment"] } },
+          fixed: { type: "array", items: { type: "string" } },
+        }, ["summary", "notes"],
+        (input, context) => K.saveReview(root, prOf(context), input));
 
       add("plan_get", "Read part of a plan. Prefer small sections: summary first, then only the ids you need.",
         { ...planProp, section: { type: "string", enum: SECTIONS }, ids: { type: "array", items: { type: "string" } } }, ["plan"],

@@ -10,7 +10,7 @@ import { byId, clip, now } from "./util.mjs";
 const MAX_TEXT = 1_500_000, MAX_LINES = 600, MAX_FILES = 60;
 
 // git output up to a size, then git is stopped: a generated file must not fill the memory.
-function some(dir, args) {
+export function some(dir, args) {
   return new Promise((resolve) => {
     const child = spawn("git", ["-c", "core.quotepath=off", ...args], { cwd: dir, windowsHide: true }); let out = "", cut = false;
     child.stdout.setEncoding("utf8"); child.stdout.on("data", (d) => { if (cut) return; out += d; if (out.length > MAX_TEXT) { cut = true; out = out.slice(0, MAX_TEXT); child.kill(); } });
@@ -29,7 +29,7 @@ async function commitsOf(dir, id, tid, base) {
 }
 // A line of code as it is, indentation included (clip() would trim it).
 const row = (l) => { const s = l.replace(/\r$/, ""); return s.length > 400 ? s.slice(0, 399) + "…" : s; };
-export function parseDiff(text) {
+export function parseDiff(text, { max = MAX_LINES } = {}) {
   const files = [];
   for (const part of text.split(/^diff --git /m).slice(1)) {
     const lines = part.split("\n"), f = { path: "", add: 0, del: 0, lines: [], more: 0 }; let n = 0, inside = false;
@@ -40,10 +40,10 @@ export function parseDiff(text) {
         else if (l.startsWith("--- a/")) f.path ||= l.slice(6).replace(/\t$/, ""); else if (l.startsWith("+++ b/")) f.path = l.slice(6).replace(/\t$/, "");
       }
       const h = l.match(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@ ?(.*)$/);
-      if (h) { inside = true; n = Number(h[1]); f.at ??= n; if (f.lines.length < MAX_LINES) f.lines.push(["@", n, clip(h[2], 100)]); continue; }
+      if (h) { inside = true; n = Number(h[1]); f.at ??= n; if (f.lines.length < max) f.lines.push(["@", n, clip(h[2], 100)]); continue; }
       if (!inside || !/^[-+ ]/.test(l)) continue;
       if (l[0] === "+") f.add++; else if (l[0] === "-") f.del++;
-      if (f.lines.length < MAX_LINES) f.lines.push([l[0], l[0] === "-" ? null : n, row(l.slice(1))]); else f.more++;
+      if (f.lines.length < max) f.lines.push([l[0], l[0] === "-" ? null : n, row(l.slice(1))]); else f.more++;
       if (l[0] !== "-") n++;
     }
     f.path ||= lines[0].match(/ b\/(.*)$/)?.[1] ?? "";
@@ -52,7 +52,7 @@ export function parseDiff(text) {
   return files;
 }
 // Generated files and lockfiles last: they are long and nobody reads them.
-const dull = (f) => /(^|\/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml)$|\.(snap|min\.js|map)$|(^|\/)generated\//.test(f);
+export const dull = (f) => /(^|\/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml)$|\.(snap|min\.js|map)$|(^|\/)generated\//.test(f);
 
 // → { repo, dir, branch, commits, files: [{ path, add, del, lines: [[sign, line, text]], more }], cut }
 export async function stepDiff(root, id, tid) {

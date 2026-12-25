@@ -1,5 +1,6 @@
 // Azure DevOps access for plan-kit, behind one small interface:
 //   prs(cfg) · prsByCommits(cfg, shas) · workItems(cfg, ids) · workItem(cfg, id) · threads(cfg, prId) · search(cfg, text)
+//   openPrs(cfg) · minePrs(cfg) · prInfo(cfg, id) · prTalk(cfg, id): the pull requests to review (pr.mjs), read only
 // Writing (createPr, addComment) is used only by publish.mjs, behind the button the user presses in the page.
 // Two backends:
 //   mcp — the Azure DevOps MCP server configured in opencode, called from inside a plan-kit tool. The data goes
@@ -61,6 +62,26 @@ function walkPrs(x, out = { prs: [], byCommit: new Map() }) {
 }
 // Status of a PR: number (Azure enum) or text, the same for both backends.
 const normStatus = (cfg, p) => p?.pullRequestId ? { id: p.pullRequestId, url: prUrl(cfg, p.pullRequestId), draft: !!p.isDraft, closed: String(p.closedDate ?? "").slice(0, 10) || null, status: { 1: "active", 2: "abandoned", 3: "completed" }[p.status] ?? String(p.status ?? "").toLowerCase() } : null;
+// A pull request to review: who, from where to where, at which commit. The lists of the servers give less than the single PR.
+const idOf = (x) => Number(x?.id ?? String(x?.url ?? "").split("/").pop()) || null;
+const ENDED = { 1: "active", 2: "fixed", 3: "wontfix", 4: "closed", 5: "bydesign", 6: "pending" };
+export function normOpenPr(cfg, p) {
+  const s = normStatus(cfg, p); if (!s) return null; const head = (r) => String(r ?? "").replace(/^refs\/heads\//, "");
+  return {
+    ...s, title: clip(p.title ?? "", 200), by: p.createdBy?.displayName ?? "", mail: String(p.createdBy?.uniqueName ?? "").toLowerCase(), created: p.creationDate ? new Date(p.creationDate).toISOString() : null,
+    branch: head(p.sourceRefName), target: head(p.targetRefName), repository: p.repository?.name ?? (typeof p.repository === "string" ? p.repository : undefined),
+    description: clip(String(p.description ?? "").replace(/@<[^>]+>/g, "@…").trim(), 4000), sha: p.lastMergeSourceCommit?.commitId ?? null, conflicts: p.mergeStatus === 2 || /^conflicts$/i.test(p.mergeStatus ?? "") || undefined,
+    workItems: (p.workItemRefs ?? []).map(idOf).filter(Boolean), reviewers: (p.reviewers ?? []).filter((r) => !r.isContainer).map((r) => ({ name: r.displayName ?? "", mail: String(r.uniqueName ?? "").toLowerCase(), vote: Number(r.vote) || 0 })),
+  };
+}
+// What the colleagues already wrote in the PR, with the place: → [{ id, file, line, by, text, open, replies }]
+export function normTalk(list) {
+  const who = (c) => c.author?.displayName ?? "", people = (t) => (t.comments ?? []).filter((c) => !c.isDeleted && isText(c) && !c.author?.isContainer && !BOT.test(`${who(c)} ${c.author?.uniqueName ?? ""}`));
+  return (list ?? []).filter((t) => !t.isDeleted && !t.properties?.CodeReviewThreadType).map((t) => ({ t, l: people(t) })).filter(({ l }) => l.length).slice(0, 80).map(({ t, l }) => {
+    const c = t.threadContext, at = c?.rightFileEnd ?? c?.rightFileStart, st = ENDED[t.status] ?? String(t.status ?? "").toLowerCase();
+    return { id: t.id, file: c?.filePath ? String(c.filePath).replace(/^\//, "") : null, line: Number(at?.line) || null, by: who(l[0]), text: clip(cleanComment(l[0].content), 600), open: !st || ["active", "pending", "unknown"].includes(st), replies: l.slice(1, 9).map((x) => ({ by: who(x), text: clip(cleanComment(x.content), 400) })) };
+  });
+}
 const ref = (b) => `refs/heads/${b}`;
 const listOf = (x) => (Array.isArray(x) ? x : Array.isArray(x?.value) ? x.value : Array.isArray(x?.results) ? x.results : Array.isArray(x?.workItems) ? x.workItems : []);
 
@@ -114,6 +135,7 @@ export function mcpAzure(tools, context) {
     const r = await call(T.repoV1, { project: cfg.project, repositoryNameOrId: cfg.repo });
     return (Array.isArray(r) ? r[0] : r)?.id ?? cfg.repo;
   };
+  const list = (cfg, more) => { const input = { project: cfg.project, status: "Active", top: 100, ...more }; return T.prV2 ? call(T.prV2, { action: "list", ...input }) : call(T.prV1, input); };
   const safe = async (fn) => { try { return { ok: true, data: await fn() }; } catch (err) { return { ok: false, error: clip(String(err?.message ?? err), 300) }; } };
   return {
     kind: "mcp",
@@ -153,6 +175,17 @@ export function mcpAzure(tools, context) {
     pr: (cfg, id) => safe(async () => {
       if (!T.prV2 && !T.prGetV1) throw new Error("manca lo strumento per leggere una PR");
       return normStatus(cfg, T.prV2 ? await call(T.prV2, { action: "get", repositoryId: cfg.repo, project: cfg.project, pullRequestId: Number(id) }) : await call(T.prGetV1, { repositoryId: await repoId(cfg), project: cfg.project, pullRequestId: Number(id) }));
+    }),
+    openPrs: (T.prV2 || T.prV1) ? (cfg) => safe(async () => walkPrs(await list(cfg, { repositoryId: cfg.repo })).prs.map((p) => normOpenPr(cfg, p))) : null,
+    // The server knows who is connected: → the ids of the PRs where you are a reviewer, and of yours
+    minePrs: (T.prV2 || T.prV1) ? (cfg) => safe(async () => { const ids = async (f) => walkPrs(await list(cfg, f)).prs.map((p) => p.pullRequestId); return { review: await ids({ i_am_reviewer: true }), mine: await ids({ created_by_me: true }) }; }) : null,
+    prInfo: (T.prV2 || T.prGetV1) ? (cfg, id) => safe(async () => {
+      const input = { project: cfg.project, pullRequestId: Number(id), includeWorkItemRefs: true }, data = T.prV2 ? await call(T.prV2, { action: "get", repositoryId: cfg.repo, ...input }) : await call(T.prGetV1, { repositoryId: await repoId(cfg), ...input });
+      const out = normOpenPr(cfg, Array.isArray(data) ? data[0] : data); if (!out) throw new Error("Azure non trova questa PR"); return out;
+    }) : null,
+    prTalk: (cfg, id) => safe(async () => {
+      const input = { repositoryId: cfg.repo, pullRequestId: Number(id), project: cfg.project, fullResponse: true };
+      return normTalk(listOf(T.threadV2 ? await call(T.threadV2, { action: "list", ...input }) : await call(T.threadV1, input)));
     }),
     findPr: (cfg, branch) => safe(async () => {
       const input = { repositoryId: cfg.repo, project: cfg.project, status: "Active", sourceRefName: ref(branch), top: 100 };
@@ -246,6 +279,11 @@ export function cliAzure(cwd) {
     },
     canWrite: true,
     pr: async (cfg, id) => { const r = await az(["repos", "pr", "show", "--org", cfg.url, "--id", String(Number(id))], { cwd }); return r.ok ? { ok: true, data: normStatus(cfg, r.data) } : r; },
+    openPrs: async (cfg) => { const r = await az(["repos", "pr", "list", "--org", cfg.url, "--project", cfg.project, "--repository", cfg.repo, "--status", "active", "--top", "100"], { cwd }); return r.ok ? { ok: true, data: listOf(r.data).map((p) => normOpenPr(cfg, p)) } : r; },
+    minePrs: null, // the CLI gives the reviewers with every PR: pr.mjs looks for you there
+    whoAmI: async () => { const r = await az(["account", "show"], { cwd, timeoutMs: 30_000 }); return r.ok ? String(r.data?.user?.name ?? "").toLowerCase() : ""; },
+    prInfo: async (cfg, id) => { const r = await az(["repos", "pr", "show", "--org", cfg.url, "--id", String(Number(id))], { cwd }); const d = r.ok && normOpenPr(cfg, r.data); return !r.ok ? r : d ? { ok: true, data: d } : { ok: false, error: "Azure non trova questa PR" }; },
+    prTalk: async (cfg, id) => { const r = await invoke(cfg, "git", "pullRequestThreads", [`project=${cfg.project}`, `repositoryId=${cfg.repo}`, `pullRequestId=${Number(id)}`]); return r.ok ? { ok: true, data: normTalk(listOf(r.data)) } : r; },
     findPr: async (cfg, branch) => {
       const r = await az(["repos", "pr", "list", "--org", cfg.url, "--project", cfg.project, "--repository", cfg.repo, "--source-branch", branch, "--status", "active"], { cwd });
       return r.ok ? { ok: true, data: normStatus(cfg, listOf(r.data)[0]) } : r;
@@ -266,4 +304,9 @@ export function cliAzure(cwd) {
     },
     search: null,
   };
+}
+
+// The MCP server of opencode, else the Azure CLI when someone is logged in, else null
+export async function azureOrCli(root, mcp, { write = false } = {}) {
+  const c = await mcp?.(); if (c && (!write || c.canWrite)) return c; const cli = cliAzure(root); return (await cli.ready()).ok ? cli : null;
 }

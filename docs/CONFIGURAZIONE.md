@@ -81,6 +81,7 @@ Cosa usa plan-kit per leggere:
 | PR completate di un repo | `repo_pull_request` (list) | `repo_list_pull_requests_by_repo_or_project` |
 | quale PR contiene un commit | `repo_pull_request` (list_by_commits) | `repo_list_pull_requests_by_commits` |
 | commenti di review | `repo_pull_request_thread` (list) | `repo_list_pull_request_threads` |
+| PR aperte, la descrizione e i commenti di una (`/plan pr`) | `repo_pull_request` (list, get), `repo_pull_request_thread` (list) | `repo_get_pull_request_by_id` e i due qui sopra |
 | work item | `wit_work_item` (get, get_batch) | `wit_get_work_item`, `wit_get_work_items_batch_by_ids` |
 | ricerca testuale dei work item | `search_workitem` | |
 
@@ -94,6 +95,9 @@ solo quando premi «Scrivi su Azure» nella pagina, usa anche:
 
 Il login del server deve poter creare PR e commentare i work item. Il push usa le credenziali git del PC. Se l'MCP non
 ha questi strumenti plan-kit usa `az`; senza nessuno dei due restano i testi da copiare.
+
+Le PR aperte non si scrivono mai, neanche con `azureWrite`: i commenti sono testi da copiare. Per scaricarne il codice serve che `git fetch` funzioni
+nel repo; se chiede una password, lancialo una volta dal terminale.
 
 plan-kit chiama questi strumenti **dal proprio codice**, all'interno dei suoi strumenti `plan_history`,
 `plan_similar`, `plan_from_template` e `plan_workitem`. Le risposte di Azure arrivano al plugin e **non passano
@@ -121,7 +125,8 @@ modello per ruolo. Scrivi i nomi come li vedi nel selettore dei modelli di openc
     "escalate": "provider/modello-forte",
     "checker":  "provider/modello-economico",
     "fixer":    "provider/modello-medio",
-    "guide":    "provider/modello-economico"
+    "guide":    "provider/modello-economico",
+    "reviewer": "provider/modello-forte"
   },
   "parallel": 3,
   "maxAttempts": 3,
@@ -141,6 +146,7 @@ modello per ruolo. Scrivi i nomi come li vedi nel selettore dei modelli di openc
 | `checker` (`plan-checker`) | verifica un'affermazione, un test, una regola. Sola lettura | economico |
 | `fixer` (`plan-fixer`) | propone come correggere il piano quando una voce fallisce. Sola lettura | medio |
 | `guide` (`plan-guide`) | risponde ai commenti sulla pagina e prepara le modifiche che chiedi. Sola lettura | economico; medio se le proposte non ti convincono |
+| `reviewer` (`plan-reviewer`) | legge una PR aperta e risponde alle domande su quella (`/plan pr`). Sola lettura | forte: gli errori veri li vede meglio. Senza, usa quello di `checker` |
 
 Altre opzioni:
 - `parallel`: quanti repo in parallelo.
@@ -188,6 +194,7 @@ Le stesse opzioni si possono passare come `options` del plugin in `opencode.json
 Sono già nei file in `.opencode\agents\`:
 - `plan-architect`, `plan-checker`, `plan-fixer` e `plan-guide` **non modificano file**. Possono solo leggere
   e lanciare i comandi di lettura e di test elencati.
+- `plan-reviewer` legge una PR e basta: niente comandi, niente modifiche, niente scritture su Azure. Le sue note arrivano solo sulla tua pagina.
 - `plan-worker` può modificare **solo i file della voce** su cui lavora: il plugin lo limita a ogni sessione.
   Non può fare commit, push, checkout, reset, rebase, merge o stash: i commit li fa plan-kit dopo il
   controllo.

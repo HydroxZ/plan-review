@@ -260,7 +260,7 @@ export async function openRepos(root, plan, { timeoutMs = 90_000, onProgress = (
 // query: { targets: [...] } or a plan. → the result stored in .plans/<id>/blast.json
 export async function analyse({ root, plan, state, query, timeoutMs = 90_000, onProgress = () => {} }) {
   const t0 = Date.now(), { cx, notes, total, missing, ...open } = await openRepos(root, plan, { timeoutMs, onProgress }); let partial = open.partial;
-  const { targets, skipped } = query ? { targets: query.targets, skipped: [] } : targetsOf(plan, state, cx);
+  const { targets, skipped } = query?.targets ? { targets: query.targets, skipped: [] } : targetsOf(plan, state, cx);
   notes.push(...skipped);
   const out = [];
   for (const t of targets.slice(0, LIMIT.targets)) {
@@ -307,7 +307,7 @@ function targetsOf(plan, state, cx) {
     (files[t.repo] ??= []).push(...(list ?? []).filter((f) => !isTest(f)));
   }
   for (const [repo, list] of Object.entries(files)) for (const f of new Set(list)) { const e = cx.by.get(repo).e(f); for (const t of e.t ?? []) if (/(Dto|DTO|Request|Response)$/.test(t.n)) dtos.add(t.n); }
-  for (const n of dtos) add({ kind: "dto", name: n, field, change });
+  for (const n of dtos) if (!plan.known?.includes(n)) add({ kind: "dto", name: n, field, change }); // known: a PR already says which fields of it change
   for (const m of text.matchAll(/\b(GET|POST|PUT|PATCH|DELETE)\s+(\/[^\s,;"'`)]+)/g)) if (!out.some((t) => t.kind === "dto" && endsOf(cx, new Set([t.name])).some((x) => x.m === m[1] && samePath(x.s, segments(m[2])) === "sure"))) add({ kind: "endpoint", name: `${m[1]} ${m[2]}`, field, change });
   for (const [repo, list] of Object.entries(files)) for (const f of new Set(list)) {
     const r = cx.by.get(repo), e = r.e(f);

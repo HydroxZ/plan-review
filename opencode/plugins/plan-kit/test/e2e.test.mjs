@@ -1315,4 +1315,5 @@ export const clienteSchema = base.extend({
 }
 await import("./look.test.mjs");
 await import("./page.test.mjs");
+await import("./pr.test.mjs");
 console.log("TUTTO OK");

@@ -163,6 +163,7 @@ kbd{font:500 12px/1 var(--mono);color:var(--mute);border:1px solid var(--edge);b
 /* the end,one thing at a time */
 .give>section{padding:0;gap:0}.give>section:last-child{border-bottom:1px solid var(--line)}.give h2{font-size:16px}.give>section .h{width:100%;display:flex;gap:14px;align-items:center;min-height:58px;padding:0;border:0;border-radius:8px;background:none;text-align:left;white-space:normal;font:600 16px/1.4 Figtree,system-ui,sans-serif;color:var(--ink)}.give .h .tt{flex:1;min-width:0}.give .h .small{font-weight:500}.give .h .n{display:inline-flex}.give .on .ch{transform:rotate(90deg)}.give .on>h2 .n{color:var(--ink)}.give .b{padding:2px 0 26px 34px}
 @media (max-width:899px){.split,.top2 .end .i{display:none!important}.toast{top:auto;bottom:96px;left:50%!important;max-width:90vw}.only-narrow{display:flex!important}.shell[data-side=talk] .sheet,.shell[data-side=sheet] .talk{display:none}.talk{flex:1}.sheet{padding:0}.sheet>main{border:0;border-radius:0}.crumbs{padding:4px 16px 0 6px}.msgs{padding:10px 16px 16px}.write{padding:6px 16px 12px}.top2{padding:4px 16px}.in1{padding:22px 16px 32px}.bar2{padding:10px 16px}.bar2 .acts{flex:1 1 auto}.bar2 .big{flex:1 1 auto}h1{font-size:28px}.home{padding:40px 16px 48px}.home h1{font-size:32px}.give .b{padding-left:0}}
+/*PR-CSS*/
 </style>
 </head>
 <body>
@@ -175,13 +176,13 @@ kbd{font:500 12px/1 var(--mono);color:var(--mute);border:1px solid var(--edge);b
 "use strict";
 let D = JSON.parse(document.getElementById("plan-data").textContent);
 const LIVE = !!D.live, TOKEN = D.token || "";
-const ARCH = D.archive, ASK = D.ask; // the list of the plans · a request that has no plan yet · else a plan
-const ID = ARCH || ASK ? null : D.plan.id;
+const ARCH = D.archive, ASK = D.ask, PRS = D.prs, REV = !!D.review; // the list of the plans · a request that has no plan yet · the open pull requests · one of them · else a plan
+const NOPLAN = !!(ARCH || ASK || PRS || REV), ID = REV ? D.review.key : NOPLAN ? null : D.plan.id, BASE = REV ? "/api/" + ID : "/api/plans/" + encodeURIComponent(ID);
 const CLI = "node .opencode/plugins/plan-kit/bin/plan.mjs";
 const ui = { edit: {}, open: {}, pick: {}, ask: {}, redo: null, deep: null, side: null, all: false, find: "", drawer: null, runCache: {}, packetCache: {}, data: {}, part: null, wide: false, toast: null };
 const KEY = "plan-kit:pending:" + ID;
 let pending = [];
-try { const p = JSON.parse(localStorage.getItem(KEY) || "null"); if (ID && p && p.base === D.plan.version) pending = p.ops; } catch {}
+try { const p = JSON.parse(localStorage.getItem(KEY) || "null"); if (!NOPLAN && p && p.base === D.plan.version) pending = p.ops; } catch {}
 const savePending = () => { try { localStorage.setItem(KEY, JSON.stringify({ base: D.plan.version, ops: pending })); } catch {} };
 
 // ---------- tiny DOM helper: text always goes through text nodes
@@ -212,7 +213,7 @@ function toast(text) { ui.toast = text; render(); setTimeout(() => { if (ui.toas
 
 // ---------- server calls (live) or copyable commands (offline)
 async function api(path, body, method = "POST") {
-  const r = await fetch("/api/plans/" + encodeURIComponent(ID) + path, {
+  const r = await fetch(BASE + path, {
     method, headers: { "content-type": "application/json", "x-plan-token": TOKEN }, body: method === "GET" ? undefined : JSON.stringify(body || {}),
   });
   const j = await r.json().catch(() => ({}));
@@ -241,13 +242,13 @@ let es = null, again = null, retry = null;
 function connect() {
   clearTimeout(retry); es?.close();
   es = new EventSource("/api/events?t=" + TOKEN);
-  es.addEventListener("open", () => { const was = ui.off; ui.off = null; if (ARCH) { if (was) location.reload(); return; } if (ASK) return void reloadAsk(); for (const k of Object.keys(feeds)) loadFeed(k, true); if (was) { toast("✓ ricollegato"); refresh(); } });
+  es.addEventListener("open", () => { const was = ui.off; ui.off = null; if (ARCH) { if (was) location.reload(); return; } if (ASK) return void reloadAsk(); if (REV) refresh(); for (const k of Object.keys(feeds)) loadFeed(k, true); if (was) { toast("✓ ricollegato"); refresh(); } });
   es.addEventListener("error", async () => {
     es.close(); retry = setTimeout(connect, 3000);
     if (!ui.off) { ui.off = "gone"; render(); }
-    try { const r = await fetch(!ID ? "/" : "/api/plans/" + encodeURIComponent(ID) + "/data", { headers: { "x-plan-token": TOKEN } }); if (r.status === 401 && ui.off !== "key") { ui.off = "key"; clearTimeout(retry); render(); } } catch { /* still closed */ }
+    try { const r = await fetch(!ID ? "/" : BASE + "/data", { headers: { "x-plan-token": TOKEN } }); if (r.status === 401 && ui.off !== "key") { ui.off = "key"; clearTimeout(retry); render(); } } catch { /* still closed */ }
   });
-  es.addEventListener("change", (e) => { const d = JSON.parse(e.data); if (ARCH) { clearTimeout(again); if (!ui.find && !writeBox?.area.value) again = setTimeout(() => location.reload(), 1500); return; } if (!ID) return; if (String(d.id) === String(ID)) refresh(); });
+  es.addEventListener("change", (e) => { const d = JSON.parse(e.data); if (PRS || String(d.id).startsWith("prs/") && !REV) { if (PRS && String(d.id).startsWith("prs/")) { clearTimeout(again); again = setTimeout(loadPrs, 1500); } return; } if (ARCH) { clearTimeout(again); if (!ui.find && !writeBox?.area.value) again = setTimeout(() => location.reload(), 1500); return; } if (!ID) return; if (String(d.id) === String(ID)) refresh(); });
   es.addEventListener("log", (e) => {
     const d = JSON.parse(e.data);
     if (String(d.id) !== String(ID)) return;
@@ -261,7 +262,7 @@ function connect() {
   es.addEventListener("toast", (e) => toast(JSON.parse(e.data).text));
 }
 if (LIVE) setTimeout(connect, 0);
-const offline = () => (!ui.off ? null : h("div", { class: "offline", role: "status" }, ui.off === "key" ? `Questa pagina è vecchia: riaprila da opencode con /plan ${ID ?? ""}` : "opencode è chiuso. Quando lo riapri, questa pagina si ricollega da sola."));
+const offline = () => (!ui.off ? null : h("div", { class: "offline", role: "status" }, ui.off === "key" ? `Questa pagina è vecchia: riaprila da opencode con /plan ${REV || PRS ? "pr" : ID ?? ""}` : "opencode è chiuso. Quando lo riapri, questa pagina si ricollega da sola."));
 
 // ---------- a word when it is your turn: the title of the tab, and a notification if you want it
 let told = null;
@@ -726,7 +727,7 @@ const sheets = () => { const steps = (P().todos || []).length > 0; return D.mome
 function current() { const v = view().split("/")[0], list = sheets().map(([k]) => k), t = v === "dettagli" ? list[0] : WAS[v] || v; return list.includes(t) ? t : list.includes(HOME[D.moment]) ? HOME[D.moment] : list[0]; }
 function go(v) { ui.edit = {}; ui.side = "sheet"; if (view() === v) { render(); toTop(); } else location.hash = v; }
 const toTop = () => { const el = document.getElementById("sheet"); if (el) el.scrollTop = 0; };
-window.addEventListener("hashchange", () => { if (ARCH || ASK) return; const [a, f] = view().split("/"); if (a === "dettagli" && f) { ui.deep = groupOf(f); feedOpen["sec-" + f] = true; } render(); const el = a === "dettagli" && document.getElementById(FOLDS[f] ? "sec-" + f : "deep-" + ui.deep); if (ui.jump) { const id = ui.jump; ui.jump = null; focusItem(id); } else if (el) el.scrollIntoView({ block: "start" }); else toTop(); });
+window.addEventListener("hashchange", () => { if (REV) return void render(); if (NOPLAN) return; const [a, f] = view().split("/"); if (a === "dettagli" && f) { ui.deep = groupOf(f); feedOpen["sec-" + f] = true; } render(); const el = a === "dettagli" && document.getElementById(FOLDS[f] ? "sec-" + f : "deep-" + ui.deep); if (ui.jump) { const id = ui.jump; ui.jump = null; focusItem(id); } else if (el) el.scrollIntoView({ block: "start" }); else toTop(); });
 const to = (v) => ({ href: "#" + v, onclick: (e) => { e.preventDefault(); go(v); } });
 const day = (at) => at ? new Date(at).toLocaleDateString("it-IT", { day: "numeric", month: "long" }) : "";
 const nameOf = (repo) => D.names[repo] || repo;
@@ -847,7 +848,7 @@ function endWords() {
   return [n ? `Fatto: ${low(count(n, "passo", "passi"))} su ${low(NUM[(P().todos || []).length] || String((P().todos || []).length))}.` : "Gli script sono pronti.", D.moment === "done" ? null : left ? `${left === 1 ? "Una cosa la devi provare tu" : `${count(left, "", "cose")} le devi provare tu`}: ${left === 1 ? "nessun test la copre" : "nessun test le copre"}. Intanto a destra trovi ${n ? "cosa scrivere nel task e nella PR" : "gli script e cosa scrivere nel task"}.` : `A destra trovi ${n ? "cosa scrivere nel task e nella PR" : "gli script e cosa scrivere nel task"}: copi, incolli e chiudi.`];
 }
 function drawTalk() {
-  const box = document.getElementById("msgs"); if (!box) return;
+  if (REV) return drawPrTalk(); const box = document.getElementById("msgs"); if (!box) return;
   const low2 = !box.childElementCount || box.scrollHeight - box.scrollTop - box.clientHeight < 90, was = box.scrollTop;
   sync(box, talk(), rowNodes); drawFeed(); drawWrite();
   // At the end of the conversation, but never past the first thing that waits for you.
@@ -1040,7 +1041,7 @@ function onWork(d) {
   feedTimer ??= requestAnimationFrame(() => { feedTimer = null; drawTalk(); });
 }
 const base = (f) => (f || "").split("/").pop();
-const VERB = { plan_team: ["Leggo come lavora il team", "Letto come lavora il team"], plan_registry: ["Guardo le decisioni già prese", "Guardate le decisioni già prese"], plan_workitem: ["Leggo il ticket", "Letto il ticket"], plan_look: ["Cerco nel codice e nei dati", "Cercato nel codice e nei dati"], plan_blast: ["Cerco chi usa quello che cambia", "Cercato chi usa quello che cambia"], plan_similar: ["Cerco casi simili", "Cercati casi simili"], plan_templates: ["Scelgo il modello giusto", "Scelto il modello"], plan_from_template: ["Preparo il piano", "Preparato il piano"], plan_write: ["Scrivo il piano", "Scritto il piano"], plan_patch: ["Completo il piano", "Completato il piano"], plan_example: ["Guardo come avete già fatto", "Guardato come avete già fatto"], plan_open: ["Apro la pagina", "Aperta la pagina"], plan_format: ["Preparo il piano", "Preparato il piano"], read: ["Leggo", "Letto"], grep: ["Cerco", "Cercato"], glob: ["Cerco", "Cercato"], edit: ["Modifico", "Modificato"], write: ["Scrivo", "Scritto"], patch: ["Modifico", "Modificato"], shell: ["Eseguo", "Eseguito"], plan_get: ["Guardo il piano", "Guardato il piano"], plan_propose: ["Preparo la modifica al piano", "Preparata la modifica al piano"] };
+const VERB = { plan_team: ["Leggo come lavora il team", "Letto come lavora il team"], plan_registry: ["Guardo le decisioni già prese", "Guardate le decisioni già prese"], plan_workitem: ["Leggo il ticket", "Letto il ticket"], plan_look: ["Cerco nel codice e nei dati", "Cercato nel codice e nei dati"], plan_blast: ["Cerco chi usa quello che cambia", "Cercato chi usa quello che cambia"], plan_similar: ["Cerco casi simili", "Cercati casi simili"], plan_templates: ["Scelgo il modello giusto", "Scelto il modello"], plan_from_template: ["Preparo il piano", "Preparato il piano"], plan_write: ["Scrivo il piano", "Scritto il piano"], plan_patch: ["Completo il piano", "Completato il piano"], plan_example: ["Guardo come avete già fatto", "Guardato come avete già fatto"], plan_open: ["Apro la pagina", "Aperta la pagina"], plan_pr: ["Rileggo le modifiche", "Rilette le modifiche"], plan_review: ["Scrivo le note", "Scritte le note"], plan_format: ["Preparo il piano", "Preparato il piano"], read: ["Leggo", "Letto"], grep: ["Cerco", "Cercato"], glob: ["Cerco", "Cercato"], edit: ["Modifico", "Modificato"], write: ["Scrivo", "Scritto"], patch: ["Modifico", "Modificato"], shell: ["Eseguo", "Eseguito"], plan_get: ["Guardo il piano", "Guardato il piano"], plan_propose: ["Preparo la modifica al piano", "Preparata la modifica al piano"] };
 function phrase(e, past) {
   const v = VERB[e.tool], w = v ? v[past ? 1 : 0] : past ? "Usato" : "Uso";
   return `${w}${!v ? " " + e.tool : e.tool.startsWith("plan_") ? "" : e.file && !["grep", "glob"].includes(e.tool) ? " " + e.file.split(", ").map(base).join(", ") : e.detail ? ` «${e.detail.slice(0, 80)}»` : ""}`;
@@ -1344,7 +1345,8 @@ function drawHome(app) {
     writeBox.aim.style.display = "none"; writeBox.area.setAttribute("aria-label", "Cosa ti serve"); writeBox.area.placeholder = D.agents ? "Scrivi una modifica, una domanda o incolla un errore" : "Per iniziare scrivi /plan e la richiesta in opencode"; writeBox.area.disabled = writeBox.send.disabled = !D.agents;
     const ex = (t, x) => h("button", { type: "button", disabled: !D.agents, onclick: () => { writeBox.area.value = x; writeBox.fit(); writeBox.area.focus(); } }, h("b", null, t), h("span", null, x));
     homeEl = { off: h("div"), rest: h("div", { style: "display:contents" }), tip: h("div", { style: "display:contents" }) };
-    homeEl.main = h("main", { class: "home" }, h("div", { style: "display:flex;flex-direction:column;gap:20px" }, h("h1", null, "Cosa ti serve oggi?"), writeBox.el, h("div", { class: "exs" }, ex("Cambia qualcosa", "aggiungi il codice SAP alla scheda cliente"), ex("Capisci perché", "perché il cliente 125 ha l'email vuota?"), ex("Tira fuori un elenco", "mi serve un elenco dei clienti attivi senza email"))), homeEl.rest);
+    const prs = D.agents ? h("a", { href: "/prs?t=" + TOKEN, class: "big", style: "align-self:flex-start" }, "Rivedi una PR aperta") : null;
+    homeEl.main = h("main", { class: "home" }, h("div", { style: "display:flex;flex-direction:column;gap:20px" }, h("h1", null, "Cosa ti serve oggi?"), writeBox.el, h("div", { class: "exs" }, ex("Cambia qualcosa", "aggiungi il codice SAP alla scheda cliente"), ex("Capisci perché", "perché il cliente 125 ha l'email vuota?"), ex("Tira fuori un elenco", "mi serve un elenco dei clienti attivi senza email")), prs), homeEl.rest);
     app.replaceChildren(homeEl.off, homeEl.main, homeEl.tip); if (D.agents && innerWidth > 700) writeBox.area.focus();
   }
   const had = document.activeElement?.id === "cerca", at = had ? document.activeElement.selectionStart : 0;
@@ -1433,7 +1435,7 @@ let askIt = null;
 const dropAsk = () => { askIt?.remove(); askIt = null; };
 document.addEventListener("selectionchange", () => { if (askIt && String(getSelection()).trim().length < 3) dropAsk(); });
 document.addEventListener("pointerup", (e) => {
-  if (ARCH || ASK || !LIVE || D.agents === false || note.mode || askIt?.contains(e.target)) return;
+  if (NOPLAN || !LIVE || D.agents === false || note.mode || askIt?.contains(e.target)) return;
   setTimeout(() => {
     dropAsk(); const sel = getSelection(), main = mainEl(), text = String(sel).trim(); if (!main || text.length < 3 || !sel.rangeCount || !main.contains(sel.anchorNode) || !main.contains(sel.focusNode)) return;
     const r = sel.getRangeAt(0).getBoundingClientRect(), node = sel.getRangeAt(0).startContainer; if (!r.width) return;
@@ -1441,7 +1443,7 @@ document.addEventListener("pointerup", (e) => {
   }, 10);
 });
 document.addEventListener("keydown", (e) => {
-  if (ARCH || ASK || e.defaultPrevented) return; const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) && !["radio", "checkbox"].includes(e.target.type);
+  if (REV && !e.defaultPrevented) return prKeys(e); if (NOPLAN || e.defaultPrevented) return; const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) && !["radio", "checkbox"].includes(e.target.type);
   if (e.key === "Escape") { clearAim(); dropAsk(); if (note.mode) setMode(false); else if (ui.drawer) { ui.drawer = null; render(); } else if (note.draft || note.reply) { note.draft = null; note.reply = null; render(); } }
   else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { const b = document.getElementById("approva"); if (b && !b.disabled && !writeBox?.area.value.trim()) { e.preventDefault(); b.click(); } }
   else if (/^[1-9]$/.test(e.key) && !typing && !e.metaKey && !e.ctrlKey && !e.altKey && !note.mode && !ui.busy) { const card = document.querySelector("#msgs>[data-keys]"), r = card?.querySelectorAll(".pickone input")[e.key - 1]; if (r) { e.preventDefault(); const id = card.dataset.ref; r.click(); if (D.stops.length) document.querySelector(`#msgs>[data-keys][data-ref="${id}"] .big.go`)?.focus(); } }
@@ -1458,7 +1460,7 @@ function showSpot(c) {
   setTimeout(() => { const el = locate(a); if (!el || el === mainEl()) return; for (let d = el.closest("details"); d; d = d.parentElement.closest("details")) d.open = true; el.scrollIntoView({ block: "center", behavior: calm ? "auto" : "smooth" }); el.classList.add("hl"); setTimeout(() => el.classList.remove("hl"), 1700); }, 60);
 }
 function place() {
-  if (ARCH || ASK) return;
+  if (NOPLAN) return;
   notesEl.querySelectorAll(".pin,.fab").forEach((x) => x.remove()); const box = mainEl()?.getBoundingClientRect(), used = [];
   if (!note.mode && box?.width) for (const c of NOTES().filter((x) => !x.resolved || x.id === note.reply)) {
     const p = spot(c.anchor); if (!p || p.y < box.top + 6 || p.y > box.bottom + 4) continue;
@@ -1468,11 +1470,11 @@ function place() {
   }
   if (note.mode) notesEl.append(h("div", { class: "fab mode", role: "status" }, h("span", null, matchMedia("(pointer: coarse)").matches ? "Tocca il punto di cui vuoi parlare" : "Clicca il punto di cui vuoi parlare"), h("button", { "aria-label": "Lascia stare", onclick: () => setMode(false) }, "✕")));
 }
-if (!ARCH && !ASK) { addEventListener("resize", () => { place(); }); document.addEventListener("toggle", () => place(), true); document.addEventListener("scroll", (e) => { if (e.target !== document) { place(); dropAsk(); } }, true); }
+if (!NOPLAN) { addEventListener("resize", () => { place(); }); document.addEventListener("toggle", () => place(), true); document.addEventListener("scroll", (e) => { if (e.target !== document) { place(); dropAsk(); } }, true); }
 
 // ================= drawing: the frame stays, the sheet is redrawn, the conversation changes only where something changed
 let deferred = false, frame = null;
-function render() { draw(); if (!ARCH && !ASK) place(); }
+function render() { draw(); if (!NOPLAN) place(); }
 // The divider between the two sides: drag it, use the arrows, double click to put it back
 const SIZE = "plan-kit:largo"; let size = {}; try { size = JSON.parse(localStorage.getItem(SIZE) || "{}"); } catch {}
 function setSize(w) { size.w = w == null ? undefined : Math.round(Math.min(Math.max(w, 300), innerWidth - 480)); for (const el of [frame.shell, document.getElementById("app")]) if (size.w) el.style.setProperty("--tw", size.w + "px"); else el.style.removeProperty("--tw"); try { localStorage.setItem(SIZE, JSON.stringify(size)); } catch {} place(); }
@@ -1495,6 +1497,8 @@ function draw() {
   const a = document.activeElement, app = document.getElementById("app");
   if (ARCH) return drawHome(app);
   if (ASK) return drawAsk(app);
+  if (PRS) return drawPrs(app);
+  if (REV) return drawPr(app);
   if (!frame) build(app);
   drawFrame(); drawTalk();
   if (a && a.dataset && a.dataset.keep && a.value && frame.main.contains(a)) { if (!deferred) { deferred = true; a.addEventListener("blur", () => { deferred = false; setTimeout(render, 150); }, { once: true }); } return; }
@@ -1517,6 +1521,7 @@ function drawSheet(a) {
   drawFeed(); now.scrollTop = y; if (inner && y) [...now.querySelectorAll("pre[tabindex],.dl[tabindex]")].forEach((x, i) => { if (inner.get(i)) x.scrollTop = inner.get(i); });
   if (focus) { const el = document.getElementById(focus); if (el) { el.focus({ preventScroll: true }); if (sel != null) try { el.setSelectionRange(sel, sel); } catch {} } }
 }
+/*PR-JS*/
 if (view().startsWith("dettagli/")) { ui.deep = groupOf(view().split("/")[1]); feedOpen["sec-" + view().split("/")[1]] = true; }
 render();
 })();

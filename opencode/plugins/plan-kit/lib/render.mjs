@@ -23,7 +23,7 @@ import { readiness } from "./run.mjs";
 import { buildPacket, packetHash } from "./packet.mjs";
 import { writeJson } from "./util.mjs";
 
-const TEMPLATE = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "template", "plan.html");
+const HERE = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "template"), TEMPLATE = path.join(HERE, "plan.html");
 
 export function planData(root, id) {
   const plan = loadPlan(root, id);
@@ -66,8 +66,9 @@ export function planData(root, id) {
   };
 }
 
-export function renderHtml(data, { live = false, token = "", api = "", ...rest } = {}) {
-  const tpl = fs.readFileSync(TEMPLATE, "utf8");
+export function renderHtml(data, { live = false, token = "", api = "", prs = false, ...rest } = {}) {
+  // The pages of the pull requests are the same page with two files more: a plan never carries them.
+  const part = (f) => (prs ? fs.readFileSync(path.join(HERE, f), "utf8") : ""), tpl = fs.readFileSync(TEMPLATE, "utf8").replace("/*PR-CSS*/", () => part("pr.css")).replace("/*PR-JS*/", () => part("pr.js"));
   const json = JSON.stringify({ ...data, live, token, api, ...rest }).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
   return tpl.replace("__PLAN_DATA__", () => json);
 }
@@ -89,3 +90,7 @@ export function writeFeedback(root, id, feedback) {
   writeJson(file, feedback);
   return file;
 }
+
+// The open pull requests, and one of them.
+export const prsHtml = (live) => renderHtml({ prs: true }, { ...live, prs: true });
+export const prHtml = (view, live) => renderHtml(view, { ...live, prs: true });
