@@ -11,7 +11,7 @@
 | Server MCP del database (PostgreSQL, Db2) | valori, elenchi in Excel, query lente, conteggi delle bonifiche. Facoltativo, **con un utente di sola lettura** | vedi `database` nella sezione 4 |
 | Server MCP di Dynatrace | errori nei log. Facoltativo, con un token di sola lettura | vedi `logs` nella sezione 4 |
 | Azure CLI (`az`) con estensione `azure-devops` | riserva se l'MCP manca, e per la CLI di plan-kit fuori da opencode. Facoltativo | `az account show` |
-| `semgrep` | regole di dominio nel controllo delle voci. Facoltativo | `semgrep --version` |
+| `semgrep` | regole di dominio nel controllo delle voci, e prova delle regole nate dalle PR. Facoltativo | `semgrep --version` |
 
 ## 1. Dove va installato
 

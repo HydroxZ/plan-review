@@ -10,7 +10,8 @@ import { changedFiles, modulesOf } from "./git.mjs";
 import { clip, matchesAny } from "./util.mjs";
 import { approvedRules, runSemgrep, semgrepReady } from "./rules.mjs";
 import { runChecks } from "./runner.mjs";
-import { easierJob } from "./easier.mjs";
+import { easierInStep, easierJob } from "./easier.mjs";
+import { isTest } from "./codeindex.mjs";
 
 const q = (list) => list.map((f) => `"${f}"`).join(" ");
 
@@ -75,7 +76,7 @@ export async function runGate({ plan, todo, dir, root, tests = {}, red, mode = "
     if (skipped) onLog(`gate · ${label}: saltato, nessun file per {${skipped}}`); else jobs.push({ label, command, timeoutMs: (step.timeoutSec ?? 900) * 1000 });
   }
   if (red && files.length) { const { command, skipped } = fillCommand(red.run, values); if (!skipped && !jobs.some((j) => j.command === command)) jobs.push({ label: red.label ?? "Il test del bug", command, timeoutMs: 900_000 }); }
-  let easy = []; if (files.length && !tests.free) jobs.push(easierJob(dir, files, mode, { ...tests, onFound: (l) => { easy = l; } }));
+  let easy = []; const watch = !tests.free && files.length > 0 && (tests.hard || files.some(isTest)); if (watch) jobs.push(easierJob(dir, files, mode, { ...tests, onFound: (l) => { easy = l; } }));
   const rules = approvedRules(plan, "semgrep", todo.repo);
   if (rules.length && files.length) {
     if (!(await semgrepReady())) onLog("gate · regole Semgrep saltate: semgrep non installato");
@@ -83,6 +84,7 @@ export async function runGate({ plan, todo, dir, root, tests = {}, red, mode = "
   }
   const res = await runChecks(jobs, { dir, root, files, allowed: todo.allowedFiles, signal, patience, onLog: (l) => onLog(`gate · ${l}`), onCheck, onStat });
   if (!res.ok) { onLog(`gate ✗ ${res.failed.map((x) => x.label).join(", ") || "interrotto"}`); return { ok: false, files, failure: res.failed.length ? failure(res.failed.every((x) => x.tool === "semgrep") ? "rules" : res.failed.every((x) => x.tool === "tests") ? "tests" : "command", res) : { kind: "error", excerpt: "Controlli interrotti" } }; }
+  if (files.length && !watch) easy = await easierInStep(dir, files, mode).catch(() => []); // nothing to stop for: a silenced warning is only told
   onLog("gate ✓");
   const made = (await changedFiles(dir, { mode })).filter((f) => !start.includes(f));
   const wanted = made.filter((f) => matchesAny(f, todo.allowedFiles));

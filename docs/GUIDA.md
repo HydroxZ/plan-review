@@ -134,8 +134,10 @@ premi **«Leggila»**. Con `/plan pr 1234` comincia da solo.
 - **In breve.** È la prima cosa che vedi, senza usare token:
   - **perché** esiste, preso dalla descrizione, dal task o dai commit, sempre con la fonte. Se non l'ha scritto nessuno lo dice, e un bottone
     prepara la domanda per chi l'ha aperta;
-  - **cosa cambia**: colonne, campi, chiamate, permessi, regole e schermate, cliccabili. Se la fai leggere all'agente aggiunge uno schizzo di poche righe;
-  - **cosa può rompere**, e chi usa quello che cambia fuori da questa PR, frontend compreso;
+  - **la mappa**: database, backend, API e frontend, con dentro colonne, campi, chiamate e file che cambiano, tutti cliccabili. Un pallino rosso o
+    arancione dice dove c'è qualcosa da guardare. In arancione c'è **chi usa quello che cambia fuori da questa PR**; c'è anche l'altra PR dello stesso task;
+  - **«Regge perché…»**, se la fai leggere all'agente: l'unico fatto da cui dipende la modifica, con la riga che lo dimostra. Se la riga non c'è,
+    resta scritto «Non provato». Sotto, cosa ha controllato e va bene;
   - **da dove cominciare**: i file che contano di più, e quanti cambiano solo nomi, import o spazi;
   - **da dove parte il branch**: «Parte da main, 5 commit dopo il tag v2.3.0», «Parte dal tag v2.3.0», oppure da un altro branch. In quel caso c'è
     anche un avviso, perché con il merge arrivano pure quei commit;
@@ -150,13 +152,17 @@ premi **«Leggila»**. Con `/plan pr 1234` comincia da solo.
   (`X`) e arriva la prossima; `N` le scorre.
 - **Chiedi.** Scrivi nel campo, o clicca il numero di una riga per parlare di quella. «Tienilo come commento mio» lo aggiunge ai tuoi.
 - **Commenti.** I testi che hai tenuto: li ritocchi, li copi uno per uno o tutti insieme, e un link apre la PR su Azure.
+- **La stessa nota in due PR diventa una regola.** Se tieni un commento che avevi già tenuto in un'altra PR dello stesso repo, sotto compare «Fanne una
+  regola Semgrep». L'agente la scrive una volta; plan-kit la lancia sul codice sbagliato di quelle PR (deve trovarlo) e su quello giusto (deve
+  tacere), e conta quanti punti del repo segnalerebbe oggi. Se non regge non si salva. Poi scegli tu: **usarla sulle prossime PR**, dove segnala da
+  sola e senza AI, o **copiarla nel repo**. Per provarla serve `semgrep` sul PC. Le regole stanno in `.plans/prs/regole.json`, solo da te.
 
 Se arrivano commit nuovi la pagina lo dice: l'agente rilegge **solo le novità** e segna le note risolte. I file cambiati tornano da vedere, le tue
 scelte restano.
 
 **Cosa trova il codice, senza AI:** un changeset Liquibase già pubblicato che viene cambiato; una colonna nuova obbligatoria senza un valore di partenza; un campo o
-una chiamata che spariscono, cambiano tipo o diventano obbligatori mentre qualcuno li usa ancora; conflitti rimasti, `.only`, `debugger`, test spenti,
-stampe, password scritte nel codice; molta logica nuova senza test; una regola di business confermata che cambia; un campo che non combacia tra il DTO
+una chiamata che spariscono, cambiano tipo o diventano obbligatori mentre qualcuno li usa ancora; conflitti rimasti, `.only`, `debugger`, test spenti, tolti o che controllano meno di prima, avvisi messi a
+tacere (`eslint-disable`, `@ts-ignore`, `NOSONAR`), stampe, password scritte nel codice; molta logica nuova senza test; una regola di business confermata che cambia; un campo che non combacia tra il DTO
 Java e lo schema zod; un branch che porta con sé i commit di un altro.
 
 **Due PR insieme.** Le PR dello stesso task si riconoscono dai collegamenti del task, dal numero nel titolo o nel branch, o dal nome uguale del branch. Il
@@ -300,13 +306,14 @@ solo il foglio, comode per leggere il codice. Il tema chiaro o scuro è quello d
 opencode. Parte una sessione nuova, vedi cosa legge, e quando il piano è pronto la pagina ci passa da sola. Se manca qualcosa te lo chiede
 lì. Sotto trovi i piani: quelli che aspettano te, quelli in corso, quelli già fatti. opencode deve restare aperto.
 
-**1. Piano.** Cosa cambia nelle schermate, detto a parole (plan-kit non conosce i vostri componenti, quindi non li disegna), i passi numerati
-(ognuno si apre sul suo schizzo), cosa deve valere alla fine, le regole che il codice ha già e cosa insegnano i lavori simili. Le scelte vere arrivano come
+**1. Piano.** La **mappa** della modifica: database, backend, API e frontend, con i passi numerati dentro la parte che toccano. Quello che non cambia
+resta vuoto. Un passo si apre con un clic: schizzo, file e controlli. Sotto, cosa cambia nelle schermate con un prima e un dopo (plan-kit non conosce i
+vostri componenti, quindi non li disegna), cosa deve valere alla fine e chi usa quello che cambia, un pallino per ogni punto. Le scelte vere arrivano come
 domande nella conversazione («Nei dati già salvati il codice manca. Cosa facciamo?»), con l'effetto di ogni risposta: ne premi una ed è
 fatta. Se cambi risposta il piano si aggiorna da solo, senza AI, e tiene le modifiche fatte a mano; se una non può restare, compare tra le
 cose da ricontrollare. **«Approva e parti»** si accende quando non resta niente da rispondere.
 
-**2. Codice.** In alto i passi, sotto le modifiche del passo che scegli, riga per riga, mentre l'agente le scrive. Nella conversazione
+**2. Codice.** In alto la stessa mappa, che si colora mentre i passi vanno avanti; sotto i controlli e le modifiche del passo che scegli, riga per riga, mentre l'agente le scrive. Nella conversazione
 racconta in parole semplici cosa fa e perché, i file che legge e i controlli uno per uno. Queste righe arrivano da opencode e non costano token;
 costa solo la frase breve che l'agente scrive prima di agire. Il racconto resta sul tuo PC, in `activity/`. Se un passo si ferma, una scheda dice cosa
 è successo e cosa puoi rispondere: per esempio «deve toccare un file non previsto. Lo aggiungo?». Dopo la risposta riparte da solo.
@@ -324,11 +331,12 @@ da rifare quelli che si basano su di lui. Se un altro passo ha cambiato le stess
 
 Se chiudi opencode la pagina lo dice e aspetta: quando lo riapri, se c'è un piano in corso, si ricollega da sola.
 
-**3. Task e PR.** Cosa scrivere e dove, nell'ordine: vedi «Chiudere: task e PR». Quello che nessun test copre lo provi tu: nella conversazione c'è una
-scheda per cosa, con «Funziona» e «Non funziona».
+**3. Task e PR.** Cosa scrivere e dove, nell'ordine: vedi «Chiudere: task e PR». Quello che nessun test copre lo provi tu: nella conversazione c'è
+l'elenco, con «Funziona» e «Non funziona».
 
-**In fondo al foglio** ci sono tre righe che si aprono: **Dove si sente** (chi usa quello che cambia, file delicati, controlli), **Per chi scrive
-codice** (scelte, accordi tra BE e FE, passi e cosa riceve ogni agente, prove, comandi) e **Storia e token** (versioni, casi simili, consumi). Lì si
+**In fondo al foglio** ci sono dei riquadri che si aprono: **Regole nel codice** e **Lavori simili** (finché non approvi), **Dove si sente** (chi usa
+quello che cambia, file delicati, controlli), **Codice** (scelte, accordi tra BE e FE, passi e cosa riceve ogni agente, prove, comandi) e **Storia**
+(versioni, casi simili, token). Lì si
 modifica tutto. Alcune note:
 - **I campi combaciano?** (il contratto a specchio): lo schema zod che legge la risposta è il riferimento. Il controllo calcola cosa diventa in JSON
   ogni campo del DTO Java (tipi, enum, date, `@JsonProperty`, null) e dice se lo schema lo accetta, con la correzione da
@@ -508,6 +516,17 @@ codice. Settanta errori uguali diventano uno con i suoi posti; di un test Spring
   da solo non controlla niente: plan-kit controlla quelli a cui rimanda.
 - Se sul PC manca il comando (Maven, Java…), il passo si ferma subito e te lo dice, senza consumare tentativi.
 
+**I test non si addolciscono.** plan-kit confronta i test con com'erano prima del passo, senza AI: un test tolto, spento o con meno verifiche non fa passare
+il passo. Un test rinominato, spostato, o più test raccolti in uno con i casi vanno bene. Un avviso messo a tacere conta solo dopo che un controllo è
+già fallito; altrimenti resta scritto sul passo. Se la richiesta toglie davvero quel comportamento, quando il passo si ferma scegli «Va bene, i test cambiano».
+
+**Un bug si mostra prima di correggerlo.** Se il passo ha `"redFirst": true` l'agente manda prima solo il test; plan-kit lo lancia sul codice di oggi e la
+correzione parte solo se fallisce per il motivo giusto (un test che non compila non vale). Sul passo resta «Il test falliva → Ora passa», e quel
+test non si può svuotare dopo. L'architetto lo mette solo quando il test è semplice. Se il test passa già, forse la causa è un'altra: decidi tu.
+
+**Due tentativi fermati dallo stesso motivo.** Prima del terzo l'agente deve dire cosa dava per scontato e cosa ha visto controllandolo. Sulla pagina
+sono due riquadri: «Dava per scontato» e «Invece».
+
 ## Quando una voce fallisce
 
 Una voce dichiarata fatta senza nessun file modificato fallisce. Se deve solo verificare qualcosa: `"verifyOnly": true`.
@@ -517,6 +536,8 @@ Una voce dichiarata fatta senza nessun file modificato fallisce. Se deve solo ve
 | File fuori dal perimetro della voce | L'agente riceve solo l'elenco dei file da sistemare e riprova |
 | Comando di verifica fallito | L'agente riceve tutti gli errori insieme, già puliti, e riprova |
 | Regole di dominio violate | Come sopra, con le violazioni Semgrep |
+| Test tolti, spenti o alleggeriti | L'agente li deve rimettere; dopo i tentativi decidi tu |
+| Il test non mostra il bug | L'agente cerca un altro test o un'altra causa; dopo i tentativi decidi tu |
 | Tutti i tentativi falliti | Con `models.escalate`, una **sessione nuova con il modello più forte** riprova solo quella voce |
 | Contratto che non regge | L'agente si ferma (**bloccata**) e propone il nuovo testo del contratto |
 
