@@ -1,6 +1,6 @@
 // Takes back everything a plan changed, in all its repos or in none, and can put it back again. It is done with a commit that
 // undoes the others: nothing is lost, what the user has in the folder is not touched, nothing goes to Azure. Only the user asks for it.
-import { changedFiles, checkpoint, currentBranch, git, refOf, shelve, targetBranch } from "./git.mjs";
+import { changedFiles, checkpoint, currentBranch, dropShelf, git, refOf, shelve, stashOf, targetBranch } from "./git.mjs";
 import { lockHolder, planLock, repoLock, takeLock } from "./hub.mjs";
 import { loadOutcome, patchOutcome, repoNames, writeOutcome } from "./outcome.mjs";
 import { buildPacket, packetHash } from "./packet.mjs";
@@ -67,18 +67,20 @@ async function turn(root, id, { mode, subject, forward }) {
 
 export async function undoAll(root, id, { mode = "commit" } = {}) {
   const plan = loadPlan(root, id), p = await turn(root, id, { mode, forward: false, subject: `[plan ${id}] annulla tutto: ${clip(plan.title, 60)}` }), closedAt = loadOutcome(root, id)?.closedAt, at = now();
+  for (const r of p.repos) if (r.commit) r.stash = await stashOf(r.dir, r.head, `piano ${id} annullato: ${clip(plan.title, 60)}`); // a copy to take in hand, from the terminal or from IntelliJ
   if (closedAt) patchOutcome(root, id, { closedAt: undefined });
   updateState(root, id, (s) => {
     const { undone, ...execution } = s.execution, was = { todos: s.todos, tests: s.tests, manual: s.manual, execution: { status: execution.status, final: execution.final, problems: execution.problems, finishedAt: execution.finishedAt }, closedAt };
     s.todos = Object.fromEntries(Object.entries(s.todos).map(([t, x]) => [t, { status: x.status === "skipped" ? "skipped" : "pending", attempts: 0, ...(x.usage ? { usage: x.usage } : {}), ...(x.hint ? { hint: x.hint } : {}), ...(x.commit ? { undone: { at } } : {}), updatedAt: at }]));
     s.tests = {}; s.manual = {}; for (const r of Object.values(execution.repos ?? {})) delete r.session; // a new start: nobody remembers code that is no longer there
-    s.execution = { ...execution, status: "undone", final: {}, problems: undefined, error: undefined, waiting: undefined, pause: undefined, finishedAt: at, undone: { at, repos: Object.fromEntries(p.repos.filter((r) => r.commit).map((r) => [r.repo, { commit: r.commit, files: r.files.length }])), was } };
+    s.execution = { ...execution, status: "undone", final: {}, problems: undefined, error: undefined, waiting: undefined, pause: undefined, finishedAt: at, undone: { at, repos: Object.fromEntries(p.repos.filter((r) => r.commit).map((r) => [r.repo, { commit: r.commit, files: r.files.length, stash: r.stash ?? undefined }])), was } };
   });
-  writeOutcome(root, id); return { files: p.files, repos: p.repos.length, pushed: p.repos.filter((r) => r.pushed).map((r) => r.branch) };
+  writeOutcome(root, id); return { files: p.files, repos: p.repos.length, stash: p.repos.some((r) => r.stash), pushed: p.repos.filter((r) => r.pushed).map((r) => r.branch) };
 }
 
 export async function redoAll(root, id, { mode = "commit" } = {}) {
   const plan = loadPlan(root, id), p = await turn(root, id, { mode, forward: true, subject: `[plan ${id}] rimette tutto: ${clip(plan.title, 60)}` }); let closedAt;
+  for (const r of p.repos) { const sha = loadState(root, id).execution.undone.repos[r.repo]?.stash; if (sha) await dropShelf(r.dir, sha); } // the work is back: the copy is only clutter
   updateState(root, id, (s) => {
     const { undone, ...execution } = s.execution, was = undone.was; closedAt = was.closedAt;
     // A step whose instructions changed in the meantime has to be done again.

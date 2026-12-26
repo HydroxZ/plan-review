@@ -148,6 +148,14 @@ export async function shelve(dir, message, files) {
   const after = await top();
   return r.code === 0 && after && after !== before ? after : null;
 }
+// The same for work that was committed and has just been taken back: the difference between that commit and now, as a stash.
+// It is written straight in git, so the folder and what the user has in it are not touched. → sha or null
+export async function stashOf(dir, was, message) {
+  try {
+    const me = await identityArgs(dir), at = await must(dir, ["rev-parse", "HEAD"]), index = await must(dir, [...me, "commit-tree", `${at}^{tree}`, "-p", at, "-m", `index: ${message}`]);
+    const sha = await must(dir, [...me, "commit-tree", `${was}^{tree}`, "-p", at, "-p", index, "-m", `On ${await currentBranch(dir)}: ${message}`]); await must(dir, [...me, "stash", "store", "-m", `On ${await currentBranch(dir)}: ${message}`, sha]); return sha;
+  } catch { return null; } // one copy more: the undo is good also without it
+}
 // Puts it back, to go on from there. False when it no longer fits: the repo is left as it was, the stash stays.
 export async function unshelve(dir, sha) {
   const before = await changedFiles(dir);

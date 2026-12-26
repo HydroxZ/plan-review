@@ -128,7 +128,7 @@ try {
     case "referto": out(K.reportText(K.writeReport(root, {}).data)); break;
     case "ideas": out(K.templateIdeas(root) ?? "nessuno storico: node plan.mjs history"); break;
     case "legacy": case "rules": { const r = await K.askReading(root, { entities: [id], text: id, want: ["rules"], all: true }); out(r.rules.map((x) => `${x.t}${x.w ? `\n    quando ${x.w}` : ""}${x.differ ? `\n    non coincide: ${x.differ}` : ""}\n    ${x.where[0].repo}/${x.where[0].file}:${x.where[0].line}${x.places > 1 ? ` e altri ${x.places - 1}` : ""}`).join("\n") || `Nessuna regola su ${id} in ${r.total} file`); break; }
-    case "undo": { const p = await K.undoPreview(root, id); out(K.undoText(p)); if (flags.yes) { const r = await K.undoAll(root, id); out(`✓ annullato: ${r.files} file in ${r.repos} repo`); } else if (p.stops.length) out(p.stops.join("\n")); break; }
+    case "undo": { const p = await K.undoPreview(root, id); out(K.undoText(p)); if (flags.yes) { const r = await K.undoAll(root, id); out(`✓ annullato: ${r.files} file in ${r.repos} repo${r.stash ? " · una copia è in git stash" : ""}`); } else if (p.stops.length) out(p.stops.join("\n")); break; }
     case "redo": { const r = await K.redoAll(root, id); out(`✓ rimesso: ${r.files} file`); break; }
     case "manual": K.setManual(root, id, arg, !flags.undo); K.writeOutcome(root, id); out("✓"); break;
     case "patch": {

@@ -332,7 +332,8 @@ da rifare quelli che si basano su di lui. Se un altro passo ha cambiato le stess
 Se chiudi opencode la pagina lo dice e aspetta: quando lo riapri, se c'è un piano in corso, si ricollega da sola.
 
 **«Annulla tutto»** riporta tutti i repo com'erano prima del piano: o tutti o nessuno. Lo fa con un commit che annulla gli
-altri, quindi la storia resta e **«Rimetti tutto»** li fa tornare. Prima ti mostra i file, repo per repo. Le tue modifiche
+altri, quindi la storia resta e **«Rimetti tutto»** li fa tornare. Una copia delle modifiche finisce anche in `git stash`
+(«piano 4821 annullato»): puoi riprenderla da IntelliJ o con `git stash apply`, anche su un altro branch. Se rimetti tutto, la copia sparisce. Prima ti mostra i file, repo per repo. Le tue modifiche
 non si toccano: se sono negli stessi file, o se hai cambiato dopo le stesse righe, si ferma e ti dice dove. Su Azure non
 manda niente, il database non lo tocca, e quello che è già unito in main non lo toglie. Da terminale: `undo <id>` fa vedere,
 `undo <id> --yes` annulla, `redo <id>` rimette.
