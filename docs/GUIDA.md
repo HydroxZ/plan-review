@@ -15,7 +15,7 @@ Dai a opencode la richiesta, per esempio *"#4821 aggiungi il codice SAP alla sch
         │  "T1 fatta" → controllo → ✓ commit → "ecco T2"        │                  │
         │                       ✗ → "ecco solo l'errore"        └──────────────────┘
         ▼
-   controllo finale per repo ─► branch feature/<id> con un commit per voce ─► rileggi, e scrive ticket e PR in bozza
+   controllo finale per repo ─► branch minor/<id> con un commit per voce ─► rileggi, e scrive ticket e PR in bozza
 ```
 
 Niente worktree, niente merge e niente PR tra agenti: in parallelo vanno solo repo diversi (BE e FE).
@@ -331,6 +331,12 @@ da rifare quelli che si basano su di lui. Se un altro passo ha cambiato le stess
 
 Se chiudi opencode la pagina lo dice e aspetta: quando lo riapri, se c'è un piano in corso, si ricollega da sola.
 
+**«Annulla tutto»** riporta tutti i repo com'erano prima del piano: o tutti o nessuno. Lo fa con un commit che annulla gli
+altri, quindi la storia resta e **«Rimetti tutto»** li fa tornare. Prima ti mostra i file, repo per repo. Le tue modifiche
+non si toccano: se sono negli stessi file, o se hai cambiato dopo le stesse righe, si ferma e ti dice dove. Su Azure non
+manda niente, il database non lo tocca, e quello che è già unito in main non lo toglie. Da terminale: `undo <id>` fa vedere,
+`undo <id> --yes` annulla, `redo <id>` rimette.
+
 **3. Task e PR.** Cosa scrivere e dove, nell'ordine: vedi «Chiudere: task e PR». Quello che nessun test copre lo provi tu: nella conversazione c'è
 l'elenco, con «Funziona» e «Non funziona».
 
@@ -354,6 +360,36 @@ modifica tutto. Alcune note:
 
 **L'ok.** Le tue modifiche dalla pagina lo mantengono. Se un agente cambia decisioni, contratti, criteri o perimetro,
 il piano va riapprovato. Senza pagina: `plan.mjs answer <id> <domanda> <n>` e `plan.mjs approve <id>`.
+
+## Il branch: patch, minor o major
+
+Se sei su main, master, develop o release, il piano crea un branch per repo e il nome dice quanto cambia:
+
+| | Quando |
+|---|---|
+| `patch/4821` | corregge, senza aggiungere niente |
+| `minor/4821` | aggiunge qualcosa e chi usava quello che c'era continua a funzionare |
+| `major/4821` | qualcuno si rompe: un contratto che rompe, una colonna tolta o rinominata, un campo che diventa obbligatorio per altri client |
+
+Lo decide il codice, senza AI, guardando contratti, script e template del piano; sotto la mappa c'è il perché e con un clic lo
+cambi. A lavoro finito guarda cosa è stato scritto davvero: se il branch si chiama `minor` ma un DTO ha perso un campo te lo
+dice, e «Rinomina» sistema il nome (finché il branch non è su Azure). Il numero di versione in `pom.xml` e `package.json` non
+viene toccato.
+
+**Se per quel ticket c'è già un branch**, tuo o di un collega su Azure, prima di partire chiede: «Continua da lì» o «Fanne
+uno nuovo». Un branch vecchio con lo stesso nome non viene mai riusato né sovrascritto.
+
+## I lavori di prima
+
+plan-kit si ricorda cosa ha cambiato ogni piano: passi, file, commit e scelte (`outcome.json`, da committare, così lo sanno
+anche gli altri PC). Quando un piano nuovo tocca gli stessi file:
+
+- la pagina li elenca in «Già toccati da», in arancio quelli non ancora chiusi;
+- l'agente li riceve, con le scelte di allora, e sa che devono continuare a funzionare;
+- a fine passo si guarda chi aveva scritto le righe tolte (`git blame`). Se erano di un altro piano l'agente deve rimetterle
+  o dire perché; tu lo vedi nel passo, alla fine e nel testo della PR. Una riga che si allunga o si sposta non conta.
+
+Conta solo il lavoro passato da plan-kit. Con `checkpoint: "stage"` non ci sono commit, quindi il controllo sulle righe non c'è.
 
 ## Dove si sente: chi usa quello che cambia
 
@@ -547,6 +583,11 @@ resta pulito per le voci successive. Quando la voce riparte **il lavoro torna al
 
 ## Quando il lavoro si interrompe
 
+**Riparte da dove era, con lo stesso agente.** «Riprova» e «Riprendi» continuano la conversazione di prima: l'agente ritrova
+i suoi file e riceve solo cosa è andato storto, la tua nota e cosa hanno cambiato altri nel frattempo. Non rilegge il piano né
+i file che conosce già. Si apre una conversazione nuova solo se quella di prima non c'è più, se il passo è cambiato, se si è
+già fermata due volte, dopo `rollAfter` passi o se premi «Ricomincia da capo».
+
 - **L'agente finisce ma non lo dice** (sessione caduta, limite di passi): plan-kit glielo chiede una volta, poi fa decidere
   i controlli. Se passano, la voce è fatta e si va avanti. Senza comandi di controllo la voce resta da guardare.
 - **opencode chiuso a metà:** riaprendolo la pagina dice «Il lavoro si è interrotto a metà». Le voci finite restano, quella
@@ -609,7 +650,7 @@ In `.plans/config.json` (oppure come `options` del plugin nella configurazione d
   "maxAttempts": 3,
   "rollAfter": 6,
   "branch": "auto",
-  "branchPattern": "feature/{id}",
+  "branchPattern": "{tipo}/{id}",
   "checkpoint": "commit",
   "port": 7420,
   "models": {
@@ -623,7 +664,7 @@ In `.plans/config.json` (oppure come `options` del plugin nella configurazione d
 ```
 
 - `branch`:
-  - `auto` (su main, master, develop o release* crea `feature/<id>`, altrimenti resta sul branch corrente)
+  - `auto` (su main, master, develop o release* crea `patch|minor|major/<id>`, altrimenti resta sul branch corrente)
   - `current`
   - un nome tipo `"feature/PLAN-{id}"`
 - `checkpoint`: `commit` (un commit per voce, potete fare squash) oppure `stage` (solo `git add`, niente commit).

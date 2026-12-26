@@ -28,6 +28,8 @@ import { loadTeam, teamForUnit } from "./bootstrap.mjs";
 import { lessonsFor, voteCase } from "./similar.mjs";
 import { repoDir } from "./store.mjs";
 import { stepDiff, undoStep } from "./steps.mjs";
+import { forPage, redoAll, undoAll, undoPreview } from "./undo.mjs";
+import { setLevel } from "./level.mjs";
 import { editorsOf, openInIdea } from "./editor.mjs";
 import { refreshBlast, stopBlast } from "./blast-run.mjs";
 import { loadStack } from "./stack.mjs";
@@ -129,6 +131,7 @@ export function startServer({ root, port = 7420, token = randomBytes(12).toStrin
           background(azureClient().then((c) => refreshPrs(root, id, c)));
           return json(res, 200, { touches: await laterTouches(root, id) });
         }
+        if (rest[0] === "undo") return json(res, 200, forPage(await undoPreview(root, id)));
         if (rest[0] === "diff" && rest[1]) return json(res, 200, await stepDiff(root, id, rest[1]));
         if (rest[0] === "activity" && rest[1]) return json(res, 200, { list: loadFeed(root, id, rest[1]) });
         if (rest[0] === "runs" && rest[1]) return json(res, 200, loadRun(root, id, rest[1]) ?? {});
@@ -186,6 +189,11 @@ export function startServer({ root, port = 7420, token = randomBytes(12).toStrin
             const p = loadState(root, id).execution?.problems?.find((x) => x.repo === body.repo && x.files?.length);
             if (!p) return json(res, 409, { error: "Non serve più: riprova" });
             updateState(root, id, (s) => { s.execution.repos = { ...s.execution.repos, [p.repo]: { ...s.execution.repos?.[p.repo], dirty: { choice: body.choice, files: p.files } } }; });
+            return json(res, 200, { running: resume(id) });
+          }
+          if (["onit", "apart"].includes(body.choice)) { // work for this ticket that was already on another branch
+            const p = loadState(root, id).execution?.problems?.find((x) => x.repo === body.repo && x.kind === "already"); if (!p) return json(res, 409, { error: "Non serve più: riprova" });
+            updateState(root, id, (s) => { s.execution.repos = { ...s.execution.repos, [p.repo]: { ...s.execution.repos?.[p.repo], already: { choice: body.choice, branch: p.branches[0].branch } } }; });
             return json(res, 200, { running: resume(id) });
           }
           if (body.choice === "resume" && !rest[1]) body.choice = "run";
@@ -304,7 +312,10 @@ export function startServer({ root, port = 7420, token = randomBytes(12).toStrin
           if (["done", "skipped"].includes(todoState(loadState(root, id), t.id).status)) return json(res, 409, { error: "Il passo è già finito: annullalo o commenta il piano" });
           return json(res, 200, { delivered: !!(await agent?.say({ id, todo: t.id, text })) });
         }
+        case "level": { const out = await setLevel(root, id, rest[1], body.level); writeStatic(root, id); return json(res, 200, out); }
+        case "redo": { const out = await redoAll(root, id, { mode: checkpoint }); writeStatic(root, id); look(id); return json(res, 200, out); }
         case "undo": {
+          if (!rest[1]) { const out = await undoAll(root, id, { mode: checkpoint }); writeStatic(root, id); look(id); return json(res, 200, out); }
           const out = await undoStep(root, id, rest[1], { note: body.note, mode: checkpoint });
           writeStatic(root, id); look(id);
           return json(res, 200, { ...out, running: body.run ? resume(id) : false });

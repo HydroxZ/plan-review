@@ -37,8 +37,8 @@ export default {
       parallel: o.parallel ?? 3,          // repos worked on at the same time
       maxAttempts: o.maxAttempts ?? 3,    // gate failures per todo before giving up (or escalating)
       rollAfter: o.rollAfter ?? 6,        // todos per agent session, then a fresh session
-      branch: o.branch ?? "auto",         // "auto" | "current" | a pattern like "feature/{id}"
-      branchPattern: o.branchPattern ?? "feature/{id}",
+      branch: o.branch ?? "auto",         // "auto" | "current" | a name like "feature/{id}"; {tipo}: patch, minor or major
+      branchPattern: o.branchPattern ?? K.PATTERN,
       checkpoint: o.checkpoint ?? "commit", // "commit" (one per todo) | "stage" (git add only)
       acceptance: o.acceptance ?? true,   // run the plan's own tests at the end
       azureWrite: o.azureWrite === true,  // off unless the team turns it on: then the page's button may push, open draft PRs and comment
@@ -54,6 +54,7 @@ export default {
     };
 
     // sessionID → { planId, kind, target, runId, onLog, report }
+    K.hubOf(root).branch = { branch: opts.branch, pattern: opts.branchPattern };
     const hub = K.hubOf(root), { tracked, executions, again } = hub; // executions: planId → AbortController · again: to run once more
     const started = new Set(); // executions this copy started: they end with it
     let lastContext = null;  // context of the latest plan_* call: the page's buttons reach the MCP server through it
@@ -124,10 +125,13 @@ export default {
             { action: "edit", resource: path.join(unit.dir, g), effect: "allow" },
           ]),
         ];
-        const sid = await openSession({
-          agent: "plan-worker", title: `plan ${planId} · ${unit.repo}`, cwd: unit.dir, prompt: unit.prompt,
-          permissions, model: unit.model ?? opts.models.worker, info: { planId, kind: "worker", target: unit.repo, unit, onLog: unit.log, feed: feedFor({ id: planId, key: () => unit.currentId, dir: unit.dir }) },
-        });
+        const info = { planId, kind: "worker", target: unit.repo, unit, onLog: unit.log, feed: feedFor({ id: planId, key: () => unit.currentId, dir: unit.dir }) };
+        let sid = null;
+        if (unit.again) { // the conversation of before: only what is new goes to it
+          try { if (ctx.session.get) { const r = await ctx.session.get({ sessionID: unit.again }); if (!r || r.error) throw new Error("not there"); } K.rememberSession(root, unit.again, { planId, kind: "worker", target: unit.repo }); await continueSession(unit.again, unit.prompt, info); sid = unit.again; }
+          catch { tracked.delete(unit.again); unit.log("la conversazione di prima non c'è più: ne apro una nuova"); unit.prompt = await unit.fullPrompt(); }
+        }
+        sid ??= await openSession({ agent: "plan-worker", title: `plan ${planId} · ${unit.repo}`, cwd: unit.dir, prompt: unit.prompt, permissions, model: unit.model ?? opts.models.worker, info });
         unit.sessionID = sid;
         await waitFor(sid, signal);
         while (!signal?.aborted) {

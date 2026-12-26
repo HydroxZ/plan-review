@@ -19,11 +19,12 @@ export function some(dir, args) {
 }
 // The commits of a step, oldest first. A step done again has more than one; one taken back no longer counts.
 async function commitsOf(dir, id, tid, base) {
-  const r = await git(dir, ["log", "--format=%H%x1f%s", ...(base ? [`${base}..HEAD`] : ["-n", "300"])]), out = [];
+  const r = await git(dir, ["log", "--format=%H%x1f%s", ...(base ? [`${base}..HEAD`] : ["-n", "300"])]), out = []; let was = [];
   if (r.code !== 0) return out;
   for (const l of r.out.split("\n").filter(Boolean).reverse()) {
     const [sha, s] = l.split("\x1f");
     if (s.startsWith(`[plan ${id}] ${tid}: `)) out.push(sha); else if (s.startsWith(`[plan ${id}] annulla ${tid}: `)) out.length = 0;
+    else if (s.startsWith(`[plan ${id}] annulla tutto: `)) was = out.splice(0); else if (s.startsWith(`[plan ${id}] rimette tutto: `)) out.push(...was);
   }
   return out;
 }
@@ -101,12 +102,12 @@ export async function undoStep(root, id, tid, { note, mode = "commit" } = {}) {
     updateState(root, id, (s) => {
       s.todos[tid] = { status: "pending", attempts: 0, undone: { at: now(), commit: sha }, ...(note ? { hint: note } : {}), updatedAt: now() };
       for (const x of after) s.todos[x] = { ...s.todos[x], status: "stale", updatedAt: now() };
-      s.execution = { ...s.execution, status: "paused", finishedAt: now() };
+      s.execution = { ...s.execution, status: "paused", finishedAt: now() }; delete s.execution.repos[t.repo].session; // who wrote it remembers code that is no longer there
     });
     return { commit: sha, files: files.length, again: after };
   } finally { release(); }
 }
-async function back(dir, files) {
+export async function back(dir, files) {
   await git(dir, ["revert", "--quit"]);
   const known = (await git(dir, ["ls-tree", "-r", "--name-only", "-z", "HEAD", "--", ...files])).out.split("\0").filter(Boolean), lit = (f) => `:(literal)${f}`;
   if (known.length) await git(dir, ["restore", "--source=HEAD", "--staged", "--worktree", "--", ...known.map(lit)]);

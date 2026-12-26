@@ -22,6 +22,8 @@ import { loadPlan, loadState, listVersions, loadProposal, planDir, loadRun } fro
 import { validatePlan } from "./validate.mjs";
 import { readiness } from "./run.mjs";
 import { buildPacket, packetHash } from "./packet.mjs";
+import { beforeOf } from "./before.mjs";
+import { branchesView } from "./level.mjs";
 import { writeJson } from "./util.mjs";
 
 const HERE = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "template"), TEMPLATE = path.join(HERE, "plan.html");
@@ -56,6 +58,7 @@ export function planData(root, id) {
     data: dataView(root, plan, state),
     screens: screensOf(plan),
     risk: riskMap(root, plan),
+    branches: branchesView(root, plan, state), before: beforeOf(root, plan),
     blast: loadBlast(root, id), blastJob: blastJob(root, id),
     sides: sidesOf(root, { ...findRepos(root), ...plan.repos }),
     dirs: Object.fromEntries(Object.entries({ ...findRepos(root), ...plan.repos }).map(([n, rel]) => [n, path.resolve(root, rel).replace(/\\/g, "/")])),

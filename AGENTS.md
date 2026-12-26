@@ -45,6 +45,9 @@ opencode/plugins/plan-kit/
     codeindex.mjs, blast.mjs      indice dei sorgenti e ricerca di chi usa cosa (blast radius)
     blast-run.mjs, blast-worker.mjs   la stessa ricerca in un processo a parte, con tempo massimo
     steps.mjs                     differenze e annullamento di un passo
+    undo.mjs                      annulla tutto il piano e lo rimette: tutti i repo o nessuno
+    level.mjs                     patch, minor o major: dal piano prima, dal codice scritto dopo; il nome del branch
+    before.mjs                    cosa hanno cambiato gli altri piani negli stessi file, e le loro righe tolte (git blame)
     editor.mjs                    Java in IntelliJ (lo avvia plan-kit), frontend in VS Code (un link)
     usage.mjs                     token del piano: ogni sessione aperta, e la parte spesa in quella dell'utente
     sketch.mjs                    lo schizzo di ogni passo (agente plan-sketch, skill show-me se c'è)
@@ -82,6 +85,7 @@ opencode/plugins/plan-kit/
   test/pr.test.mjs                le PR aperte, con git vero e un Azure finto (lo lancia anche e2e)
   test/domain.test.mjs            regole trovate nel codice, casi simili, novità senza riscaricare (lo lancia anche e2e)
   test/habits.test.mjs            prima il bug, test non addolciti, cambio strada, note che diventano regole (lo lancia anche e2e)
+  test/undo.test.mjs              nome del branch, lavori di prima, annulla tutto, ripresa della conversazione (lo lancia anche e2e)
   test/checks.test.mjs            errori, controlli, scheletro, modifiche, campo gemello, referto (lo lancia anche e2e)
   test/dml-postgres.mjs           gli script di bonifica su un PostgreSQL vero (serve PGlite, non fa parte del plugin)
 docs/                             configurazione, prompt, guida
@@ -127,6 +131,10 @@ docs/                             configurazione, prompt, guida
   prima di andare al modello o su disco.
 - **Ogni strumento nuovo pesa su tutte le sessioni.** In `index.js`, `NEEDS` dice quali vede ogni agente e `RARE` quelli dei comandi rari: se aggiungi
   uno strumento, mettilo al posto giusto. Le istruzioni lunghe stanno nei playbook o in `plan_format`, non nel file dell'agente.
+- **Annullare non perde niente:** si torna indietro solo con un commit che ne annulla altri, mai con `reset`, `checkout` o `clean` su lavoro non nostro, e in tutti
+  i repo o in nessuno (`undo.mjs`). Lo chiede solo l'utente, mai uno strumento `plan_*`.
+- **Un branch che non è del piano non si tocca** senza una risposta dell'utente, e uno già su Azure non cambia nome.
+- **Chi riparte continua la stessa conversazione** (`Unit.goOn`): riceve solo cosa è nuovo. Se cambi cosa sa l'agente di un passo, deve cambiare anche `shape`.
 - **Un test non si addolcisce.** `easier.mjs` va provato su commit veri: un test rinominato, spostato o diventato parametrico non è perso. Nel dubbio non ferma, lo dice.
 - **La pagina mostra, non racconta.** Prima di una frase prova con la mappa (`drawMap`, `laneBox`), una pillola, un pallino o un riquadro che si apre. Ogni parte del
   sistema ha il suo colore (`--db`, `--blue` per il backend, `--api`, `--fe`), lo stesso in piani e PR. I colori non bastano da soli: accanto c'è sempre un'icona o una parola.

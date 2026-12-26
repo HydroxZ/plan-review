@@ -148,7 +148,7 @@ function fakeAgent(sessions) {
 
   step("branch automatico, un commit per voce, README ripristinato, niente fuori piano");
   const cs = path.join(root, "customer-service");
-  assert.equal(git(cs, "rev-parse", "--abbrev-ref", "HEAD"), "feature/4821");
+  assert.equal(git(cs, "rev-parse", "--abbrev-ref", "HEAD"), "minor/4821");
   const log = git(cs, "log", "--format=%s", "main..HEAD").split("\n");
   assert.deepEqual(log.reverse(), ["[plan 4821] T1: changeset", "[plan 4821] T2: controller", "[plan 4821] T3: dto"]);
   assert.equal(fs.readFileSync(path.join(cs, "README.md"), "utf8"), "# customer-service\n");
@@ -203,15 +203,15 @@ function fakeAgent(sessions) {
   git(cs, "switch", "-q", "-c", "pr-912");
   fs.appendFileSync(path.join(cs, "src/main/java/app/CustomerController.java"), "void putWithSap(){}\n");
   git(cs, "commit", "-qam", "pr 912");
-  const hits = await K.driftReport(root, { base: "feature/4821" });
+  const hits = await K.driftReport(root, { base: "minor/4821" });
   assert.equal(hits[0]?.decision, "D2");
   step("drift su un altro PC: senza state.json basta outcome.json");
   const noAnchors = K.loadPlan(root, "4821"); delete noAnchors.anchors;
   write(root, ".plans/4821/plan.json", JSON.stringify(noAnchors));
   fs.renameSync(K.stateFile(root, "4821"), K.stateFile(root, "4821") + ".bak");
-  assert.ok((await K.driftReport(root, { base: "feature/4821" })).some((x) => x.decision === "D2"));
+  assert.ok((await K.driftReport(root, { base: "minor/4821" })).some((x) => x.decision === "D2"));
   fs.renameSync(K.stateFile(root, "4821") + ".bak", K.stateFile(root, "4821"));
-  git(cs, "switch", "-q", "feature/4821");
+  git(cs, "switch", "-q", "minor/4821");
   console.log("✓ orchestratore");
 }
 
@@ -233,7 +233,7 @@ function fakeAgent(sessions) {
     K.todoAction(root, "1", "T1", "retry"); let prompt;
     await K.runPlan({ root, id: "1", executor: agent((u) => { prompt = u.prompt; assert.equal(text(dir, "src/b.txt"), "a meta"); write(dir, "src/b.txt", "finito"); }) });
     assert.match(prompt, /earlier work on T1 is already in the repo: .*src\/b\.txt/); assert.equal(T1(root).status, "done");
-    assert.equal(git(dir, "show", "--name-only", "--format=", "HEAD"), "src/b.txt\nsrc/nuovo.txt"); assert.match(git(dir, "stash", "list"), /^stash@\{0\}: On feature\/1: altro$/, "resta solo lo stash dell'utente");
+    assert.equal(git(dir, "show", "--name-only", "--format=", "HEAD"), "src/b.txt\nsrc/nuovo.txt"); assert.match(git(dir, "stash", "list"), /^stash@\{0\}: On minor\/1: altro$/, "resta solo lo stash dell'utente");
   }
   step("ricominciare da capo lascia il vecchio tentativo nello stash");
   {
@@ -261,8 +261,8 @@ function fakeAgent(sessions) {
   }
   step("opencode chiuso a metà: la pagina lo dice e il passo riprende dai file rimasti");
   {
-    const { root, dir } = make(); put(root, small("1")); git(dir, "switch", "-q", "-c", "feature/1"); write(dir, "src/b.txt", "a meta");
-    K.updateState(root, "1", (s) => { s.execution = { status: "running", repos: { app: { branch: "feature/1", base: git(dir, "rev-parse", "HEAD"), from: "main" } } }; s.todos.T1 = { status: "running", attempts: 1 }; });
+    const { root, dir } = make(); put(root, small("1")); git(dir, "switch", "-q", "-c", "minor/1"); write(dir, "src/b.txt", "a meta");
+    K.updateState(root, "1", (s) => { s.execution = { status: "running", repos: { app: { branch: "minor/1", base: git(dir, "rev-parse", "HEAD"), from: "main" } } }; s.todos.T1 = { status: "running", attempts: 1 }; });
     assert.deepEqual(K.settleExecutions(root), ["1"]); assert.equal(K.loadState(root, "1").execution.status, "interrupted");
     assert.match(K.stopsOf(root, K.loadPlan(root, "1"), K.loadState(root, "1"))[0].title, /interrotto a metà/); assert.match((await K.archive(root))[0].text, /Interrotto a metà/);
     let prompt; await K.runPlan({ root, id: "1", executor: agent((u) => { prompt = u.prompt; write(dir, "src/b.txt", "finito"); }) });
@@ -306,9 +306,9 @@ function fakeAgent(sessions) {
     const slow = (f, t) => agent(async () => { await new Promise((r) => setTimeout(r, 300)); waited ??= K.loadState(root, "2").execution.waiting?.plan; write(dir, f, t); await new Promise((r) => setTimeout(r, 200)); });
     const out = await Promise.all([K.runPlan({ root, id: "1", executor: slow("src/b.txt", "finito") }), K.runPlan({ root, id: "2", executor: slow("other/n.txt", "n") })]);
     assert.deepEqual(out.map((o) => o.status), ["done", "done"]); assert.equal(waited, "1");
-    assert.equal(git(dir, "log", "--format=%s", "main..feature/1"), "[plan 1] T1: fai"); assert.equal(git(dir, "log", "--format=%s", "main..feature/2"), "[plan 2] T1: fai", "il secondo non parte dal lavoro del primo");
+    assert.equal(git(dir, "log", "--format=%s", "main..minor/1"), "[plan 1] T1: fai"); assert.equal(git(dir, "log", "--format=%s", "main..minor/2"), "[plan 2] T1: fai", "il secondo non parte dal lavoro del primo");
     const again = K.runPlan({ root, id: "1", executor: agent(() => {}) }); await assert.rejects(K.runPlan({ root, id: "1", executor: agent(() => {}) }), /già in lavorazione/); await again;
-    assert.equal(git(dir, "branch", "--show-current"), "feature/2", "senza passi da fare il repo non si tocca");
+    assert.equal(git(dir, "branch", "--show-current"), "minor/2", "senza passi da fare il repo non si tocca");
   }
   step("comandi che escono dal PC: rifiutati nel piano, mai eseguiti prima dell'ok");
   {
@@ -1046,7 +1046,7 @@ export const clienteSchema = base.extend({
   await assert.rejects(K.publishPlan(root, "500", { client: null, expect: pre.hash }), /copia i testi da questa pagina/);
   await assert.rejects(K.publishPlan(root, "500", { client, expect: pre.hash }), /commento non scritto.*TF401027/);
   assert.equal(prs.length, 2); assert.ok(prs.every((p) => p.isDraft)); assert.match(K.loadState(root, "500").published.error, /TF401027/); assert.equal(K.loadOutcome(root, "500").closedAt, undefined);
-  assert.match(git(remotes["web-portal"], "log", "--format=%s", "feature/500"), /\[plan 500\] T2/);
+  assert.match(git(remotes["web-portal"], "log", "--format=%s", "minor/500"), /\[plan 500\] T2/);
   broken = false;
   await K.publishPlan(root, "500", { client, expect: (await K.publishPreview(root, "500")).hash });
   assert.equal(prs.length, 2, "le PR non si ripetono"); assert.equal(comments.length, 1); assert.match(comments[0].text, /\[PR 100\]\(https:\/\/dev\.azure\.com\/acme\/Billing\/_git\/customer-service\/pullrequest\/100\)/);
@@ -1125,7 +1125,7 @@ export const clienteSchema = base.extend({
           if (s.agent === "plan-worker") {
             let msg = text, cur = null;
             for (let i = 0; i < 20; i++) {
-              cur = msg.match(/## (T\d+) ·/)?.[1] ?? cur;
+              cur = msg.match(/## (T\d+) ·|^Go on with (T\d+)/)?.slice(1).find(Boolean) ?? cur;
               if (!cur) break;
               const files = { T1: ["src/main/resources/db/changelog/changes/4821.yaml", "sap_code"], T2: ["src/main/java/app/CustomerController.java", "patchSapCode"], T3: ["src/main/java/app/CustomerDto.java", "code"], T4: ["src/features/customer/SapCodeField.tsx", "x"], T5: ["src/pages/x.tsx", "x"] }[cur];
               emit({ type: "session.text.ended", data: { sessionID, assistantMessageID: `w${cur}`, ordinal: 0, text: `Faccio ${cur}` } });
@@ -1329,4 +1329,5 @@ await import("./pr.test.mjs");
 await import("./domain.test.mjs");
 await import("./checks.test.mjs");
 await import("./habits.test.mjs");
+await import("./undo.test.mjs");
 console.log("TUTTO OK");

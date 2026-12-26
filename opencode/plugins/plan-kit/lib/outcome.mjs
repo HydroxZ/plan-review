@@ -100,9 +100,9 @@ export function writeOutcome(root, id) {
   const out = {
     plan: plan.id, title: plan.title, version: plan.version, status: state.execution?.status, updatedAt: now(),
     approval: plan.approval ? { version: plan.approval.version, at: plan.approval.at, by: plan.approval.by } : null,
-    repos: Object.fromEntries(Object.entries(state.execution?.repos ?? {}).map(([r, i]) => [r, { branch: i.branch }])),
+    repos: Object.fromEntries(Object.entries(state.execution?.repos ?? {}).map(([r, i]) => [r, { branch: i.branch, level: i.level }])),
     done: (plan.todos ?? []).filter((t) => ["done", "stale"].includes(state.todos?.[t.id]?.status))
-      .map((t) => ({ id: t.id, repo: t.repo, refs: t.refs ?? [], allowedFiles: t.allowedFiles, files: state.todos[t.id].files ?? [] })),
+      .map((t) => ({ id: t.id, repo: t.repo, refs: t.refs ?? [], allowedFiles: t.allowedFiles, files: state.todos[t.id].files ?? [], commit: state.todos[t.id].commit })),
     acceptance: acceptanceStatus(plan, state).map(({ id: a, status }) => ({ id: a, status })),
     metrics: metricsOf(plan, state).total, usage: usageView(root, plan, state) ?? undefined,
     finishedAt: state.execution?.finishedAt ?? past.finishedAt,
@@ -151,6 +151,7 @@ export function closingTexts(root, id, { prs: made = {} } = {}) {
       ...part("Perché così", decisions.filter((d) => refs.has(d.id)).map((d) => `- **${d.title}**${answerOf(d) ? ` ${answerOf(d)}` : d.why ? `: ${words(d.why)}` : ""}`)),
       ...part("Come è stato provato", [...accLines, ...[...new Set(todos.flatMap((t) => state.todos[t.id].proof ?? []))].map((x) => `- ${x}`)]),
       ...part("Regole cambiate", todos.flatMap((t) => state.todos[t.id].rulesMoved ?? []).map((d) => (d.how === "gone" ? `- Non vale più${d.less ? " in un punto" : ""}: ${d.text}` : `- ${d.text}: prima ${d.was}, ora ${d.now}`))),
+      ...part("Lavori di prima toccati", todos.flatMap((t) => state.todos[t.id].worksMoved ?? []).map((x) => `- ${x.title} (piano ${x.plan}): ${x.n === 1 ? "tolta una riga" : `tolte ${x.n} righe`} in \`${x.file.split("/").pop()}\``)),
       ...part("Da guardare in review", open.map((a) => `- [ ] ${a.text}`)),
       ...part("Accordi", cs.map((c) => `**${c.title ?? c.id}**\n\`\`\`\n${c.body}\n\`\`\``)),
     ];

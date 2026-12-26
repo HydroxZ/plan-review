@@ -12,16 +12,18 @@ import { runChecks } from "./runner.mjs";
 import { errorsText } from "./errors.mjs";
 import { RED, TURN, TURN_FIRST, causesOf, keepTests, keptTexts, notTests, redCheck, redVerdict, sameCause } from "./proof.mjs";
 import { deltaLines, rulesOfStep } from "./rulekeep.mjs";
+import { beforeOf, beforeText, takenAway, takenLines, worksIn } from "./before.mjs";
+import { branchName, higher, levelNow, levelOfCode, PATTERN } from "./level.mjs";
 import fs from "node:fs";
 import path from "node:path";
-import { git, prepareRepo, checkpoint, shelve, unshelve, dropShelf, findShelf, currentBranch, changedFiles, diffNames } from "./git.mjs";
+import { git, prepareRepo, earlierBranches, checkpoint, shelve, unshelve, dropShelf, findShelf, currentBranch, changedFiles, diffNames } from "./git.mjs";
 import { takeLock, lockHolder, planLock, repoLock, interrupted } from "./hub.mjs";
 import { matchesAny, now, clip, byId } from "./util.mjs";
 import { loadStack, exampleText } from "./stack.mjs";
 import { loadTeam, teamForUnit } from "./bootstrap.mjs";
 import { lessonsFor } from "./similar.mjs";
 import { approvalProblem } from "./approval.mjs";
-import { verifyAcceptance, writeOutcome } from "./outcome.mjs";
+import { verifyAcceptance, workItemOf, writeOutcome } from "./outcome.mjs";
 import { runContractCheck } from "./contract.mjs";
 import { gridGaps } from "./look.mjs";
 import { askCode } from "./blast-run.mjs";
@@ -112,14 +114,14 @@ function branchesOfOthers(root, id, dir) {
 }
 
 async function execute({ root, id, executor, parallel = 3, only, maxAttempts = 3, signal, onLog = () => {},
-  branch = "auto", branchPattern = "feature/{id}", checkpointMode = "commit", rollAfter = 6, model, escalateModel, acceptance = true, step = false }, locks) {
+  branch = "auto", branchPattern = PATTERN, checkpointMode = "commit", rollAfter = 6, model, escalateModel, acceptance = true, step = false }, locks) {
   const plan = loadPlan(root, id);
   const stack = loadStack(root);
 
   const execRun = startRun(root, id, { kind: "execution", target: "plan", label: `Esecuzione piano v${plan.version}` });
   const log = (line) => { appendRunLog(root, id, execRun.id, line); onLog(line); };
   updateState(root, id, (s) => {
-    s.execution = { ...s.execution, status: "running", runId: execRun.id, version: plan.version, startedAt: now(), repos: s.execution.repos ?? {}, final: {}, error: undefined, problems: undefined, waiting: undefined, pause: step || undefined };
+    s.execution = { ...s.execution, status: "running", runId: execRun.id, version: plan.version, startedAt: now(), repos: s.execution.repos ?? {}, final: {}, error: undefined, problems: undefined, undone: undefined, waiting: undefined, pause: step || undefined };
     for (const t of plan.todos) s.todos[t.id] ??= { status: "pending", attempts: 0 };
     for (const ts of Object.values(s.todos)) if (ts.status === "running") Object.assign(ts, { status: "pending", resume: true });
   });
@@ -164,11 +166,19 @@ async function execute({ root, id, executor, parallel = 3, only, maxAttempts = 3
     updateState(root, id, (s) => { s.execution.repos[repo] = { ...s.execution.repos[repo], dirty: undefined, ...(aside ? { aside } : {}) }; });
     if (open.length) { problem({ repo, kind: "dirty", files: open, text: `modifiche non committate in file che il piano deve toccare: ${say(open)}` }); continue; }
     try {
-      const r = await prepareRepo(dir, { planId: id, branch, pattern: branchPattern, prev, others: branchesOfOthers(root, id, dir) });
+      const lv = levelNow(plan, st, repo), others = branchesOfOthers(root, id, dir), name = branchName(branch === "auto" ? branchPattern : branch, { id, level: lv.level });
+      // Work for the same ticket that is already on another branch: the user says if this goes on from there.
+      let already = prev?.already;
+      if (!already) {
+        const found = await earlierBranches(dir, { branch, name, ticket: workItemOf(plan), prev, others }), full = found.filter((b) => b.commits), empty = found.find((b) => !b.commits);
+        if (full.length) { const b = full[0]; problem({ repo, kind: "already", branches: full, text: `c'è già del lavoro su ${b.branch}` }); continue; }
+        if (empty) already = { choice: empty.here ? "onit" : "apart", branch: empty.branch };
+      }
+      const r = await prepareRepo(dir, { branch, name, prev, others, already });
       const same = prev?.branch === r.branch;
       dirs[repo] = dir; spare[repo] = { files: new Set(left), adopted: new Set(adopted) };
       const foreign = left.filter((f) => !adopted.includes(f));
-      updateState(root, id, (s) => { s.execution.repos[repo] = { ...s.execution.repos[repo], branch: r.branch, base: (same && prev.base) || r.base, from: (same && prev.from) || r.from, foreign: foreign.length ? foreign.slice(0, 50) : undefined }; });
+      updateState(root, id, (s) => { s.execution.repos[repo] = { ...s.execution.repos[repo], branch: r.branch, level: (same && prev.level) || lv.level, already: undefined, base: (same && prev.base) || r.base, from: (same && prev.from) || r.from, foreign: foreign.length ? foreign.slice(0, 50) : undefined }; });
       log(`${repo} · branch ${r.branch}${r.from !== r.branch ? ` (creato da ${r.from})` : ""}${own.length ? ` · riprendo ${say(own)}` : ""}${foreign.length ? ` · lascio stare le modifiche tue: ${say(foreign)}` : ""}`);
     } catch (err) { problem({ repo, kind: left.length ? "branch" : "error", files: left, text: clip(err.message, 400) }); }
   }
@@ -214,7 +224,8 @@ async function execute({ root, id, executor, parallel = 3, only, maxAttempts = 3
     const team = teamForUnit(loadTeam(root), role, plan, todoIds);
     const lessons = lessonsFor(root, id, repo);
     const { business, found } = rulesForUnit(root, plan, repo);
-    const unit = new Unit({ root, id, plan, repo, dir, todoIds, maxAttempts, mode: checkpointMode, spare: spare[repo], log: ulog, example, versions, team, lessons, business, found, role,
+    const before = beforeText(beforeOf(root, { ...plan, todos: plan.todos.filter((t) => todoIds.includes(t.id)) }, { repo }));
+    const unit = new Unit({ root, id, plan, repo, dir, todoIds, maxAttempts, mode: checkpointMode, spare: spare[repo], log: ulog, example, versions, team, lessons, business, found, before, role,
       model: byId(plan.todos, todoIds[0]).model ?? model, escalateModel, rollAfter });
     let completed = 0;
     try {
@@ -261,6 +272,9 @@ async function execute({ root, id, executor, parallel = 3, only, maxAttempts = 3
     try { const c = await runContractCheck(root, id, { wait: 20_000 }); if (c?.open) log(`contratto BE/FE · ${c.open === 1 ? "una differenza" : `${c.open} differenze`} sui campi del piano`); } catch (err) { log(`contratto BE/FE non controllato: ${clip(err.message, 120)}`); }
   }
 
+  // Does the name of the branch still tell the truth, now that the code is there?
+  if (!signal?.aborted) for (const repo of touched) { const i = loadState(root, id).execution.repos?.[repo]; if (!i?.base) continue; const real = higher(i.level, await levelOfCode(dirs[repo], i.base).catch(() => null)); updateState(root, id, (s) => { s.execution.repos[repo].real = real; }); if (real) log(`${repo} · il codice è ${real.level}: ${real.why}`); }
+
   // Reconciliation: what changed in each repo against what the plan allowed.
   const s = loadState(root, id);
   const reconcile = {};
@@ -286,8 +300,8 @@ async function execute({ root, id, executor, parallel = 3, only, maxAttempts = 3
 
 // One repo, its todos in order, one agent session.
 class Unit {
-  constructor({ root, id, plan, repo, dir, todoIds, maxAttempts = 3, mode = "commit", spare, log = () => {}, example, versions, team, lessons, business, found, role, model, escalateModel, rollAfter = 6 }) {
-    Object.assign(this, { root, id, plan, repo, dir, todoIds, maxAttempts, mode, log, example, versions, team, lessons, business, found, role, escalateModel, rollAfter });
+  constructor({ root, id, plan, repo, dir, todoIds, maxAttempts = 3, mode = "commit", spare, log = () => {}, example, versions, team, lessons, business, found, before, role, model, escalateModel, rollAfter = 6 }) {
+    Object.assign(this, { root, id, plan, repo, dir, todoIds, maxAttempts, mode, log, example, versions, team, lessons, business, found, before, role, escalateModel, rollAfter });
     this.spare = spare ?? { files: new Set(), adopted: new Set() }; // files in the repo that are not the agent's
     this.trace = null; // what the agent touched in this todo; null = unknown
     this.baseModel = model;
@@ -315,18 +329,46 @@ class Unit {
   get finished() { return this.currentId === null; }
   get allDone() { const s = loadState(this.root, this.id); return this.todoIds.every((t) => SATISFIED.has(todoState(s, t).status)); }
 
+  // ---------- the conversation with the agent: kept on disk, so after a stop the same one goes on from the point it was at
+  get sessionID() { return this.sid; }
+  set sessionID(id) {
+    this.sid = id; if (!id || !this.told) return;
+    const same = this.again === id; this.talk({ id, at: now(), ...(same ? {} : { told: this.told, allowed: this.allowedFiles, model: this.model ?? null, head: this.head, done: 0, total: undefined }), todo: this.currentId });
+  }
+  talk(patch) { updateState(this.root, this.id, (s) => { const r = s.execution.repos?.[this.repo]; if (r) r.session = patch ? { ...r.session, ...patch } : undefined; }); }
+  shape(tid) { return packetHash({ ...buildPacket(this.plan, tid), allowedFiles: undefined }); } // what the agent was told about a step
+  async sameTalk(list) {
+    const w = loadState(this.root, this.id).execution.repos?.[this.repo]?.session; if (!w?.id || w.done >= this.rollAfter || !list.slice(0, this.rollAfter - w.done).every((t) => w.told?.[t] === this.shape(t))) return null;
+    return !w.head || (await git(this.dir, ["merge-base", "--is-ancestor", w.head, "HEAD"])).code === 0 ? w : null;
+  }
+  // Only what is new for who was already there: why it stopped, the user's note, what others changed in the meantime.
+  async goOn(w, tid, p, back) {
+    const log = w.head ? (await git(this.dir, ["log", "--no-merges", "--name-only", "--format=%x1e%s", `${w.head}..HEAD`])).out.split("\x1e").map((x) => x.trim().split("\n")).filter(([s]) => s && !s.startsWith(`[plan ${this.id}] `)) : [], others = [...new Set(log.flatMap(([, ...f]) => f.filter(Boolean)))], more = byId(this.plan.todos, tid).allowedFiles.filter((f) => !w.allowed?.includes(f));
+    const L = [w.todo === tid ? `Go on with ${tid} from where you stopped: «${p.text}». It is the same conversation, what you read and decided still holds.${back.files.length ? ` Your changes are in the repo: ${back.files.slice(0, 20).join(", ")}.` : back.text}` : `Go on in this same conversation. Next:\n${stepText(p)}${await this.around(p)}${back.text}`];
+    if (others.length) L.push(`Changed by someone else in the meantime, read them again if you need them: ${others.slice(0, 20).join(", ")}${others.length > 20 ? ` and ${others.length - 20} more` : ""}.`);
+    if (more.length) L.push(`The user now lets you change also: ${more.join(", ")}. Send those changes inside plan_report (edits).`);
+    const f = this.previousFailure(tid); if (f) L.push(f.trim()); if (p.hint) L.push(`Note from the user: ${p.hint}`);
+    L.push(`Then call plan_report for ${tid}.`); return L.join("\n");
+  }
+
   async start() {
-    this.sessionID = undefined;
+    this.sessionID = undefined; this.again = null;
     this.sessionDone = 0;
     this.model = this.pendingModel ?? this.baseModel;
     this.limit = this.pendingModel ? 1 : this.rollAfter;
     this.pendingModel = null;
     const first = this.currentId;
     if (!first) { this.prompt = null; return; }
-    const { p, back } = await this.begin(first);
-    const rest = this.todoIds.filter((t) => t !== first && !SATISFIED.has(this.state(t).status));
-    const prompt = unitPrompt(this.plan, this.repo, [first, ...rest].slice(0, this.limit), { cwd: this.dir, example: this.example, versions: this.versions, team: this.team, lessons: this.lessons, business: this.business, found: this.found });
-    this.prompt = prompt + (p.hint ? `\nNote from the reviewer: ${p.hint}` : "") + await this.around(p) + back + this.previousFailure(first);
+    const { p, back } = await this.begin(first), rest = this.todoIds.filter((t) => t !== first && !SATISFIED.has(this.state(t).status)), list = [first, ...rest].slice(0, this.limit), was = this.rounds ? null : await this.sameTalk(list);
+    this.rounds = (this.rounds ?? 0) + 1; this.told = Object.fromEntries(list.map((t) => [t, this.shape(t)])); this.head = (await git(this.dir, ["rev-parse", "HEAD"])).out;
+    this.fullPrompt = async () => { this.again = null; this.sessionDone = 0; return await this.wholePrompt(first, list, p, back); };
+    if (!was) { this.prompt = await this.fullPrompt(); return; }
+    this.again = was.id; this.model = was.model ?? undefined; this.sessionDone = was.done; if (was.total) this.meters = { [was.id]: was.total };
+    this.log(`${first} · riprende la stessa conversazione, da dove si era fermata`); this.prompt = await this.goOn(was, first, p, back);
+  }
+  async wholePrompt(first, list, p, back) {
+    const prompt = unitPrompt(this.plan, this.repo, list, { cwd: this.dir, example: this.example, versions: this.versions, team: this.team, lessons: this.lessons, business: this.business, found: this.found, before: this.before });
+    return prompt + (p.hint ? `\nNote from the reviewer: ${p.hint}` : "") + await this.around(p) + back.text + this.previousFailure(first);
   }
   async begin(tid) {
     const p = buildPacket(this.plan, tid);
@@ -336,8 +378,8 @@ class Unit {
     const back = await this.restore(tid, ts);
     setTodo(this.root, this.id, tid, { status: "running", startedAt: now(), packetHash: packetHash(p), attempts: 0, failure: undefined, resume: undefined, ...back.state });
     this.log(`${tid} · ${clip(p.text, 80)}${back.files.length ? " · riprende il lavoro già fatto" : ""}`);
-    startFeed(this.root, this.id, tid);
-    return { p, back: back.text };
+    startFeed(this.root, this.id, tid); if (this.sid) this.talk({ todo: tid });
+    return { p, back };
   }
   // The work of an earlier attempt goes back in the repo: the agent continues it instead of starting over.
   async restore(tid, ts) {
@@ -357,7 +399,7 @@ class Unit {
   }
   // After a todo is over (passed, failed or blocked): next one, or hand off to a fresh session.
   async advance(prefix) {
-    this.sessionDone++;
+    this.sessionDone++; if (this.sid) this.talk({ done: this.sessionDone });
     if (this.currentId && loadState(this.root, this.id).execution.pause) return `${prefix}\nStop now: the user wants to look at the work before you go on.`;
     if (this.currentId && this.sessionDone >= this.limit) {
       this.handoff = true;
@@ -369,7 +411,7 @@ class Unit {
     const nid = this.currentId;
     if (!nid) return `${prefix}\nAll todos of ${this.repo} are finished. Stop now.`;
     const { p, back } = await this.begin(nid);
-    return `${prefix}\nNext:\n${stepText(p)}${await this.around(p)}${back}${this.previousFailure(nid)}`;
+    return `${prefix}\nNext:\n${stepText(p)}${await this.around(p)}${back.text}${this.previousFailure(nid)}`;
   }
 
   // ---------- what the agent would go and look for first: the files of the step in short, and for a new field the lines ready to take
@@ -463,7 +505,7 @@ class Unit {
     const cur = this.currentId;
     if (!cur || !total) return;
     const last = this.meters?.[sessionID] ?? {};
-    (this.meters ??= {})[sessionID] = total;
+    (this.meters ??= {})[sessionID] = total; if (sessionID === this.sid) this.talk({ total });
     const u = this.state(cur).usage ?? {};
     setTodo(this.root, this.id, cur, { usage: Object.fromEntries(["input", "output", "cache", "cost"].map((k) => [k, (u[k] ?? 0) + Math.max(0, (total[k] ?? 0) - (last[k] ?? 0))])) });
   }
@@ -508,12 +550,19 @@ class Unit {
         setTodo(this.root, this.id, cur, { rulesAsked: true }); feed({ id: `c${tryNo}-${label}`, kind: "check", label, status: "error", excerpt: lines }); this.log(`${cur} · ${moved.length} regole già nel codice cambiano: chiedo conferma all'agente`);
         return `The checks pass, but your change touches rules that were already in the code:\n- ${deltaLines(moved).join("\n- ")}\nIf the todo or a decision asks for this, call plan_report again for ${cur} with status done and say in the summary which rule changes and why. Otherwise put them back first, then report.`;
       }
+      // The same for what an earlier plan wrote in these files: it is never taken away in silence.
+      const works = worksIn(this.root, this.id, this.dir), taken = await takenAway(this.dir, gate.files, works, { mode: this.mode }).catch(() => []), label2 = "Lavori di prima", said = taken.map((x) => `Piano ${x.plan}, ${x.title}: ${x.n === 1 ? "tolta una riga" : `tolte ${x.n} righe`} in ${x.file.split("/").pop()}\n${x.lines.join("\n")}`).join("\n");
+      if (taken.length && !this.state(cur).worksAsked) {
+        setTodo(this.root, this.id, cur, { worksAsked: true }); feed({ id: `c${tryNo}-${label2}`, kind: "check", label: label2, status: "error", excerpt: said }); this.log(`${cur} · toglie righe scritte dal piano ${[...new Set(taken.map((x) => x.plan))].join(", ")}: chiedo conferma all'agente`);
+        return `The checks pass, but your change takes away lines that an earlier plan added:\n- ${takenLines(taken).join("\n- ")}\nWhat they do must keep working. If the todo or a decision asks to remove it, or the same behaviour is now written elsewhere, call plan_report again for ${cur} with status done and say so in the summary. Otherwise put them back first, then report.`;
+      }
+      if (this.state(cur).worksAsked) feed({ id: `c${tryNo}-${label2}`, kind: "check", label: label2, status: "ok", ...(taken.length ? { excerpt: said } : {}) });
       if (this.state(cur).rulesAsked) feed({ id: `c${tryNo}-${label}`, kind: "check", label, status: "ok", ...(moved.length ? { excerpt: lines } : {}) });
       const sha = await checkpoint(this.dir, `[plan ${this.id}] ${cur}: ${clip(t.text, 60)}`, { mode: this.mode, files: gate.files });
       const old = this.state(cur).restored;
       if (old) await dropShelf(this.dir, old);
       this.leave(gate.extra, "file creati dai controlli, non committati");
-      setTodo(this.root, this.id, cur, { status: "done", doneBefore: true, rulesAsked: undefined, tried: undefined, quiet: gate.quiet?.length ? gate.quiet.map((x) => ({ file: x.file, line: x.line, text: x.text })) : undefined, rulesMoved: moved.length ? moved : undefined, proof: (gate.ran ?? []).map((x) => `✓ ${x}`), ...(gate.files.length ? { files: gate.files } : {}), ...(sha ? { commit: sha } : {}), finishedAt: now(), failure: undefined, lastFailure: undefined, blocked: undefined, hint: undefined, saved: undefined, restored: undefined });
+      setTodo(this.root, this.id, cur, { status: "done", doneBefore: true, rulesAsked: undefined, worksAsked: undefined, worksMoved: taken.length ? taken : undefined, tried: undefined, quiet: gate.quiet?.length ? gate.quiet.map((x) => ({ file: x.file, line: x.line, text: x.text })) : undefined, rulesMoved: moved.length ? moved : undefined, proof: (gate.ran ?? []).map((x) => `✓ ${x}`), ...(gate.files.length ? { files: gate.files } : {}), ...(sha ? { commit: sha } : {}), finishedAt: now(), failure: undefined, lastFailure: undefined, blocked: undefined, hint: undefined, saved: undefined, restored: undefined });
       feed({ kind: "end", status: "done", text: clip(summary, 600), files: gate.files.length, ...(sha ? { commit: sha } : {}) });
       this.completed++;
       this.log(`${cur} fatta · ${gate.files.length} file${sha ? ` · commit ${sha}` : ""}`);
@@ -576,6 +625,7 @@ class Unit {
     if (!cur || this.state(cur).status !== "running") return;
     const { stash, ...kept } = await this.setAside(cur, signal?.aborted ? "interrotta" : "incompleta");
     if (signal?.aborted) { setTodo(this.root, this.id, cur, { ...kept, status: "pending", resume: undefined }); return; }
+    if (this.again) this.talk(null); // taken up again and stopped once more: the next time a new conversation
     setTodo(this.root, this.id, cur, { ...kept, status: "failed", failure: { kind: err ? "error" : "incomplete", excerpt: err ? clip(err.message, 1500) : "L'agente si è fermato senza chiudere il passo.", stash, at: now() } });
   }
   summary() {
@@ -617,13 +667,14 @@ export async function lateReport({ root, id, input, maxAttempts, mode }) {
 
 // User actions on one todo, from the HTML or a command.
 export function todoAction(root, id, todoId, action, { hint, fresh = false, tests = false, nored = false } = {}) {
+  const repo = fresh ? byId(loadPlan(root, id).todos, todoId)?.repo : null;
   return updateState(root, id, (s) => {
     const ts = todoState(s, todoId);
     if (action === "retry") Object.assign(ts, { status: "pending", attempts: 0, lastFailure: ts.failure ?? ts.lastFailure, failure: undefined, blocked: undefined, hint: hint || ts.hint, tried: undefined, turn: undefined, redTries: undefined, ...(fresh ? { saved: undefined, restored: undefined, red: undefined } : {}), ...(tests ? { testsFree: true } : {}), ...(nored ? { redOff: true } : {}) });
     else if (action === "skip") Object.assign(ts, { status: "skipped", skippedAt: now() });
     else if (action === "unskip") Object.assign(ts, { status: "pending" });
     else throw new Error(`azione sconosciuta ${action}`);
-    s.todos[todoId] = ts;
+    s.todos[todoId] = ts; if (repo && s.execution.repos?.[repo]) delete s.execution.repos[repo].session; // from scratch: also who does it
     if (s.execution.status === "done") s.execution.status = "needs-attention";
   });
 }

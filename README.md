@@ -17,7 +17,7 @@ pagina HTML: rispondi a due domande, APPROVI ──► il lavoro parte
    customer-service ◄── un agente, sul posto ──┼── un agente, sul posto ──► web-portal
      "T1 fatta" → controllo → ✓ commit          │
                             ✗ → solo l'errore   ▼
-                              branch feature/4821, un commit per voce ──► cosa scrivere nel task e nelle PR, pronto da copiare
+                              branch minor/4821, un commit per voce ──► cosa scrivere nel task e nelle PR, pronto da copiare
 ```
 
 ## Avvio rapido

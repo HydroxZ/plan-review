@@ -47,7 +47,7 @@ step("bug: prima il test da solo, che deve fallire; poi la correzione");
   const w = world("rosso", { redFirst: true }); assert.match(K.stepText(K.buildPacket(K.loadPlan(w.root, "7"), "T1")), /ONLY the test that shows it/);
   const said = await run(w, { edits: [TEST, FIX] }, { edits: [{ ...TEST, text: "it('dieci', () => { expect(max).toBe(10); });\n" }] }, { edits: [{ file: TEST.file, old: "toBe(10)", new: "toBe(20)" }] }, { edits: [FIX, OLD] });
   assert.match(said[0], /First the test alone/); assert.match(said[1], /passes on today's code/); assert.match(said[2], /Good: the test fails[\s\S]*expected 10 to be 20/); assert.match(said[3], /T1 passed/);
-  const t = w.T1(); assert.equal(t.status, "done"); assert.deepEqual(t.red.tests, ["dieci"]); assert.match(t.red.why, /expected 10 to be 20/); assert.equal(git(w.dir, "log", "--oneline", "feature/7").split("\n").length, 2, "un commit solo");
+  const t = w.T1(); assert.equal(t.status, "done"); assert.deepEqual(t.red.tests, ["dieci"]); assert.match(t.red.why, /expected 10 to be 20/); assert.equal(git(w.dir, "log", "--oneline", "patch/7").split("\n").length, 2, "un commit solo");
   assert.ok(K.loadFeed(w.root, "7", "T1").some((e) => e.red && e.status === "ok"));
   const v = world("rosso2", { redFirst: true }), s2 = await run(v, { edits: [TEST] }, { edits: [FIX, OLD, { file: TEST.file, old: "expect(max).toBe(20);", new: "" }] }); assert.match(s2[1], /Test non addolciti[\s\S]*venti/, "il test del bug non si svuota dopo");
 }

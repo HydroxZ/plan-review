@@ -132,7 +132,7 @@ modello per ruolo. Scrivi i nomi come li vedi nel selettore dei modelli di openc
   "maxAttempts": 3,
   "rollAfter": 6,
   "branch": "auto",
-  "branchPattern": "feature/{id}",
+  "branchPattern": "{tipo}/{id}",
   "checkpoint": "commit",
   "port": 7420
 }
@@ -153,9 +153,10 @@ Altre opzioni:
 - `maxAttempts`: tentativi per voce prima di fermarsi. Una modifica scritta male (testo non trovato) non conta come tentativo.
 - `rollAfter`: dopo quante voci un agente passa la mano a una sessione nuova, per non accumulare contesto.
 - `branch`:
-  - `auto`: su main, master, develop o release* crea `feature/<id>`, altrimenti resta sul branch corrente;
+  - `auto`: su main, master, develop o release* crea il branch del piano, altrimenti resta sul branch corrente;
   - `current`: resta sul branch corrente;
   - un nome fisso, per esempio `"feature/PLAN-{id}"`.
+- `branchPattern`: il nome del branch del piano. `{tipo}` diventa `patch`, `minor` o `major` secondo cosa tocca il piano in quel repo, `{id}` è il numero. Per tenere il nome di prima: `"feature/{id}"`.
 - `checkpoint`: `commit` (un commit per voce) oppure `stage` (solo `git add`).
 - `acceptance`: `true` lancia i test del piano a fine esecuzione, `false` li lascia al bottone.
 - `port`: porta della pagina HTML live.
@@ -225,7 +226,7 @@ ogni uso di opencode. Il plugin non ha telemetria né dipendenze npm; la pagina 
 carica niente dalla rete. La chiave della pagina sta nella tua cartella utente (`.plan-kit`), mai nei repo: serve a
 ricollegarla dopo un riavvio, apre solo quella pagina e scade dopo 14 giorni senza uso. Per invalidarla cancella la cartella.
 
-**Commit:** plan-kit committa sul branch `feature/<id>` senza lanciare gli hook di git (`--no-verify`). Se da voi gli hook
+**Commit:** plan-kit committa sul branch del piano (`minor/<id>`) senza lanciare gli hook di git (`--no-verify`). Se da voi gli hook
 sono obbligatori usate `"checkpoint": "stage"`: prepara i file e il commit lo fai tu.
 
 ## 6. Cosa committare

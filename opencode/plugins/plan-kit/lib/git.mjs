@@ -62,29 +62,51 @@ export async function currentBranch(dir) {
   return (await git(dir, ["rev-parse", "--abbrev-ref", "HEAD"])).out;
 }
 
-const PROTECTED = /^(main|master|develop|release.*)$/;
+export const PROTECTED = /^(main|master|develop|release.*)$/;
 const has = async (dir, ref) => (await git(dir, ["rev-parse", "--verify", "--quiet", ref])).code === 0;
 
 // Puts the repo on the plan's branch. Uncommitted changes stay where they are (git refuses only when they are in the way).
 // branch: "auto" (on main/master/develop/release* create the plan branch, else stay),
-// "current" (always stay) or a name pattern like "feature/{id}".
+// "current" (always stay) or a name like "feature/{id}". name: how the plan branch is called, already filled in.
+// already: { choice: "onit" | "apart", branch }: the user's answer about work that was already there for the same ticket.
 // prev: { branch, base, from } of an earlier execution of this plan: go back there.
 // others: { branch: from } of the other plans: never build on top of their work.
-export async function prepareRepo(dir, { planId, branch = "auto", pattern = "feature/{id}", prev, others = {} }) {
+const wanted = (cur, { branch, name, others }) => (branch === "current" || (branch === "auto" && !PROTECTED.test(cur) && !(cur in others)) ? cur : name);
+export async function prepareRepo(dir, { branch = "auto", name, prev, others = {}, already }) {
   const cur = await currentBranch(dir);
-  let target = cur, start = null, from = cur;
-  if (branch !== "current") {
-    if (prev?.branch && (await has(dir, `refs/heads/${prev.branch}`))) target = prev.branch;
-    else if (branch !== "auto" || PROTECTED.test(cur) || cur in others) target = (branch === "auto" ? pattern : branch).replace("{id}", planId);
-  }
+  let target = wanted(cur, { branch, name, others }), start = null, from = cur;
+  if (branch !== "current" && prev?.branch && (await has(dir, `refs/heads/${prev.branch}`))) target = prev.branch;
+  else if (target !== cur && already?.choice === "onit") target = already.branch;
+  else if (target !== cur && already?.choice === "apart") for (let n = 2, free = target; (await has(dir, `refs/heads/${target}`)) || (await has(dir, `refs/remotes/origin/${target}`)); n++) target = `${free}-${n}`;
+  if (target !== cur && already?.choice === "onit") from = others[cur] ?? cur;
   if (target !== cur) {
     if (await has(dir, `refs/heads/${target}`)) await must(dir, ["switch", target]);
+    else if (already?.choice === "onit" && (await has(dir, `refs/remotes/origin/${target}`))) await must(dir, ["switch", "-c", target, "--track", `origin/${target}`]);
     else {
       if (others[cur] && others[cur] !== cur && (await has(dir, `refs/heads/${others[cur]}`))) { start = others[cur]; from = start; }
       await must(dir, ["switch", "-c", target, ...(start ? ["--no-track", start] : [])]);
     }
   }
   return { branch: target, base: await must(dir, ["rev-parse", "HEAD"]), from };
+}
+
+// Is there work for this ticket on a branch the plan did not make? Asked only when a new branch is about to be made.
+// Azure is only read, and a server that does not answer never stops the work. → [{ branch, commits, who, at }], the newest first
+export async function earlierBranches(dir, { branch = "auto", name, ticket, prev, others = {}, timeoutMs = 8000 }) {
+  const cur = await currentBranch(dir); if (prev?.branch || wanted(cur, { branch, name, others }) === cur) return [];
+  const env = { GIT_TERMINAL_PROMPT: "0", GCM_INTERACTIVE: "never" }, num = /^\d{3,}$/.test(ticket ?? "") ? new RegExp(`(^|\\D)${ticket}(\\D|$)`) : null, ours = (b) => !PROTECTED.test(b) && b !== cur && (b === name || !!num?.test(b)), list = (r) => r.out.split("\n").filter(Boolean);
+  if ((await git(dir, ["remote", "get-url", "origin"])).code === 0) {
+    const far = list(await git(dir, ["ls-remote", "--heads", "origin", `*${num ? ticket : name}*`], { env, timeoutMs })).map((l) => l.split("\t")[1]?.replace("refs/heads/", "")).filter((b) => b && ours(b)).slice(0, 5);
+    if (far.length) await git(dir, ["fetch", "--quiet", "--no-tags", "origin", ...far.map((b) => `+refs/heads/${b}:refs/remotes/origin/${b}`)], { env, timeoutMs: timeoutMs * 4 });
+  }
+  const refs = new Map(); for (const r of list(await git(dir, ["for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes/origin"]))) { const b = r.replace(/^refs\/(heads|remotes\/origin)\//, ""); if (ours(b)) refs.set(b, [...(refs.get(b) ?? []), r]); }
+  const out = [];
+  for (const [b, rs] of refs) {
+    const n = Number((await git(dir, ["rev-list", "--count", ...rs, `^${cur}`])).out) || 0; if (!n && b !== name) continue;
+    const here = !n && (await git(dir, ["rev-parse", rs[0]])).out === (await git(dir, ["rev-parse", "HEAD"])).out; // just made, nothing in it yet
+    const [who, at] = (await git(dir, ["log", "-1", "--format=%an%x1f%cI", ...rs])).out.split("\x1f"); out.push({ branch: b, commits: n, who, at, ...(here ? { here } : {}) });
+  }
+  return out.sort((a, b) => Date.parse(b.at) - Date.parse(a.at)).slice(0, 5);
 }
 
 async function identityArgs(dir) {

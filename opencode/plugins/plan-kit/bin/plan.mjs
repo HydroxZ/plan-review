@@ -56,6 +56,8 @@ const HELP = `plan-kit · comandi senza AI
   metrics <id> | referto | ideas | rules <Entità>   misure, idee di template, regole di dominio scritte nel codice
   patch <id> <file.json>           applica modifiche (lista di op o feedback.json)
   todo <id> <todo> retry|skip|unskip [--hint "nota"]
+  undo <id> [--yes]                fa vedere cosa torna com'era; con --yes annulla tutto il piano
+  redo <id>                        rimette quello che undo ha tolto
   rules-export <id>                scrive le regole approvate nei repo
   drift [--base origin/main] [--format md|json] [--fail-on-touch] [--repo nome=percorso]
   blast <id> [--timeout 300]       chi usa quello che il piano cambia, e cosa resta fuori (senza AI)
@@ -126,6 +128,8 @@ try {
     case "referto": out(K.reportText(K.writeReport(root, {}).data)); break;
     case "ideas": out(K.templateIdeas(root) ?? "nessuno storico: node plan.mjs history"); break;
     case "legacy": case "rules": { const r = await K.askReading(root, { entities: [id], text: id, want: ["rules"], all: true }); out(r.rules.map((x) => `${x.t}${x.w ? `\n    quando ${x.w}` : ""}${x.differ ? `\n    non coincide: ${x.differ}` : ""}\n    ${x.where[0].repo}/${x.where[0].file}:${x.where[0].line}${x.places > 1 ? ` e altri ${x.places - 1}` : ""}`).join("\n") || `Nessuna regola su ${id} in ${r.total} file`); break; }
+    case "undo": { const p = await K.undoPreview(root, id); out(K.undoText(p)); if (flags.yes) { const r = await K.undoAll(root, id); out(`✓ annullato: ${r.files} file in ${r.repos} repo`); } else if (p.stops.length) out(p.stops.join("\n")); break; }
+    case "redo": { const r = await K.redoAll(root, id); out(`✓ rimesso: ${r.files} file`); break; }
     case "manual": K.setManual(root, id, arg, !flags.undo); K.writeOutcome(root, id); out("✓"); break;
     case "patch": {
       const data = JSON.parse(fs.readFileSync(arg, "utf8"));
