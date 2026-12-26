@@ -17,6 +17,8 @@ import { bugsIn, factsOf, lessonsOf, startFrom, whyOf, whyQuestion } from "./pr-
 import { originNote, originOf, originWords } from "./pr-origin.mjs";
 import { notesFromUse, sistersOf, together, usesOfPr } from "./pr-together.mjs";
 import { weigh } from "./pr-weight.mjs";
+import { easier, easierSay } from "./easier.mjs";
+import { loadPrRules, repeatsOf, rulesOnPr, savePrRule } from "./repeats.mjs";
 import { cleanDraw } from "./sketch.mjs";
 import { loadBusinessRules } from "./domain.mjs";
 import { askBlast } from "./blast-run.mjs";
@@ -167,6 +169,7 @@ async function load(root, key, m, getClient, blast) {
   // The rest comes while the user already reads: where the branch starts, the pull requests of the same task, who uses what changes
   const still = () => loadPr(root, key)?.head === f.head;
   originOf(x, { head: f.head, to: f.to, branch: pr.branch, target: pr.target }).then((o) => { if (!still()) return; const n = originNote(o, pr.target); m.brief.origin = originWords(o, pr.target); updatePr(root, key, (r) => { r.notes = merge(r.notes, n ? [say(n.kind, n.title, n.text, null, null, "origine", n.comment)] : [], files, "origin"); }); }).catch(() => {});
+  rulesOnPr(root, x.name, files, part.after).then((hits) => { if (still()) updatePr(root, key, (r) => { r.notes = merge(r.notes, hits.slice(0, 20).map((h) => say("ask", h.rule.title, "La vostra regola lo segnala: l'avevate già scritto in altre PR.", h.file, h.line, h.code, `${h.rule.title}: lo segnala la nostra regola «${h.rule.name}».`)), files, "rules"); }); }).catch(() => {});
   m.searching = true; around(root, key, m, { x, pr, part: { ...part, repo: x.name, id: x.id }, client, blast, still }).catch(() => {}).finally(() => { m.searching = false; told(key); });
 }
 const quietly = (fn) => { try { return fn(); } catch { return null; } };
@@ -176,8 +179,17 @@ async function partOf(x, f, { rules = [] } = {}) {
   const text = await some(x.dir, ["diff", ...SAFE, f.base, f.head, "--", ".", ...long.map((y) => `:(exclude,literal)${y.path}`)]), lines = new Map(parseDiff(text.out, { max: 4000 }).map((y) => [y.path, y]));
   const full = files.map((y) => ({ ...y, lines: lines.get(y.path)?.lines, at: lines.get(y.path)?.at, more: lines.get(y.path)?.more || undefined })), read = full.filter((y) => y.lines && y.group !== "auto" && !y.binary);
   const [was, is] = await Promise.all([filesAt(x.dir, f.base, read.filter((y) => y.kind !== "new").map((y) => y.from ?? y.path)), filesAt(x.dir, f.head, read.filter((y) => y.kind !== "gone").map((y) => y.path))]), before = async (y) => was.get(y.from ?? y.path) ?? "", after = async (y) => is.get(y.path) ?? "";
-  weigh(full); for (const y of full) if (y.mech && y.group !== "auto") y.group = "mech"; const sorted = [...full].sort((a, b) => RANK.indexOf(a.group) - RANK.indexOf(b.group)), { notes, scope, delta } = await lookAtPr({ repo: x.name, files: sorted, before, after, rules });
+  weigh(full); for (const y of full) if (y.mech && y.group !== "auto") y.group = "mech"; const sorted = [...full].sort((a, b) => RANK.indexOf(a.group) - RANK.indexOf(b.group)), { notes, scope, delta } = await lookAtPr({ repo: x.name, files: sorted, before, after, rules }); notes.push(...softer(sorted, was, is));
   return { files: sorted, cut: text.cut, before, after, notes, scope, delta, head: f.head, base: f.base };
+}
+// Tests that disappear or check less, warnings silenced: one note for each kind, on the first place
+function softer(files, was, is) {
+  const l = easier(files.filter((f) => f.lines && f.group !== "auto").map((f) => ({ path: f.path, was: was.get(f.from ?? f.path) ?? "", is: is.get(f.path) ?? "" }))), at = (x) => { const f = files.find((y) => y.path === x.file); return x.line && f?.lines?.some((y) => y[1] === x.line) ? x.line : f?.at ?? null; }, out = [], names = (g) => g.slice(0, 4).map((x) => `«${x.test}»`).join(", ") + (g.length > 4 ? ` e altri ${g.length - 4}` : "");
+  const gone = l.filter((x) => x.how === "gone"), less = l.filter((x) => x.how === "less"), mute = l.filter((x) => x.how === "mute");
+  if (gone.length) out.push(say("ask", gone.length === 1 ? "Un test non c'è più" : `${gone.length} test non ci sono più`, `Sparisce ${names(gone)}.`, gone[0].file, at(gone[0]), gone.map((x) => x.test).join(), `Come mai ${gone.length === 1 ? "il test è stato tolto" : "questi test sono stati tolti"}? ${names(gone)}`));
+  if (less.length) out.push(say("ask", less.length === 1 ? "Un test controlla meno di prima" : `${less.length} test controllano meno di prima`, less.slice(0, 3).map(easierSay).join(". ") + ".", less[0].file, at(less[0]), less.map((x) => x.test).join(), `${easierSay(less[0])}. È voluto?`));
+  if (mute.length) out.push(say("idea", mute.length === 1 ? "Un avviso messo a tacere" : `${mute.length} avvisi messi a tacere`, `Con un commento (${[...new Set(mute.map((x) => x.text))].join(", ")}) lo strumento non lo segnala più.`, mute[0].file, at(mute[0]), mute.map((x) => x.text).join(), "Questo avviso si può risolvere invece di spegnerlo? Se no, scriviamo accanto il motivo."));
+  return out;
 }
 const RANK = Object.keys(GROUPS);
 async function commitsOf(dir, base, head) { const r = await git(dir, ["log", "--no-merges", "-n", "60", "--format=%s%x1f%b%x1e", `${base}..${head}`]); return r.out.split("\x1e").map((c) => c.trim().split("\x1f")).filter((c) => c[0]).map(([subject, body = ""]) => ({ subject, body: body.trim() })); }
@@ -212,12 +224,12 @@ function settle(n, files) {
 // ---------- what the page shows
 // why: what the agent understood, when it has read it, with what is really written beside it
 function briefOf(m, r) {
-  if (!m.brief || !r.pr) return null; const { head, lessons, ...b } = m.brief; return { ...b, lessons, said: r.why, draw: r.draw, ask: b.why.text || r.why ? undefined : whyQuestion(r.pr, m.task), start: startFrom({ files: m.files ?? [], notes: r.notes, uses: m.uses, bugs: m.bugs ?? new Map() }) };
+  if (!m.brief || !r.pr) return null; const { head, lessons, ...b } = m.brief; return { ...b, lessons, said: r.why, draw: r.draw, holds: r.holds, cleared: r.cleared, ask: b.why.text || r.why ? undefined : whyQuestion(r.pr, m.task), start: startFrom({ files: m.files ?? [], notes: r.notes, uses: m.uses, bugs: m.bugs ?? new Map() }) };
 }
 export function prView(root, key) {
   const m = mem(root, key), r = loadPr(root, key) ?? { repo: null, id: Number(key.match(KEY)?.[2]), notes: [], seen: {}, comments: [] }, repos = findRepos(root), used = Object.values(loadUsage(root, key).sessions).reduce((n, s) => n + (s.used?.input ?? 0) + (s.used?.output ?? 0) + (s.used?.cache ?? 0), 0);
   return {
-    review: { ...r, key, files: (m.files ?? []).map(({ lines, calm, ...f }) => f), brief: briefOf(m, r), uses: m.uses, sisters: m.sisters, cut: m.cut || undefined, talk: m.talk, task: m.task, here: !!m.here, phase: m.phase, error: m.error, warn: m.warn, searching: !!m.searching, fresh: !!r.read?.sha && r.read.sha !== r.head, used }, groups: GROUPS,
+    review: { ...r, key, files: (m.files ?? []).map(({ lines, calm, ...f }) => f), brief: briefOf(m, r), uses: m.uses, sisters: m.sisters, cut: m.cut || undefined, talk: m.talk, task: m.task, here: !!m.here, phase: m.phase, error: m.error, warn: m.warn, searching: !!m.searching, repeats: repeatsOf(root, key, r), rules: loadPrRules(root).filter((x) => x.repo === r.repo && x.status !== "no").map(({ good, ...x }) => x), ruling: m.ruling ?? null, fresh: !!r.read?.sha && r.read.sha !== r.head, used }, groups: GROUPS,
     blast: m.blast, comments: r.comments, names: repoNames(root, { repos }), sides: sidesOf(root, repos), dirs: Object.fromEntries(Object.entries(repos).map(([n, rel]) => [n, path.resolve(root, rel).replace(/\\/g, "/")])),
   };
 }
@@ -240,6 +252,8 @@ export const askPr = (root, key, { text, at, cid }) => updatePr(root, key, (r) =
   c.messages.push(m, { by: "agent", text: "", at: now(), status: "running" }); return c;
 });
 export const endAskPr = (root, key, cid, { text = "", status = "done" }) => updatePr(root, key, (r) => { const m = r.comments.find((c) => c.id === cid)?.messages.at(-1); if (m?.status === "running") Object.assign(m, { text: clip(text, 6000), status, at: now() }); });
+export const setRuling = (root, key, x) => { mem(root, key).ruling = x; told(key); };
+export const prHome = (root, key) => mem(root, key).dir;
 export const setRead = (root, key, read) => updatePr(root, key, (r) => { r.read = { ...r.read, ...read }; });
 // After a restart nobody is reading any more.
 export function settlePrs(root) {
@@ -305,7 +319,8 @@ export async function prLook(root, key, { what, files = [], file: name, from = 1
   throw new Error("what: diff | file | search");
 }
 // plan_review: the notes must stand on lines of the diff, or the agent hears which ones do not
-export function saveReview(root, key, { summary, why, draw, notes = [], criteria = [], fixed = [] }) {
+export async function saveReview(root, key, { summary, why, draw, notes = [], criteria = [], fixed = [], holds, cleared = [], rule }) {
+  if (rule) { const m = mem(root, key), at = m.ruling; if (!at) throw new Error("rule: only when the user asks for one"); return await savePrRule(root, m.dir, { repo: loadPr(root, key).repo, rule, seen: at.seen }); }
   const m = mem(root, key), wrong = [], out = [], KINDS = ["fix", "ask", "idea"], at = (name, line, what) => {
     const f = m.files.find((x) => x.path === name); if (!f) { wrong.push(`${what}: ${name} is not a file of this pull request`); return null; } const l = (f.lines ?? []).filter((x) => x[1] && x[0] !== "@"); if (!l.length) return { file: name, line: null };
     const hit = l.find((x) => x[1] === Number(line)) ?? l.filter((x) => Math.abs(x[1] - Number(line)) <= 5).sort((a, b) => Math.abs(a[1] - line) - Math.abs(b[1] - line))[0]; if (!hit) { wrong.push(`${what}: line ${line} of ${name} is not in the diff`); return null; } return { file: name, line: hit[1], code: clip(hit[2].trim(), 200) };
@@ -316,11 +331,17 @@ export function saveReview(root, key, { summary, why, draw, notes = [], criteria
     const p = n.file ? at(n.file, n.line, what) : { file: null, line: null }; if (p) out.push({ id: `A${hash([n.title, p.file, p.code ?? ""]).slice(0, 7)}`, by: "agent", status: "open", kind: n.kind, title: clip(n.title, 120), text: clip(n.text, 700), comment: clip(n.comment, 1500), ...p });
   }
   const crit = criteria.slice(0, 15).filter((c) => c?.text).map((c) => ({ text: clip(c.text, 240), status: ["ok", "missing", "unclear"].includes(c.status) ? c.status : "unclear", note: c.note ? clip(c.note, 240) : undefined, ...(c.file && m.files.some((f) => f.path === c.file) ? { file: c.file, line: Number(c.line) || null } : {}) }));
+  // The one fact the change stands on, with the line that shows it: any file of the pull request's version, not only the diff.
+  let base = null; const read = loadPr(root, key).read, whole = read?.status === "running" && read.mode !== "new"; if (whole && !String(holds?.fact ?? "").trim()) wrong.push("holds.fact is missing: the one fact this change is safe because of");
+  if (holds?.fact) {
+    base = { fact: clip(holds.fact, 260), proof: "none", ...(holds.note ? { note: clip(holds.note, 260) } : {}) };
+    if (holds.file) { const l = (await git(m.dir, ["show", `${loadPr(root, key).head}:${String(holds.file).replace(/\\/g, "/")}`])), t = l.code === 0 ? l.out.split(/\r?\n/)[Number(holds.line) - 1] : null; if (l.code !== 0) wrong.push(`holds: ${holds.file} is not in the pull request's version`); else if (!t?.trim()) wrong.push(`holds: line ${holds.line} of ${holds.file} is empty or not there`); else Object.assign(base, { proof: "line", file: holds.file, line: Number(holds.line), code: clip(t.trim(), 200) }); }
+  }
   if (wrong.length) throw new Error(`Not saved. Fix these and call plan_review again with everything:\n${wrong.slice(0, 12).join("\n")}`);
   updatePr(root, key, (r) => {
     const adding = r.read?.status !== "running", gone = new Set(fixed), again = adding || r.read?.mode === "new", // adding: a note the user asked for while talking
       was = new Map(r.notes.map((n) => [n.id, n])), had = r.notes.filter((n) => n.by !== "agent" || again || n.status !== "open").map((n) => (gone.has(n.id) ? { ...n, solved: true, status: n.status === "open" ? "no" : n.status } : n)), ids = new Set(had.map((n) => n.id));
-    r.notes = [...had, ...out.filter((n) => !ids.has(n.id)).map((n) => ({ ...n, status: was.get(n.id)?.status ?? "open" }))]; if (!adding) { r.summary = clip(summary, 1200); if (String(why ?? "").trim() || !again) r.why = clip(String(why ?? "").trim(), 300) || undefined; if (pic.draw || !again) r.draw = pic.draw || undefined; } if (crit.length || !again) r.criteria = crit; r.read = { ...r.read, saved: true };
+    r.notes = [...had, ...out.filter((n) => !ids.has(n.id)).map((n) => ({ ...n, status: was.get(n.id)?.status ?? "open" }))]; if (!adding) { r.summary = clip(summary, 1200); if (String(why ?? "").trim() || !again) r.why = clip(String(why ?? "").trim(), 300) || undefined; if (pic.draw || !again) r.draw = pic.draw || undefined; if (base) r.holds = base; if (cleared.length || !again) r.cleared = cleared.filter((x) => String(x ?? "").trim()).slice(0, 5).map((x) => clip(x, 140)); } if (crit.length || !again) r.criteria = crit; r.read = { ...r.read, saved: true };
   });
   return `Saved: ${out.length} notes. Stop here, write nothing else.`;
 }

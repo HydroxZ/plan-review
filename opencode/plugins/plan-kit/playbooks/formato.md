@@ -17,6 +17,7 @@
     "allowedFiles": ["src/main/resources/db/changelog/**"],   // globs relative to the repo root: the worker may edit ONLY these
     "read": ["src/main/resources/db/changelog/db.changelog-master.yaml"],
     "doneWhen": [{ "run": "mvn -q liquibase:validate", "label": "liquibase validate" }],
+    "redFirst": true,   // only for a bug with a cheap test: the test alone is run first and must fail. true: the test command of doneWhen; or { "run": "..." }
     "model": "optional provider/model for this packet"
   }],
   "tests":   [{ "id": "E1", "repo": "web-portal", "text": "...", "type": "new|update", "covers": ["AC1"], "run": "npx playwright test -g E1" }],

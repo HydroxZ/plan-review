@@ -7,7 +7,10 @@ import { startFeed, putFeed, toolEntry } from "./activity.mjs";
 import { listPlans, loadPlan, loadState, updateState, setTodo, todoState, repoDir, startRun, appendRunLog, finishRun, saveProposal } from "./store.mjs";
 import { validatePlan, formatErrors } from "./validate.mjs";
 import { buildPacket, packetHash, unitPrompt, stepText, retryPrompt, failuresText } from "./packet.mjs";
-import { runGate, runFinalChecks } from "./gate.mjs";
+import { runGate, runFinalChecks, placeholders, fillCommand } from "./gate.mjs";
+import { runChecks } from "./runner.mjs";
+import { errorsText } from "./errors.mjs";
+import { RED, TURN, TURN_FIRST, causesOf, keepTests, keptTexts, notTests, redCheck, redVerdict, sameCause } from "./proof.mjs";
 import { deltaLines, rulesOfStep } from "./rulekeep.mjs";
 import fs from "node:fs";
 import path from "node:path";
@@ -349,8 +352,8 @@ class Unit {
     return { files, text, state };
   }
   previousFailure(tid) {
-    const f = this.state(tid).lastFailure;
-    return f ? `\nPrevious run of ${tid} failed (${f.kind}): ${f.list ? failuresText(f, { room: 1200, head: false }).join("\n") : clip(f.excerpt ?? (f.files ?? []).join(", "), 600)}` : "";
+    const f = this.state(tid).lastFailure, x = this.state(tid).turn;
+    return (x?.assumed ? `\nAn earlier try took this for granted: «${x.assumed}». Checked, it found: «${x.found}».` : "") + (f ? `\nPrevious run of ${tid} failed (${f.kind}): ${f.list ? failuresText(f, { room: 1200, head: false }).join("\n") : clip(f.excerpt ?? (f.files ?? []).join(", "), 600)}` : "");
   }
   // After a todo is over (passed, failed or blocked): next one, or hand off to a fresh session.
   async advance(prefix) {
@@ -466,7 +469,7 @@ class Unit {
   }
 
   // Called by plan_report. Returns the text the agent reads.
-  async report({ todo, status, summary, contractChange, edits, take }) {
+  async report({ todo, status, summary, contractChange, edits, take, premise }) {
     const cur = this.currentId;
     if (!cur) return `All todos of ${this.repo} are finished. Stop now.`;
     if (todo && todo !== cur) return `${SATISFIED.has(this.state(todo).status) ? `${todo} is already done.` : `The current todo is ${cur}, not ${todo}.`} Finish ${cur} and report it.\n${stepText(buildPacket(this.plan, cur))}`;
@@ -489,8 +492,15 @@ class Unit {
       return await this.advance(`${cur} is blocked and waits for the user.`);
     }
 
+    // Twice the same reason: first what both tries took for granted.
+    const ask = this.state(cur).turn; if (ask && !ask.assumed) {
+      if (premise?.assumed && premise?.found) { const turn = { assumed: clip(premise.assumed, 300), found: clip(premise.found, 300) }; setTodo(this.root, this.id, cur, { turn }); feed({ kind: "turn", ...turn }); this.log(`${cur} · cambia strada: dava per scontato ${clip(turn.assumed, 100)}`); }
+      else if ((ask.n ?? 0) < 2) { setTodo(this.root, this.id, cur, { turn: { n: (ask.n ?? 0) + 1 } }); return TURN_FIRST; }
+    }
+    const red = this.state(cur).redOff ? null : redCheck(t), shown = this.state(cur).red, sure = shown && Object.keys(shown.files).every((f) => fs.existsSync(path.join(this.dir, f)));
+    if (red && !sure) return await this.showBug(cur, t, red, { edits, feed });
     if (edits?.length || take) { const no = await this.write(cur, { edits: edits ?? [], take }); if (no) return no; }
-    const gate = await runGate({ plan: this.plan, todo: t, dir: this.dir, root: this.root, mode: this.mode, mine: (l) => this.mine(l, cur), onLog: this.log, onCheck: (c) => feed({ id: `c${tryNo}-${c.label}`, kind: "check", ...c }), onStat: (x) => noteCheck(this.root, { ...x, where: this.role }), allowEmpty: !!this.state(cur).doneBefore });
+    const gate = await runGate({ plan: this.plan, todo: t, dir: this.dir, root: this.root, mode: this.mode, red, tests: { free: !!this.state(cur).testsFree, hard: tryNo > 1, base: red ? await keptTexts(this.dir, shown.files) : {} }, mine: (l) => this.mine(l, cur), onLog: this.log, onCheck: (c) => feed({ id: `c${tryNo}-${c.label}`, kind: "check", ...c }), onStat: (x) => noteCheck(this.root, { ...x, where: this.role }), allowEmpty: !!this.state(cur).doneBefore });
     if (gate.ok) {
       // A rule the code had and now has not, or has different: the agent says once if it is on purpose, and the user reads it at the end.
       const moved = await rulesOfStep(this.dir, gate.files, this.mode).catch(() => []), label = "Regole che c'erano già", lines = moved.map((d) => (d.how === "gone" ? `Tolta: ${d.text}` : `Cambiata: ${d.text}. Prima: ${d.was}. Ora: ${d.now}`)).join("\n");
@@ -503,7 +513,7 @@ class Unit {
       const old = this.state(cur).restored;
       if (old) await dropShelf(this.dir, old);
       this.leave(gate.extra, "file creati dai controlli, non committati");
-      setTodo(this.root, this.id, cur, { status: "done", doneBefore: true, rulesAsked: undefined, rulesMoved: moved.length ? moved : undefined, proof: (gate.ran ?? []).map((x) => `✓ ${x}`), ...(gate.files.length ? { files: gate.files } : {}), ...(sha ? { commit: sha } : {}), finishedAt: now(), failure: undefined, lastFailure: undefined, blocked: undefined, hint: undefined, saved: undefined, restored: undefined });
+      setTodo(this.root, this.id, cur, { status: "done", doneBefore: true, rulesAsked: undefined, tried: undefined, quiet: gate.quiet?.length ? gate.quiet.map((x) => ({ file: x.file, line: x.line, text: x.text })) : undefined, rulesMoved: moved.length ? moved : undefined, proof: (gate.ran ?? []).map((x) => `✓ ${x}`), ...(gate.files.length ? { files: gate.files } : {}), ...(sha ? { commit: sha } : {}), finishedAt: now(), failure: undefined, lastFailure: undefined, blocked: undefined, hint: undefined, saved: undefined, restored: undefined });
       feed({ kind: "end", status: "done", text: clip(summary, 600), files: gate.files.length, ...(sha ? { commit: sha } : {}) });
       this.completed++;
       this.log(`${cur} fatta · ${gate.files.length} file${sha ? ` · commit ${sha}` : ""}`);
@@ -521,13 +531,15 @@ class Unit {
     }
     if (attempts < this.maxAttempts) {
       this.log(`${cur} · controllo fallito (${gate.failure.kind}), tentativo ${attempts + 1}/${this.maxAttempts}`);
-      return retryPrompt(gate.failure, this.state(cur).hint);
+      const causes = causesOf(gate.failure), again = !this.state(cur).turn && sameCause(this.state(cur).tried, causes); setTodo(this.root, this.id, cur, { tried: causes, ...(again ? { turn: { n: 0 } } : {}) });
+      if (again) this.log(`${cur} · due tentativi fermati dallo stesso motivo: chiedo cosa davano per scontato`);
+      return retryPrompt(gate.failure, this.state(cur).hint) + (again ? TURN : "");
     }
     // A stronger model gets one fresh try at this todo alone, if configured.
     if (this.escalateModel && this.escalateModel !== this.model && !this.escalated.has(cur)) {
       this.escalated.add(cur);
       const { stash } = await this.setAside(cur, "prima dell'escalation", gate.files); // the stronger model starts clean
-      setTodo(this.root, this.id, cur, { status: "pending", attempts: 0, saved: undefined, restored: undefined, lastFailure: { ...gate.failure, stash } });
+      setTodo(this.root, this.id, cur, { status: "pending", attempts: 0, tried: undefined, saved: undefined, restored: undefined, lastFailure: { ...gate.failure, stash } });
       this.pendingModel = this.escalateModel;
       this.handoff = true;
       this.log(`${cur} passa al modello ${this.escalateModel}`);
@@ -538,6 +550,24 @@ class Unit {
     feed({ kind: "end", status: "failed", text: `Dopo ${attempts} tentativi il controllo non passa. Il lavoro fatto è al sicuro: riprovando si riparte da lì.` });
     this.log(`${cur} fallita dopo ${attempts} tentativi${stash ? ` · modifiche in ${stash}` : ""}`);
     return await this.advance(`${cur} failed too many times; its changes were set aside. Do not touch it again.`);
+  }
+
+  // A bug is shown before it is corrected: only the test, run on today's code, and it has to fail.
+  async showBug(cur, t, red, { edits, feed }) {
+    const label = "Il test mostra il bug", id = `red-${this.state(cur).redTries ?? 0}`, named = (edits ?? []).map((e) => String(e?.file ?? "").replace(/\\/g, "/")); if (notTests(named).length) return RED.only;
+    if (edits?.length) { const no = await this.write(cur, { edits }); if (no) return no; }
+    const files = this.mine(await changedFiles(this.dir, { mode: this.mode }), cur), code = notTests(files), tests = files.filter((f) => !code.includes(f)); if (code.length) return RED.apart(code); if (!tests.length) return RED.none;
+    const { command, skipped } = fillCommand(red.run, placeholders(this.dir, tests)); feed({ id, kind: "check", label, status: "running" });
+    const res = skipped ? { ok: false, failed: [] } : await runChecks([{ label, command, timeoutMs: (red.timeoutSec ?? 900) * 1000 }], { dir: this.dir, root: this.root, files: tests, onLog: (l) => this.log(`prova del bug · ${l}`) }), says = redVerdict(res), f = res.failed[0], why = clip(errorsText(f?.clean, { lang: "it", max: 700 }) || f?.excerpt || "", 700);
+    if (says === "shows") {
+      setTodo(this.root, this.id, cur, { red: { at: now(), files: await keepTests(this.dir, tests), tests: [...new Set((f.clean?.groups ?? []).flatMap((g) => g.tests ?? []))].slice(0, 6), why } });
+      feed({ id, kind: "check", label, status: "ok", red: true, excerpt: why }); this.log(`${cur} · il test mostra il bug: ora la correzione`); return RED.shows(clip(errorsText(f.clean, { lang: "en", max: 1200 }) || f.excerpt, 1200));
+    }
+    feed({ id, kind: "check", label, status: "error", excerpt: says === "passes" ? "Il test passa già oggi: non mostra il bug" : says === "tool" ? f.missing : why || "Il test non è partito" });
+    const n = (this.state(cur).redTries ?? 0) + 1; setTodo(this.root, this.id, cur, { redTries: n }); if (says === "pc") return RED.pc(f); if (says !== "tool" && n < this.maxAttempts) return says === "passes" ? RED.passes : RED.broken(f);
+    const { stash, ...kept } = await this.setAside(cur, "fallita", files), fail = says === "tool" ? { kind: "tool", label, command, excerpt: `Sul PC non parte «${label}»: ${f.missing}` } : { kind: "red", label, command, excerpt: says === "passes" ? "Il test passa già sul codice di oggi" : why, passes: says === "passes" || undefined };
+    setTodo(this.root, this.id, cur, { ...kept, status: "failed", failure: { ...fail, stash, at: now() } }); feed({ kind: "end", status: "failed", text: "Non sono riuscito a mostrare il bug con un test." }); this.log(`${cur} ferma: ${clip(fail.excerpt, 140)}`);
+    return says === "tool" ? `A check cannot start on this PC: ${clip(f.missing, 200)}. It is not your fault. Stop now.` : await this.advance(`${cur}: the bug could not be shown with a test. The user decides. Do not touch it again.`);
   }
 
   // After the session ended: a todo left running means the agent stopped without reporting.
@@ -586,10 +616,10 @@ export async function lateReport({ root, id, input, maxAttempts, mode }) {
 }
 
 // User actions on one todo, from the HTML or a command.
-export function todoAction(root, id, todoId, action, { hint, fresh = false } = {}) {
+export function todoAction(root, id, todoId, action, { hint, fresh = false, tests = false, nored = false } = {}) {
   return updateState(root, id, (s) => {
     const ts = todoState(s, todoId);
-    if (action === "retry") Object.assign(ts, { status: "pending", attempts: 0, lastFailure: ts.failure ?? ts.lastFailure, failure: undefined, blocked: undefined, hint: hint || ts.hint, ...(fresh ? { saved: undefined, restored: undefined } : {}) });
+    if (action === "retry") Object.assign(ts, { status: "pending", attempts: 0, lastFailure: ts.failure ?? ts.lastFailure, failure: undefined, blocked: undefined, hint: hint || ts.hint, tried: undefined, turn: undefined, redTries: undefined, ...(fresh ? { saved: undefined, restored: undefined, red: undefined } : {}), ...(tests ? { testsFree: true } : {}), ...(nored ? { redOff: true } : {}) });
     else if (action === "skip") Object.assign(ts, { status: "skipped", skippedAt: now() });
     else if (action === "unskip") Object.assign(ts, { status: "pending" });
     else throw new Error(`azione sconosciuta ${action}`);

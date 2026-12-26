@@ -24,6 +24,7 @@ export function buildPacket(plan, todoId) {
     allowedFiles: t.allowedFiles ?? [],
     read: t.read ?? [],
     doneWhen: t.doneWhen ?? [],
+    ...(t.redFirst ? { redFirst: t.redFirst } : {}),
     model: t.model,
     ...(plan.cases && refs.has(plan.cases.id) ? { cases: plan.cases } : {}), ...(plan.roles && refs.has(plan.roles.id) ? { roles: plan.roles } : {}),
   };
@@ -40,6 +41,7 @@ export function stepText(packet) {
   if (refs.length) L.push(`Follows: ${refs.join(", ")}`);
   L.push(`Edit only: ${packet.allowedFiles.join(", ")}`);
   if (packet.read.length) L.push(`Start from: ${packet.read.join(", ")}`);
+  if (packet.redFirst) L.push("It is a bug: first call plan_report with ONLY the test that shows it (it must fail today), then correct the code.");
   if (packet.doneWhen.length) L.push(`Checked by: ${packet.doneWhen.map((d) => d.label ?? d.run).join(" · ")}`);
   return L.join("\n");
 }
@@ -95,6 +97,7 @@ export function retryPrompt(failure, hint) {
 export function failuresText({ list, passed = [], left = [] }, { room = 4200, head = true } = {}) {
   const max = Math.max(900, Math.floor(room / list.length)), L = head ? [`Checks failed: ${list.map((x) => x.label).join(", ")}.${passed.length ? ` Passed: ${passed.join(", ")}.` : ""}${left.length ? ` Not run yet: ${left.join(", ")}.` : ""} Fix everything below together, then call plan_report again for the same todo.`] : [];
   for (const x of list) L.push(`${list.length > 1 || !head ? `${x.label}${x.clean?.rest != null ? ` · \`${clip(x.command, 160)}\`` : ""}\n` : x.clean?.rest != null ? `Command: \`${clip(x.command, 160)}\`\n` : ""}${x.clean?.late ? `Stopped after ${Math.round(x.clean.late / 60)} minutes without an end.\n` : ""}\`\`\`\n${errorsText(x.clean, { lang: "en", max }) || x.excerpt || `(no output, exit code ${x.exit})`}\n\`\`\``);
+  if (list.some((x) => x.tool === "tests")) L.push("A test is never made easier to get a green check: put back what was there and correct the code. If the plan really asks for this behaviour to go away, report the todo \"blocked\" and say which test and why: the user decides.");
   if (list.some((x) => looksLikePc(x.clean))) L.push(`This looks like the PC (a service that is not running, a download), not your code. If your change has nothing to do with it do not work around it: report the todo "blocked" and say what is missing.`);
   return L;
 }

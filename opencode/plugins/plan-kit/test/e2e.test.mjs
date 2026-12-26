@@ -1328,4 +1328,5 @@ await import("./page.test.mjs");
 await import("./pr.test.mjs");
 await import("./domain.test.mjs");
 await import("./checks.test.mjs");
+await import("./habits.test.mjs");
 console.log("TUTTO OK");

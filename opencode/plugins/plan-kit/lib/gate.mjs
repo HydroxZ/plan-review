@@ -10,6 +10,7 @@ import { changedFiles, modulesOf } from "./git.mjs";
 import { clip, matchesAny } from "./util.mjs";
 import { approvedRules, runSemgrep, semgrepReady } from "./rules.mjs";
 import { runChecks } from "./runner.mjs";
+import { easierJob } from "./easier.mjs";
 
 const q = (list) => list.map((f) => `"${f}"`).join(" ");
 
@@ -49,7 +50,8 @@ function failure(kind, res) {
 
 // mine(files): of the files changed in the repo, those that belong to this todo (the user may be working there too).
 // extra: files the checks themselves wrote (reports, generated code): never part of the commit, unless the todo may write them.
-export async function runGate({ plan, todo, dir, root, mode = "commit", mine = (l) => l, onLog = () => {}, onCheck = () => {}, onStat, signal, patience, allowEmpty = false }) {
+// tests: { free, hard, base } see easier.mjs; free: the user said the tests may change · red: the check of the test that showed the bug (proof.mjs)
+export async function runGate({ plan, todo, dir, root, tests = {}, red, mode = "commit", mine = (l) => l, onLog = () => {}, onCheck = () => {}, onStat, signal, patience, allowEmpty = false }) {
   const start = await changedFiles(dir, { mode });
   const files = mine(start);
   const outside = files.filter((f) => !matchesAny(f, todo.allowedFiles));
@@ -72,17 +74,19 @@ export async function runGate({ plan, todo, dir, root, mode = "commit", mine = (
     const { command, skipped } = fillCommand(step.run, values), label = step.label ?? step.run;
     if (skipped) onLog(`gate · ${label}: saltato, nessun file per {${skipped}}`); else jobs.push({ label, command, timeoutMs: (step.timeoutSec ?? 900) * 1000 });
   }
+  if (red && files.length) { const { command, skipped } = fillCommand(red.run, values); if (!skipped && !jobs.some((j) => j.command === command)) jobs.push({ label: red.label ?? "Il test del bug", command, timeoutMs: 900_000 }); }
+  let easy = []; if (files.length && !tests.free) jobs.push(easierJob(dir, files, mode, { ...tests, onFound: (l) => { easy = l; } }));
   const rules = approvedRules(plan, "semgrep", todo.repo);
   if (rules.length && files.length) {
     if (!(await semgrepReady())) onLog("gate · regole Semgrep saltate: semgrep non installato");
     else jobs.push({ label: "regole di dominio", tool: "semgrep", command: "semgrep (regole approvate)", run: (stop) => runSemgrep(rules, dir, files.filter((f) => fs.existsSync(path.join(dir, f))), { signal: stop }) });
   }
   const res = await runChecks(jobs, { dir, root, files, allowed: todo.allowedFiles, signal, patience, onLog: (l) => onLog(`gate · ${l}`), onCheck, onStat });
-  if (!res.ok) { onLog(`gate ✗ ${res.failed.map((x) => x.label).join(", ") || "interrotto"}`); return { ok: false, files, failure: res.failed.length ? failure(res.failed.every((x) => x.tool === "semgrep") ? "rules" : "command", res) : { kind: "error", excerpt: "Controlli interrotti" } }; }
+  if (!res.ok) { onLog(`gate ✗ ${res.failed.map((x) => x.label).join(", ") || "interrotto"}`); return { ok: false, files, failure: res.failed.length ? failure(res.failed.every((x) => x.tool === "semgrep") ? "rules" : res.failed.every((x) => x.tool === "tests") ? "tests" : "command", res) : { kind: "error", excerpt: "Controlli interrotti" } }; }
   onLog("gate ✓");
   const made = (await changedFiles(dir, { mode })).filter((f) => !start.includes(f));
   const wanted = made.filter((f) => matchesAny(f, todo.allowedFiles));
-  return { ok: true, files: [...files, ...wanted], extra: made.filter((f) => !wanted.includes(f)), ran: res.passed, empty: files.length === 0 };
+  return { ok: true, files: [...files, ...wanted], extra: made.filter((f) => !wanted.includes(f)), ran: res.passed, quiet: easy.filter((x) => x.how === "mute"), empty: files.length === 0 };
 }
 
 // Heavier checks once per repo at the end (full build, all tests): plan.finalChecks[repo].

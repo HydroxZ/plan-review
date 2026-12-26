@@ -364,6 +364,16 @@ export default {
           await waitFor(job.sid); await new Promise((x) => setTimeout(x, 120)); answer = text(); status = job.stopped ? "stopped" : answer ? "done" : "failed";
         } finally { clearTimeout(live.timer); prJobs.delete(`${key}|${cid}`); K.endAskPr(root, key, cid, { text: answer, status }); K.bus.emit("note", { id: key, comment: cid, text: answer, status }); }
       },
+      // The same note in more than one review: the agent writes the rule, code proves it before it is saved
+      async rule({ key, nid }) {
+        const k = `${key}|regola`; if (prJobs.has(k)) return; const r = K.loadPr(root, key), n = r?.notes.find((x) => x.id === nid), rep = r && K.repeatsOf(root, key, r).find((x) => x.note === nid); if (!n || !rep) throw new Error("Questa nota c'è in una PR sola");
+        const job = { sid: null, stopped: false }; prJobs.set(k, job); K.setRuling(root, key, { note: nid, seen: rep.seen }); K.startFeed(root, key, "regola"); let error;
+        try {
+          job.sid = await openSession({ agent: "plan-reviewer", title: `Regola · ${K.clip(n.title, 50)}`, cwd: prDir(key), model: opts.models.reviewer ?? opts.models.checker, prompt: await K.rulePrompt(K.prHome(root, key) ?? prDir(key), r, n, rep.seen), info: { planId: key, kind: "review", target: key, feed: feedFor({ id: key, key: () => "regola", dir: prDir(key) }) } });
+          if (job.stopped) await ctx.session.interrupt({ sessionID: job.sid }).catch(() => {}); await waitFor(job.sid);
+          if (!job.stopped && !K.loadPrRules(root).some((x) => x.seen.some((s) => s.note === nid))) error = "Non sono riuscito a scrivere una regola che trovi l'errore";
+        } catch (e) { error = e.message; } finally { prJobs.delete(k); K.setRuling(root, key, error ? { note: nid, seen: [], error } : null); }
+      },
       async stop({ key }) { for (const [k, job] of prJobs) if (k === key || k.startsWith(`${key}|`)) { job.stopped = true; if (job.sid) await ctx.session.interrupt({ sessionID: job.sid }).catch(() => {}); } },
     };
 
@@ -575,6 +585,9 @@ export default {
           criteria: { type: "array", items: { type: "object", properties: { text: { type: "string" }, status: { type: "string", enum: ["ok", "missing", "unclear"] }, note: { type: "string" }, ...PLACE }, required: ["text", "status"] } },
           notes: { type: "array", items: { type: "object", properties: { kind: { type: "string", enum: ["fix", "ask", "idea"] }, title: { type: "string" }, text: { type: "string" }, comment: { type: "string" }, ...PLACE }, required: ["kind", "title", "text", "comment"] } },
           fixed: { type: "array", items: { type: "string" } },
+          holds: { type: "object", description: "The one fact the change is safe because of. file and line: the line that shows it, anywhere in the pull request's version; leave them out if you could not find one", properties: { fact: { type: "string" }, file: { type: "string" }, line: { type: "number" }, note: { type: "string", description: "When there is no line: how to check it" } }, required: ["fact"] },
+          cleared: { type: "array", description: "Risks you checked and that are fine, a few words each, at most 5", items: { type: "string" } },
+          rule: { type: "object", description: "Only when the user asks for a rule", properties: { title: { type: "string" }, config: { type: "string" }, good: { type: "string" }, impossible: { type: "string" } }, required: ["title"] },
         }, ["summary", "notes"],
         (input, context) => K.saveReview(root, prOf(context), input));
 
@@ -644,6 +657,7 @@ export default {
           findings: { type: "array", items: { type: "object", properties: { text: { type: "string" }, file: { type: "string" }, severity: { type: "string" } } } },
           edits: { type: "array", description: "Workers: all the changes of the todo, written before the checks run. { file, old, new } replaces a text found once (all: true for every place) · { file, after | before, add } puts lines next to a line found once · { file, text } a new file · { file, imports: [\"a.b.C\"] } for Java · { file, remove: true }", items: { type: "object", properties: { file: { type: "string" }, old: { type: "string" }, new: { type: "string" }, all: { type: "boolean" }, after: { type: "string" }, before: { type: "string" }, add: { type: "string" }, text: { type: "string" }, imports: { type: "array", items: { type: "string" } }, remove: { type: "boolean" } }, required: ["file"] } },
           take: { type: "string", description: "Workers: the ready lines to write, when the todo gives them: \"all\" or \"1-6,9\"" },
+          premise: { type: "object", description: "Workers, only when asked after two tries stopped by the same reason: what both took for granted, and what you found when you checked it", properties: { assumed: { type: "string" }, found: { type: "string" } } },
           contractChange: { type: "object", properties: { contract: { type: "string" }, body: { type: "string" }, reason: { type: "string" } } },
         }, ["status", "summary"],
         async (input, context) => {

@@ -200,8 +200,8 @@ export function startServer({ root, port = 7420, token = randomBytes(12).toStrin
             if (!p || p.status !== "open") return json(res, 404, { error: "proposta non aperta" });
             patchPlan(root, id, p.ops, { by: p.source ?? "agent", byUser: true, reason: `proposta: ${p.title}` });
             closeProposal(root, id, p.id, "applied");
-          } else if (!["retry", "resume", "fresh", "skip", "run"].includes(body.choice)) return json(res, 400, { error: "scelta sconosciuta" });
-          if (body.choice !== "run") todoAction(root, id, tid, body.choice === "skip" ? "skip" : "retry", { hint: body.hint, fresh: body.choice === "fresh" });
+          } else if (!["retry", "resume", "fresh", "skip", "run", "tests", "nored"].includes(body.choice)) return json(res, 400, { error: "scelta sconosciuta" });
+          if (body.choice !== "run") todoAction(root, id, tid, body.choice === "skip" ? "skip" : "retry", { hint: body.hint, fresh: body.choice === "fresh", tests: body.choice === "tests", nored: body.choice === "nored" });
           writeStatic(root, id);
           return json(res, 200, { running: resume(id) });
         }

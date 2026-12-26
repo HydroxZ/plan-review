@@ -2,6 +2,7 @@
 import { commandProblem } from "./safety.mjs";
 import { dataProblems } from "./dml.mjs";
 import { lookProblems, gridProblems } from "./look.mjs";
+import { redCheck } from "./proof.mjs";
 const COLLECTIONS = ["acceptance", "constraints", "decisions", "contracts", "todos", "tests", "rules", "assumptions", "evidence", "questions", "data", "extracts"];
 
 export function validatePlan(plan) {
@@ -59,9 +60,11 @@ export function validatePlan(plan) {
     if (!t.allowedFiles?.length) err(`${p}/allowedFiles`, "serve almeno un glob: è il perimetro dell'agente");
     if (!t.doneWhen?.length) warn(`${p}/doneWhen`, "senza comandi il controllo automatico non verifica nulla");
     for (const d of t.doneWhen ?? []) if (!d.run) err(`${p}/doneWhen`, "ogni voce vuole { run, label? }");
+    if (t.redFirst && !redCheck(t)) err(`${p}/redFirst`, "serve un comando che lancia test in doneWhen, oppure { run }");
     for (const r of t.refs ?? []) if (!exists(r)) err(`${p}/refs`, `riferimento sconosciuto ${r}`);
     for (const r of t.dependsOn ?? []) if (!todos.some((x) => x.id === r)) err(`${p}/dependsOn`, `voce sconosciuta ${r}`);
   }
+  if (plan.look?.kind === "errore" && todos.length && !todos.some((t) => t.redFirst)) warn("todos", "corregge un errore ma nessun passo lo mostra prima con un test: redFirst, oppure di' nel why perché non conviene");
   const cycle = findCycle(todos);
   if (cycle) err("todos", `dipendenze circolari: ${cycle.join(" → ")}`);
 
@@ -98,6 +101,7 @@ export function validatePlan(plan) {
 export function planCommands(plan) {
   return [
     ...(plan.todos ?? []).flatMap((t) => (t.doneWhen ?? []).map((d) => ({ path: `todos/${t.id}/doneWhen`, repo: t.repo, run: d.run }))),
+    ...(plan.todos ?? []).filter((t) => t.redFirst?.run).map((t) => ({ path: `todos/${t.id}/redFirst`, repo: t.repo, run: t.redFirst.run })),
     ...Object.entries(plan.finalChecks ?? {}).flatMap(([repo, l]) => (l ?? []).map((d) => ({ path: `finalChecks/${repo}`, repo, run: d.run }))),
     ...(plan.tests ?? []).map((t) => ({ path: `tests/${t.id}/run`, repo: t.repo, run: t.run })),
     ...(plan.evidence ?? []).filter((e) => e.type === "cmd").map((e) => ({ path: `evidence/${e.id}/run`, repo: e.repo, run: e.run })),

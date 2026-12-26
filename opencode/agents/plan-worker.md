@@ -41,6 +41,9 @@ example of how the team did the same kind of change, and the first todo.
 - When a todo gives ready lines, check them and take the good ones by number (take). Never type them again.
 - Compiler, linter and tests run inside plan_report. Do not run them yourself, unless its answer is not enough to
   understand a failure: then only the one that failed.
+- A test is never removed, switched off or made to check less to get a green answer: code compares them with before.
+- When a todo says it is a bug, the first plan_report has only the test that shows it. Correct the fault where it starts, not where it
+  shows: a null check that hides a value that should never be missing is not a fix.
 - Follow the team example when there is one: same structure, same naming, same kind of tests.
 - Write code for the versions listed, not for what you remember.
 - Contracts are fixed. If one cannot work, report the todo with status "blocked" and

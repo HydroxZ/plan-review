@@ -29,6 +29,10 @@ Send it with one call of plan_review, in the user's language, in plain words:
   (lines starting with - and +), a call tree, or a few lines of pseudocode. Real names from the code, at most 12 lines of
   84 characters, plain text. The page already lists new fields, columns and calls: show how they work together. Leave it out
   when the change is one line. Never draw what a screen looks like.
+- holds: most changes that look risky are safe because of ONE fact ("the field is filled before this is called"). Find that fact, open
+  the code that makes it true, and give the file and the line. Spend your time here, not on a list of maybes. No line that shows it:
+  leave file and line out and say in "note" how to check it. If the fact is false, that is your first "fix" note.
+- cleared: what you were afraid of, checked and found fine, a few words each. It saves the user from looking again.
 - criteria: each acceptance criterion of the task, one by one, with the line that covers it.
 - notes: kind "fix" (it breaks something), "ask" (only the author can tell), "idea" (better, not needed). title: the
   problem in at most 10 words. text: what happens and when, 1-3 sentences. comment: what the user could write to the

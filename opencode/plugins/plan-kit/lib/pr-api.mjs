@@ -1,11 +1,13 @@
 // The pages of the pull requests and the actions behind their buttons (server.mjs). None of them writes on Azure.
 //   GET  /prs · /prs/<key>                      the pages
 //   GET  /api/prs · /api/prs/<key>/data|code|activity/<feed>
-//   POST /api/prs/find · /api/prs/<key>/refresh|read|stop|ask|note|seen|open
+//   POST /api/prs/find · /api/prs/<key>/refresh|read|stop|ask|note|seen|open|rule
 import { loadFeed } from "./activity.mjs";
 import { openInIdea } from "./editor.mjs";
 import { prsHtml, prHtml } from "./render.mjs";
 import { findRepos } from "./stack.mjs";
+import { bus } from "./store.mjs";
+import { setPrRule } from "./repeats.mjs";
 import { addNote, askPr, findPrKey, isPrKey, listPrs, loadPr, prCode, prView, readPr, seenFile, setNote, settlePrs } from "./pr.mjs";
 
 export function prApi({ root, live, agent, azureClient, background, json, html, readBody, ideaPath, blast }) {
@@ -36,6 +38,7 @@ export function prApi({ root, live, agent, azureClient, background, json, html, 
       case "open": await openInIdea(root, { ...body, repo: loadPr(root, key)?.repo }, { ideaPath, repos: findRepos(root) }); return ok();
       case "read": if (!agent?.pr) return json(res, 501, { error: needs }), true; await read(key); background(agent.pr.read({ key, only: body.only })); return ok({ ok: true }, 202);
       case "ask": { if (!agent?.pr) return json(res, 501, { error: needs }), true; const c = askPr(root, key, body); background(agent.pr.ask({ key, cid: c.id })); return ok({ id: c.id }); }
+      case "rule": if (rest[2]) { setPrRule(root, rest[2], body.status); bus.emit("change", { id: key }); return ok(); } if (!agent?.pr) return json(res, 501, { error: needs }), true; background(agent.pr.rule({ key, nid: String(body.note ?? "") })); return ok({ ok: true }, 202);
       case "stop": await agent?.pr?.stop({ key }); return ok();
       default: return json(res, 404, { error: "azione sconosciuta" }), true;
     }
