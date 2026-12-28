@@ -55,7 +55,7 @@ export async function prRepos(root) {
   return out;
 }
 const repoOf = (repos, key) => { const m = key.match(KEY), x = m && Object.values(repos).find((r) => slug(r.name) === m[1]); return x ? { ...x, id: Number(m[2]) } : null; };
-const whyAzure = (e) => (/TF401180|pull request was not found/i.test(e ?? "") ? "Azure non trova questa PR nel repo: controlla il numero" : /login|autentic|authenti|\b40[13]\b|unauthor/i.test(e ?? "") ? "Azure non mi fa entrare: controlla l'accesso del server MCP (o «az login») e riprova" : `Azure non risponde: ${clip(e, 160)}`);
+const whyAzure = (e, mcp) => (/^risposta non leggibile/.test(e ?? "") ? "L'MCP di Azure ha risposto, ma plan-kit non riesce a leggere la risposta: aggiorna plan-kit" : /TF401180|pull request was not found/i.test(e ?? "") ? "Azure non trova questa PR nel repo: controlla il numero" : /login|autentic|authenti|\b40[13]\b|unauthor/i.test(e ?? "") ? "Azure non mi fa entrare: controlla l'accesso del server MCP (o «az login») e riprova" : `${mcp ? "L'MCP di Azure" : "Azure"} non risponde: ${clip(e, 160)}`);
 const NO_AZURE = "Per leggere le PR mi serve Azure DevOps: apri opencode con il suo server MCP, oppure fai «az login»";
 
 // ---------- the list
@@ -77,7 +77,7 @@ export async function listPrs(root, client) {
   ]);
   const me = new Set(mails.filter(Boolean)), list = [];
   for (const { r, a } of lists) {
-    if (!a.ok) { errors.push(`${names[r.name] ?? r.name}: ${whyAzure(a.error)}`); continue; }
+    if (!a.ok) { errors.push(`${names[r.name] ?? r.name}: ${whyAzure(a.error, client.kind === "mcp")}`); continue; }
     for (const p of a.data.filter(Boolean)) {
       const key = prKey(r.name, p.id), was = loadPr(root, key), rev = p.reviewers.find((x) => me.has(x.mail)), own = mine.has(at(r.cfg, p.id)) || me.has(p.mail);
       const open = (was?.notes ?? []).filter((n) => n.status === "open" && !n.gone).length;
@@ -144,14 +144,14 @@ export async function prCode(root, key, name, { full = false } = {}) {
 // ---------- everything about one PR. One reading at a time; the page follows it.
 export function readPr(root, key, { client, force = false, blast = true } = {}) {
   const m = mem(root, key); if (m.job) return m.job; if (!force && (m.files || m.error) && Date.now() - m.at < 60_000) return Promise.resolve();
-  m.error = null; m.phase = "azure";
+  m.error = null; m.phase = client?.kind === "mcp" ? "mcp" : "azure";
   return m.job = load(root, key, m, client, blast).catch((e) => { m.error = e.message; m.at = Date.now(); }).finally(() => { m.job = null; m.phase = null; told(key); });
 }
 const TICKET = (pr) => pr.workItems?.[0] ?? (Number([pr.title, pr.branch, pr.description].join("\n").match(/(?:AB)?#(\d{2,7})\b|(?:^|\/)(\d{3,7})(?=[-_])/m)?.slice(1).find(Boolean)) || null);
 async function load(root, key, m, getClient, blast) {
   const go = (phase) => { m.phase = phase; told(key); }, x = repoOf(await prRepos(root), key); if (!x) throw new Error("Il repo di questa PR non è in questa cartella");
   told(key); const client = await getClient?.(), had = loadPr(root, key); let pr = had?.pr; m.dir = x.dir; m.warn = null;
-  if (client?.prInfo && x.cfg) { const r = await client.prInfo(x.cfg, x.id); if (r.ok) pr = r.data; else if (!pr) throw new Error(whyAzure(r.error)); else m.warn = `${whyAzure(r.error)}. Ti mostro quello che avevo.`; }
+  if (client?.prInfo && x.cfg) { const r = await client.prInfo(x.cfg, x.id); if (r.ok) pr = r.data; else if (!pr) throw new Error(whyAzure(r.error, client.kind === "mcp")); else m.warn = `${whyAzure(r.error, client.kind === "mcp")}. Ti mostro quello che avevo.`; }
   if (!pr) throw new Error(x.cfg ? NO_AZURE : `Il repo «${x.name}» non è su Azure DevOps`);
   const n = TICKET(pr), quiet = (p) => Promise.resolve(p).catch(() => null);
   const more = client && x.cfg ? Promise.all([quiet(client.prTalk?.(x.cfg, x.id)).then((r) => { if (r?.ok) m.talk = r.data; }), n ? quiet(client.workItem(x.cfg, n)).then((r) => { m.links = r?.ok ? { prs: r.data.prs ?? [], parent: r.data.parent } : null; m.task = r?.ok && r.data.title ? { id: r.data.id, title: r.data.title, type: r.data.type, state: r.data.state, url: r.data.url, acceptance: clip(r.data.acceptance, 4000), description: clip(r.data.descriptionFull, 2000) } : null; }) : null]) : null;

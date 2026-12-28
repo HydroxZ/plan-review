@@ -26,7 +26,7 @@ const noteActs = (n, keys) => [h("button", { type: "button", class: "sm" + (keys
   D.agents ? h("button", { type: "button", class: "open", style: "margin-left:4px", onclick: () => { pv.at = { note: n.id, file: n.file, line: n.line, code: n.code, name: n.title }; ui.wide = false; render(); writeBox.area.focus(); } }, "Chiedi") : null];
 
 // ---------- the conversation
-const PHASE = { azure: "Chiedo ad Azure di questa PR…", git: "Scarico il codice, senza toccare la tua cartella…", look: "Guardo cosa cambia…" };
+const PHASE = { mcp: "Chiedo all'MCP di Azure che hai in opencode…", azure: "Chiedo ad Azure di questa PR…", git: "Scarico il codice, senza toccare la tua cartella…", look: "Guardo cosa cambia…" };
 function prWords() {
   const f = filesNow(), real = f.filter(worthIt), mech = f.filter((x) => x.group === "mech").length, add = real.reduce((n, x) => n + x.add, 0), del = real.reduce((n, x) => n + x.del, 0);
   return h("div", { class: "pills" }, h("span", { class: "pill" }, icon("file", { size: 13 }), real.length ? `${real.length} da leggere` : "Niente da leggere con attenzione"), real.length ? h("span", { class: "pill" }, squares(add, del), h("span", { class: "ok" }, `+${num1(add)}`), del ? h("span", { class: "bad" }, `−${num1(del)}`) : null) : null, mech ? h("span", { class: "pill", title: "Cambiano solo nomi, import, commenti o spazi" }, icon("eye", { size: 13 }), `${mech} da saltare`) : null);

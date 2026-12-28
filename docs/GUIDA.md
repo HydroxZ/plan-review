@@ -257,7 +257,8 @@ dizionario, il glossario del team e i vostri file di traduzione. Ogni caso dice 
   le vostre scelte passate (*"obbligatorio solo da ora 5/6"*): è un suggerimento, non una risposta automatica.
 - **Per `team.json`.** I commenti di review che tornano spesso sono regole non scritte: il bootstrap li propone.
 
-**Da dove arrivano i dati di Azure.** Se in opencode c'è il server MCP Azure DevOps, plan-kit chiama i suoi
+**Da dove arrivano i dati di Azure.** Dallo stesso server MCP che hai in opencode, con il tuo accesso. La chiamata la fa il codice
+di plan-kit, non l'agente: per questo in chat non la vedi, e non consuma token. Se in opencode c'è il server MCP Azure DevOps, plan-kit chiama i suoi
 strumenti dall'interno dei propri: le risposte arrivano al codice del plugin e **non passano dal modello**.
 Riconosce i nomi attuali del server Microsoft (`repo_pull_request`, `repo_pull_request_thread`,
 `wit_work_item`, `search_workitem`) e quelli delle versioni precedenti (`repo_list_pull_requests_by_repo_or_project`,
