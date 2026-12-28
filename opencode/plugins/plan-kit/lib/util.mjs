@@ -105,6 +105,11 @@ export function globsOverlap(a = [], b = []) {
   }));
 }
 
+// Bytes to text, piece by piece. Many tools on Windows (az, Maven, npm) do not write UTF-8 but the PC's own letters: what is not UTF-8 is read that way.
+export function reader() {
+  let utf = new TextDecoder("utf-8", { fatal: true }), old = null;
+  return (b) => { if (old) return old.decode(b, { stream: true }); try { return utf.decode(b, { stream: true }); } catch { old = new TextDecoder("windows-1252"); return old.decode(b, { stream: true }); } };
+}
 // Runs a command line through the shell. Never throws on a non-zero exit.
 export function sh(command, { cwd, timeoutMs = 10 * 60_000, env, signal } = {}) {
   return new Promise((resolve) => {
@@ -115,7 +120,7 @@ export function sh(command, { cwd, timeoutMs = 10 * 60_000, env, signal } = {}) 
     const end = (r) => { if (ended) return; ended = true; clearTimeout(timer); signal?.removeEventListener?.("abort", kill); resolve({ ...r, ms: Date.now() - started }); };
     let out = "";
     const add = (d) => { out += d; if (out.length > 400_000) out = out.slice(-200_000); };
-    for (const s of [child.stdout, child.stderr]) { s.setEncoding("utf8"); s.on("data", add); } // a letter with an accent may arrive in two pieces
+    for (const s of [child.stdout, child.stderr]) { const read = reader(); s.on("data", (d) => add(read(d))); }
     // The whole tree: the shell alone would leave Maven or npm running, and us waiting for them.
     const kill = () => {
       try { if (win) spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true }).on("error", () => child.kill()); else process.kill(-child.pid, "SIGTERM"); } catch { try { child.kill(); } catch {} }

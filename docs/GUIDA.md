@@ -128,6 +128,16 @@ ricerca a metà la pagina lo dice: più preciso sei sull'orario, meno log deve l
 È una cosa a parte dai piani: parte solo se la chiedi, con `/plan pr` o con «Rivedi una PR aperta» nella prima pagina. **Su Azure si legge e
 basta**: i commenti li copi e li incolli tu.
 
+**Azure si chiama solo quando lo dici tu.** L'elenco e le PR già aperte restano sul tuo PC (`.plans/prs`, mai nel commit): riaprire la
+pagina, cambiare scheda o riavviare opencode non richiama nessuno. Le novità arrivano con «Aggiorna», in alto, che dice anche di quando
+sono i dati. Azure viene chiamato da solo soltanto la prima volta che apri l'elenco o una PR.
+
+**Lo stato lo cambi tu.** Premi la pillola dello stato, nella PR o nell'elenco: «Da guardare», «In corso», «Fatta». Vale solo in plan-kit, su
+Azure non cambia niente. Una PR «Fatta» torna fra le altre se arrivano commit nuovi. Se sembra che stia ancora leggendo, da lì la fermi.
+
+**La mappa** dice cosa succede in ogni file, prima con quello che vede il codice («aggiunge findBySap»), poi con le parole dell'agente. Le PR
+dello stesso task negli altri repo hanno titolo, autore, quanto sono grandi e se i campi sono uguali dalle due parti.
+
 L'elenco divide le PR in «Aspettano te», «Di altri» e «Le tue». Se apri una PR dall'elenco vedi subito il codice, senza usare token; l'agente la legge quando
 premi **«Leggila»**. Con `/plan pr 1234` comincia da solo.
 
@@ -495,7 +505,7 @@ opencode: senza, il commento si salva e la risposta la chiedi dopo.
 
 Finiti i passi si apre **Task e PR**. **Di base plan-kit su Azure legge soltanto**: ti dà tutto pronto, scrivi tu. Sono tre cose, nell'ordine:
 
-1. **Manda i branch su Azure.** Il comando da copiare per ogni repo. Quando torni sulla pagina, se il branch è arrivato lo segna da sola.
+1. **Manda i branch su Azure.** Il comando da copiare per ogni repo. Quando premi «Li ho mandati» controlla che siano arrivati.
 2. **Apri le PR.** Per ogni repo il titolo e la descrizione, ognuno con il suo «Copia»: cosa cambia, perché così, come è stato provato, cosa guardare in
    review, gli accordi tra backend e frontend. Ne vedi l'inizio, «Leggi tutto» lo apre; la copia prende sempre tutto. «Apri la pagina della PR» porta alla pagina di Azure con i due branch già scelti: incolli e crei tu.
 3. **Scrivi nel task.** Il commento da incollare e il link al task: cosa funziona, cosa avete deciso, dove si trova. Lo stato lo cambi tu.

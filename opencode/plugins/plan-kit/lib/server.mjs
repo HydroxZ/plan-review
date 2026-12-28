@@ -37,6 +37,7 @@ import { staleSketches } from "./sketch.mjs";
 import { momentOf } from "./journey.mjs";
 import { loadOutcome } from "./outcome.mjs";
 import { prApi } from "./pr-api.mjs";
+import { savedPrs } from "./pr.mjs";
 
 /**
  * agent (optional, given by the opencode plugin):
@@ -90,7 +91,7 @@ export function startServer({ root, port = 7420, token = randomBytes(12).toStrin
       const method = req.method;
 
       if (method === "GET" && parts.length === 0) {
-        return html(res, archiveHtml(await archive(root), { token, asks: agent?.asks?.() ?? [], agents: !!agent?.ask }));
+        return html(res, archiveHtml(await archive(root), { token, asks: agent?.asks?.() ?? [], openPrs: agent?.pr ? savedPrs(root) : null, agents: !!agent?.ask }));
       }
       if (method === "GET" && parts[0] === "plans" && parts[1]) {
         look(parts[1], 50);

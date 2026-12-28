@@ -5,8 +5,9 @@ import path from "node:path";
 
 export function git(cwd, args, { env, timeoutMs } = {}) {
   return new Promise((resolve) => {
-    const child = spawn("git", args, { cwd, ...(env && { env: { ...process.env, ...env } }), ...(timeoutMs && { timeout: timeoutMs }) });
+    const child = spawn("git", args, { cwd, windowsHide: true, ...(env && { env: { ...process.env, ...env } }), ...(timeoutMs && { timeout: timeoutMs }) });
     let out = "", err = "";
+    for (const s of [child.stdout, child.stderr]) s.setEncoding("utf8"); // a letter with an accent may arrive in two pieces
     child.stdout.on("data", (d) => (out += d));
     child.stderr.on("data", (d) => (err += d));
     child.on("error", (e) => resolve({ code: 127, out: "", err: e.message }));
@@ -18,7 +19,7 @@ export function git(cwd, args, { env, timeoutMs } = {}) {
 export function filesAt(cwd, ref, files, { timeoutMs = 60_000 } = {}) {
   return new Promise((resolve) => {
     const out = new Map(), list = files.filter((f) => !/[\n\0]/.test(f)); if (!list.length) return resolve(out);
-    const child = spawn("git", ["cat-file", "--batch"], { cwd, timeout: timeoutMs }), parts = []; child.stdout.on("data", (d) => parts.push(d)); child.stderr.resume(); child.stdin.on("error", () => {}); child.on("error", () => resolve(out));
+    const child = spawn("git", ["cat-file", "--batch"], { cwd, windowsHide: true, timeout: timeoutMs }), parts = []; child.stdout.on("data", (d) => parts.push(d)); child.stderr.resume(); child.stdin.on("error", () => {}); child.on("error", () => resolve(out));
     child.on("close", () => {
       const buf = Buffer.concat(parts); let p = 0;
       for (const f of list) { const e = buf.indexOf(10, p); if (e < 0) break; const m = buf.toString("utf8", p, e).match(/ (\w+) (\d+)$/); p = e + 1; if (!m || m[1] === "missing") continue; const n = Number(m[2]); if (m[1] === "blob") out.set(f, buf.toString("utf8", p, p + n)); p += n + 1; }

@@ -17,7 +17,7 @@ export async function aside(file, name, args, { onProgress = () => {}, timeoutMs
     const child = spawn(bin, ["--max-old-space-size=2048", fileURLToPath(import.meta.url), file, name], { windowsHide: true, stdio: ["pipe", "pipe", "pipe"], cwd: HERE }); let buf = "", err = "", out, failed = null;
     const timer = setTimeout(() => { failed = "tempo scaduto"; child.kill("SIGKILL"); }, timeoutMs); timer.unref?.();
     child.stdout.setEncoding("utf8"); child.stderr.setEncoding("utf8"); child.stdin.on("error", () => {}); child.stdin.end(JSON.stringify(args));
-    child.stdout.on("data", (d) => { buf += d; for (let i; (i = buf.indexOf("\n")) >= 0;) { const l = buf.slice(0, i); buf = buf.slice(i + 1); try { const m = JSON.parse(l); if ("progress" in m) onProgress(m.progress); else if ("result" in m) out = m; else if (m.error) failed = m.error; } catch { /* not ours */ } } });
+    child.stdout.setEncoding("utf8"); child.stdout.on("data", (d) => { buf += d; for (let i; (i = buf.indexOf("\n")) >= 0;) { const l = buf.slice(0, i); buf = buf.slice(i + 1); try { const m = JSON.parse(l); if ("progress" in m) onProgress(m.progress); else if ("result" in m) out = m; else if (m.error) failed = m.error; } catch { /* not ours */ } } });
     child.stderr.on("data", (d) => { err = (err + d).slice(-1500); });
     child.on("error", (e) => { clearTimeout(timer); reject(e); });
     child.on("close", (code) => { clearTimeout(timer); if (out) resolve(out.result); else reject(new Error(failed ?? `si è fermato (${code}) ${err.split("\n").at(-2) ?? ""}`.trim())); });

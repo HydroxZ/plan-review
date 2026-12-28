@@ -23,7 +23,7 @@ async function work(root, what, timeoutMs, job) {
     let buf = "", err = "", out = null, failed = null;
     const timer = setTimeout(() => { failed = "tempo scaduto"; child.kill("SIGKILL"); }, timeoutMs + 15_000);
     child.stdout.setEncoding("utf8"); child.stderr.setEncoding("utf8");
-    child.stdout.on("data", (d) => { buf += d; for (let i; (i = buf.indexOf("\n")) >= 0;) { const l = buf.slice(0, i); buf = buf.slice(i + 1); try { const m = JSON.parse(l); if (m.progress) onProgress(m.progress); else if (m.result) out = m.result; else if (m.error) failed = m.error; } catch { /* not ours */ } } });
+    child.stdout.setEncoding("utf8"); child.stdout.on("data", (d) => { buf += d; for (let i; (i = buf.indexOf("\n")) >= 0;) { const l = buf.slice(0, i); buf = buf.slice(i + 1); try { const m = JSON.parse(l); if (m.progress) onProgress(m.progress); else if (m.result) out = m.result; else if (m.error) failed = m.error; } catch { /* not ours */ } } });
     child.stderr.on("data", (d) => { err = (err + d).slice(-2000); });
     child.on("error", (e) => { clearTimeout(timer); reject(e); });
     child.on("close", (code) => { clearTimeout(timer); if (out) resolve(typeof what === "string" ? loadBlast(root, what) : out); else reject(new Error(failed ?? (/heap/i.test(err) ? "memoria finita" : `si è fermato (${code})`))); });

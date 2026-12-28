@@ -39,8 +39,9 @@ const mem = (root, key) => { const k = `${path.resolve(root)}|${key}`; if (!MEM.
 export function updatePr(root, key, fn) {
   const cur = loadPr(root, key); if (!cur) throw new Error("Questa PR non è ancora aperta"); const out = fn(cur); writeJson(file(root, key), cur); told(key); return out;
 }
+function keepDir(root) { const dir = path.join(plansDir(root), "prs"), ignore = path.join(dir, ".gitignore"); fs.mkdirSync(dir, { recursive: true }); if (!fs.existsSync(ignore)) fs.writeFileSync(ignore, "*\n"); } // yours, not the team's
 function keep(root, key, data) {
-  const dir = path.join(plansDir(root), "prs"), ignore = path.join(dir, ".gitignore"); fs.mkdirSync(dir, { recursive: true }); if (!fs.existsSync(ignore)) fs.writeFileSync(ignore, "*\n"); // yours, not the team's
+  keepDir(root);
   writeJson(file(root, key), data);
 }
 
@@ -61,10 +62,19 @@ const NO_AZURE = "Per leggere le PR mi serve Azure DevOps: apri opencode con il 
 // ---------- the list
 // The open pull requests of every repo, as Azure gave them: kept three minutes, because every review looks here for those of the same task.
 const OPEN = (globalThis[Symbol.for("plan-kit.prs.open")] ??= new Map());
+// Without a client: the last ones known, from memory or from the disk.
 async function openOf(root, client, on, { again = false } = {}) {
-  const k = path.resolve(root), had = OPEN.get(k); if (!again && had && Date.now() - had.at < 180_000) return had.lists;
+  const k = path.resolve(root), had = OPEN.get(k); if (!again && had && (!client || Date.now() - had.at < 180_000)) return had.lists;
+  if (!client?.openPrs) { const open = readJson(listFile(root), null)?.open; return open ? on.map((r) => ({ r, a: { ok: !!open[r.name], data: open[r.name] ?? [] } })) : null; }
   const lists = Promise.all(on.map(async (r) => ({ r, a: await client.openPrs(r.cfg) }))); OPEN.set(k, { at: Date.now(), lists }); lists.then((l) => { if (l.some((x) => !x.a.ok)) OPEN.delete(k); }, () => OPEN.delete(k)); return lists;
 }
+const listFile = (root) => path.join(plansDir(root), "prs", "elenco.json");
+// What is yours in the row of the list: files seen, notes open, the state you gave. Read every time, the rest is what Azure said the last time.
+const markOf = (r, head) => (!r?.mark || (r.mark.state === "done" && head && r.mark.head && r.mark.head !== head) ? null : r.mark.state);
+const mineOf = (root, x) => { const was = loadPr(root, x.key); return { seen: Object.keys(was?.seen ?? {}).length, open: (was?.notes ?? []).filter((n) => n.status === "open" && !n.gone).length, read: was?.read?.status === "done", reading: was?.read?.status === "running", changed: !!(was?.head && x.sha && was.head !== x.sha), mark: markOf(was, x.sha ?? was?.head) }; };
+// The list as it was the last time: no call, no command. → null when nobody ever asked for it
+export function savedPrs(root) { const s = readJson(listFile(root), null); return s?.list ? { at: s.at, errors: s.errors ?? [], repos: s.repos, list: s.list.map((x) => ({ ...x, ...mineOf(root, x) })) } : null; }
+function saveList(root, data) { keepDir(root); writeJson(listFile(root), data); }
 export async function listPrs(root, client) {
   const repos = Object.values(await prRepos(root)), on = repos.filter((r) => r.cfg), errors = [], names = repoNames(root, { repos: Object.fromEntries(repos.map((r) => [r.name, r.rel])) });
   if (!client) throw new Error(NO_AZURE); if (!on.length) throw new Error("Nessuno dei repo in questa cartella è su Azure DevOps");
@@ -79,15 +89,15 @@ export async function listPrs(root, client) {
   for (const { r, a } of lists) {
     if (!a.ok) { errors.push(`${names[r.name] ?? r.name}: ${whyAzure(a.error, client.kind === "mcp")}`); continue; }
     for (const p of a.data.filter(Boolean)) {
-      const key = prKey(r.name, p.id), was = loadPr(root, key), rev = p.reviewers.find((x) => me.has(x.mail)), own = mine.has(at(r.cfg, p.id)) || me.has(p.mail);
-      const open = (was?.notes ?? []).filter((n) => n.status === "open" && !n.gone).length;
-      list.push({ key, id: p.id, repo: names[r.name] ?? r.name, title: p.title, by: p.by, created: p.created, branch: p.branch, target: p.target, draft: p.draft, url: p.url, group: own ? "mine" : (rev ? !rev.vote : asked.has(at(r.cfg, p.id))) ? "you" : "other",
-        seen: was ? Object.keys(was.seen ?? {}).length : 0, open, read: was?.read?.status === "done", reading: was?.read?.status === "running", changed: !!(was?.head && p.sha && was.head !== p.sha) });
+      const key = prKey(r.name, p.id), rev = p.reviewers.find((x) => me.has(x.mail)), own = mine.has(at(r.cfg, p.id)) || me.has(p.mail);
+      list.push({ key, id: p.id, name: r.name, sha: p.sha ?? undefined, repo: names[r.name] ?? r.name, title: p.title, by: p.by, created: p.created, branch: p.branch, target: p.target, draft: p.draft, url: p.url, group: own ? "mine" : (rev ? !rev.vote : asked.has(at(r.cfg, p.id))) ? "you" : "other" });
     }
   }
   if (!errors.length) tidy(root, on, new Set(list.map((x) => x.key))).catch(() => {});
   if (errors.length === on.length) throw new Error(errors[0].replace(/^[^:]+: /, ""));
-  return { list: list.sort((a, b) => String(b.created).localeCompare(String(a.created))), errors, repos: on.length };
+  const had = readJson(listFile(root), null), lost = new Set(lists.filter((l) => !l.a.ok).map((l) => l.r.name)), old = (had?.list ?? []).filter((x) => lost.has(x.name)); // a repo that did not answer keeps what it had
+  saveList(root, { at: now(), errors, repos: on.length, list: [...list, ...old].sort((a, b) => String(b.created).localeCompare(String(a.created))), open: { ...Object.fromEntries([...lost].filter((n) => had?.open?.[n]).map((n) => [n, had.open[n]])), ...Object.fromEntries(lists.filter((l) => l.a.ok).map(({ r, a }) => [r.name, a.data.filter(Boolean).map(slim)])) } });
+  return savedPrs(root);
 }
 // The code of the PRs that were closed long ago is let go: only plan-kit's own refs.
 async function tidy(root, repos, open) {
@@ -126,6 +136,8 @@ export async function fetchPr({ dir, remote, id }, pr, { timeoutMs = 120_000 } =
   const head = await sha(dir, REF(id, "new")), to = await sha(dir, REF(id, "base")), m = await git(dir, ["merge-base", to, head]);
   return { head, to, base: m.code === 0 ? m.out.split("\n")[0] : to, old };
 }
+// The code of another pull request, if it was already fetched
+async function hadPr(r, id) { const head = await sha(r.dir, REF(id, "new")), to = await sha(r.dir, REF(id, "base")); if (!head || !to) throw new Error("premi «Aggiorna» per confrontarla"); const m = await git(r.dir, ["merge-base", to, head]); return { head, to, base: m.code === 0 ? m.out.split("\n")[0] : to }; }
 const SAFE = ["-M", "--no-ext-diff", "--no-textconv"], both = (f) => [...new Set([f.from, f.path].filter(Boolean))].map((x) => `:(literal)${x}`);
 // Every file, also those too long to read here: → [{ path, from, kind, add, del, binary, blob }]
 async function filesOf(dir, a, b) {
@@ -142,36 +154,40 @@ export async function prCode(root, key, name, { full = false } = {}) {
 }
 
 // ---------- everything about one PR. One reading at a time; the page follows it.
+// Azure and the network are asked the first time and when the user presses «Aggiorna» (force), never because time passed or the page came back.
 export function readPr(root, key, { client, force = false, blast = true } = {}) {
-  const m = mem(root, key); if (m.job) return m.job; if (!force && (m.files || m.error) && Date.now() - m.at < 60_000) return Promise.resolve();
-  m.error = null; m.phase = client?.kind === "mcp" ? "mcp" : "azure";
-  return m.job = load(root, key, m, client, blast).catch((e) => { m.error = e.message; m.at = Date.now(); }).finally(() => { m.job = null; m.phase = null; told(key); });
+  const m = mem(root, key); if (m.job) return m.job; if (!force && (m.files || m.error)) return Promise.resolve();
+  m.error = null; m.phase = "look";
+  return m.job = load(root, key, m, client, blast, force).catch((e) => { if (m.files) m.warn = `${e.message}. Ti mostro quello che avevo.`; else m.error = e.message; m.at = Date.now(); }).finally(() => { m.job = null; m.phase = null; told(key); });
 }
 const TICKET = (pr) => pr.workItems?.[0] ?? (Number([pr.title, pr.branch, pr.description].join("\n").match(/(?:AB)?#(\d{2,7})\b|(?:^|\/)(\d{3,7})(?=[-_])/m)?.slice(1).find(Boolean)) || null);
-async function load(root, key, m, getClient, blast) {
+async function load(root, key, m, getClient, blast, force) {
   const go = (phase) => { m.phase = phase; told(key); }, x = repoOf(await prRepos(root), key); if (!x) throw new Error("Il repo di questa PR non è in questa cartella");
-  told(key); const client = await getClient?.(), had = loadPr(root, key); let pr = had?.pr; m.dir = x.dir; m.warn = null;
+  const had = loadPr(root, key), local = !force && !!(had?.pr && had.around && had.base && had.head && (await sha(x.dir, had.head)) && (await sha(x.dir, had.base))); // everything is already on this PC
+  const client = local ? null : await getClient?.(); let pr = had?.pr; m.dir = x.dir; m.warn = null; if (local) Object.assign(m, { talk: had.around.talk ?? [], task: had.around.task ?? null, links: had.around.links ?? null }); else go(client?.kind === "mcp" ? "mcp" : "azure");
   if (client?.prInfo && x.cfg) { const r = await client.prInfo(x.cfg, x.id); if (r.ok) pr = r.data; else if (!pr) throw new Error(whyAzure(r.error, client.kind === "mcp")); else m.warn = `${whyAzure(r.error, client.kind === "mcp")}. Ti mostro quello che avevo.`; }
   if (!pr) throw new Error(x.cfg ? NO_AZURE : `Il repo «${x.name}» non è su Azure DevOps`);
   const n = TICKET(pr), quiet = (p) => Promise.resolve(p).catch(() => null);
   const more = client && x.cfg ? Promise.all([quiet(client.prTalk?.(x.cfg, x.id)).then((r) => { if (r?.ok) m.talk = r.data; }), n ? quiet(client.workItem(x.cfg, n)).then((r) => { m.links = r?.ok ? { prs: r.data.prs ?? [], parent: r.data.parent } : null; m.task = r?.ok && r.data.title ? { id: r.data.id, title: r.data.title, type: r.data.type, state: r.data.state, url: r.data.url, acceptance: clip(r.data.acceptance, 4000), description: clip(r.data.descriptionFull, 2000) } : null; }) : null]) : null;
-  go("git"); const f = await fetchPr(x, pr), fresh = !had || had.head !== f.head || had.base !== f.base || !m.files; await more;
+  if (!local) go("git"); const f = local ? { head: had.head, base: had.base, to: (await sha(x.dir, REF(x.id, "base"))) ?? had.base } : await fetchPr(x, pr); await more;
   if (f.old && !m.warn) m.warn = "Non sono riuscito a scaricare le ultime modifiche: questa è la versione che era già sul tuo PC.";
   m.here = (await currentBranch(x.dir)) === pr.branch && (await git(x.dir, ["rev-parse", "HEAD"])).out === f.head; m.at = Date.now();
-  if (!fresh) { keep(root, key, { ...had, pr: slim(pr) }); return; }
   go("look"); if (had?.head !== f.head || had?.base !== f.base) m.code.clear();
   const part = await partOf(x, f, { rules: loadBusinessRules(root).filter((r) => r.status === "confirmed") }), { files, scope } = part, commits = await commitsOf(x.dir, f.base, f.head);
   const { facts, more: others } = await factsOf({ files, before: part.before, after: part.after, delta: part.delta });
   m.files = files; m.cut = part.cut; m.blast = null; m.uses = []; m.sisters = null; m.bugs ??= bugsIn(loadHistory(root), x.name); m.commits = commits;
   m.brief = { why: whyOf({ pr, task: m.task, commits }), facts, more: others, commits: commits.length, lessons: quietly(() => lessonsOf(root, { repo: x.name, pr, task: m.task, files })) ?? [], origin: m.brief?.head === f.head ? m.brief.origin : null, head: f.head };
   const mine = loadPr(root, key) ?? { repo: x.name, id: x.id, seen: {}, comments: [], notes: [] }; // the user may have written something in the meantime
-  keep(root, key, { ...mine, pr: slim(pr), base: f.base, head: f.head, at: now(), notes: merge(mine.notes, part.notes, files, "diff") });
+  if (!local) inList(root, key, { title: pr.title, sha: f.head, draft: pr.draft });
+  keep(root, key, { ...mine, pr: slim(pr), base: f.base, head: f.head, at: now(), asked: local ? had.asked : now(), around: local ? had.around : { talk: m.talk, task: m.task, links: m.links ?? null }, notes: merge(mine.notes, part.notes, files, "diff") });
   // The rest comes while the user already reads: where the branch starts, the pull requests of the same task, who uses what changes
   const still = () => loadPr(root, key)?.head === f.head;
   originOf(x, { head: f.head, to: f.to, branch: pr.branch, target: pr.target }).then((o) => { if (!still()) return; const n = originNote(o, pr.target); m.brief.origin = originWords(o, pr.target); updatePr(root, key, (r) => { r.notes = merge(r.notes, n ? [say(n.kind, n.title, n.text, null, null, "origine", n.comment)] : [], files, "origin"); }); }).catch(() => {});
   rulesOnPr(root, x.name, files, part.after).then((hits) => { if (still()) updatePr(root, key, (r) => { r.notes = merge(r.notes, hits.slice(0, 20).map((h) => say("ask", h.rule.title, "La vostra regola lo segnala: l'avevate già scritto in altre PR.", h.file, h.line, h.code, `${h.rule.title}: lo segnala la nostra regola «${h.rule.name}».`)), files, "rules"); }); }).catch(() => {});
-  m.searching = true; around(root, key, m, { x, pr, part: { ...part, repo: x.name, id: x.id }, client, blast, still }).catch(() => {}).finally(() => { m.searching = false; told(key); });
+  m.searching = true; around(root, key, m, { x, pr, part: { ...part, repo: x.name, id: x.id }, client, blast, still, local }).catch(() => {}).finally(() => { m.searching = false; told(key); });
 }
+// The row of the list follows what was just read, without asking for all of it
+function inList(root, key, more) { const s = readJson(listFile(root), null), i = s?.list?.findIndex((x) => x.key === key) ?? -1; if (i >= 0) { s.list[i] = { ...s.list[i], ...more }; writeJson(listFile(root), s); } }
 const quietly = (fn) => { try { return fn(); } catch { return null; } };
 // The code of one pull request, with what code can say of it alone
 async function partOf(x, f, { rules = [] } = {}) {
@@ -179,8 +195,14 @@ async function partOf(x, f, { rules = [] } = {}) {
   const text = await some(x.dir, ["diff", ...SAFE, f.base, f.head, "--", ".", ...long.map((y) => `:(exclude,literal)${y.path}`)]), lines = new Map(parseDiff(text.out, { max: 4000 }).map((y) => [y.path, y]));
   const full = files.map((y) => ({ ...y, lines: lines.get(y.path)?.lines, at: lines.get(y.path)?.at, more: lines.get(y.path)?.more || undefined })), read = full.filter((y) => y.lines && y.group !== "auto" && !y.binary);
   const [was, is] = await Promise.all([filesAt(x.dir, f.base, read.filter((y) => y.kind !== "new").map((y) => y.from ?? y.path)), filesAt(x.dir, f.head, read.filter((y) => y.kind !== "gone").map((y) => y.path))]), before = async (y) => was.get(y.from ?? y.path) ?? "", after = async (y) => is.get(y.path) ?? "";
-  weigh(full); for (const y of full) if (y.mech && y.group !== "auto") y.group = "mech"; const sorted = [...full].sort((a, b) => RANK.indexOf(a.group) - RANK.indexOf(b.group)), { notes, scope, delta } = await lookAtPr({ repo: x.name, files: sorted, before, after, rules }); notes.push(...softer(sorted, was, is));
+  for (const y of read) y.did = didOf(y); weigh(full); for (const y of full) if (y.mech && y.group !== "auto") y.group = "mech"; const sorted = [...full].sort((a, b) => RANK.indexOf(a.group) - RANK.indexOf(b.group)), { notes, scope, delta } = await lookAtPr({ repo: x.name, files: sorted, before, after, rules }); notes.push(...softer(sorted, was, is));
   return { files: sorted, cut: text.cut, before, after, notes, scope, delta, head: f.head, base: f.base };
+}
+// What a file does now that it did not, or no longer does: the names of the functions that come and go
+const DECL = [/\bfunction\*?\s+(\w+)/, /\b(?:const|let)\s+(\w+)\s*(?::[^=]+)?=\s*(?:async\s*)?(?:\([^)]*\)?|\w+)\s*(?::[^=]+)?=>/, /\b(?:const|let)\s+(\w+)\s*=\s*(?:async\s*)?\($/, /^\s*(?:public|protected|private)\s+(?:static\s+|final\s+|abstract\s+)*[\w<>\[\], ?.]+\s+(\w+)\s*\(/, /\b(?:class|interface|enum|record)\s+(\w+)/];
+function didOf(f) {
+  if (f.kind || !/\.(java|kt|tsx?|jsx?|mjs)$/.test(f.path)) return undefined; const names = (s) => [...new Set(f.lines.filter((l) => l[0] === s).map((l) => DECL.map((rx) => l[2].match(rx)?.[1]).find(Boolean)).filter(Boolean))], a = names("+"), d = names("-"), add = a.filter((x) => !d.includes(x)), del = d.filter((x) => !a.includes(x));
+  return add.length || del.length ? { add: add.slice(0, 3), del: del.slice(0, 3) } : undefined;
 }
 // Tests that disappear or check less, warnings silenced: one note for each kind, on the first place
 function softer(files, was, is) {
@@ -194,11 +216,11 @@ function softer(files, was, is) {
 const RANK = Object.keys(GROUPS);
 async function commitsOf(dir, base, head) { const r = await git(dir, ["log", "--no-merges", "-n", "60", "--format=%s%x1f%b%x1e", `${base}..${head}`]); return r.out.split("\x1e").map((c) => c.trim().split("\x1f")).filter((c) => c[0]).map(([subject, body = ""]) => ({ subject, body: body.trim() })); }
 // Who uses what this pull request changes, and the ones of the same task in the other repos, read as if all of them were already merged
-async function around(root, key, m, { x, pr, part, client, blast, still }) {
-  const repos = await prRepos(root), on = Object.values(repos).filter((r) => r.cfg), lists = client?.openPrs ? await openOf(root, client, on).catch(() => null) : null, asked = !!lists?.every((l) => l.a.ok), open = (lists ?? []).flatMap(({ r, a }) => (a.ok ? a.data.filter(Boolean).map((p) => ({ ...p, repo: r.name, key: prKey(r.name, p.id) })) : []));
-  const family = m.links?.parent && client?.workItem ? await client.workItem(x.cfg, m.links.parent).catch(() => null) : null, near = { prs: m.links?.prs ?? [], tasks: family?.ok ? [family.data.id, ...family.data.children] : [] }; // the task of the frontend is often another child of the same story
+async function around(root, key, m, { x, pr, part, client, blast, still, local }) {
+  const repos = await prRepos(root), on = Object.values(repos).filter((r) => r.cfg), lists = local || client?.openPrs ? await openOf(root, client, on).catch(() => null) : null, asked = !!lists?.every((l) => l.a.ok), open = (lists ?? []).flatMap(({ r, a }) => (a.ok ? a.data.filter(Boolean).map((p) => ({ ...p, repo: r.name, key: prKey(r.name, p.id) })) : []));
+  const family = m.links?.parent && client?.workItem ? await client.workItem(x.cfg, m.links.parent).catch(() => null) : null, tasks = family?.ok ? [family.data.id, ...family.data.children] : m.links?.tasks ?? [], near = { prs: m.links?.prs ?? [], tasks }; if (family?.ok && still()) { m.links.tasks = tasks; const r = loadPr(root, key); if (r?.around) keep(root, key, { ...r, around: { ...r.around, links: m.links } }); } // the task of the frontend is often another child of the same story
   const sisters = sistersOf(open, key, pr, near).map((s) => ({ ...slim(s), repo: s.repo, key: s.key })); if (!still()) return; m.sisters = { asked, list: sisters }; told(key);
-  for (const s of sisters.filter((y) => y.repo !== x.name).slice(0, 3)) try { const r = repos[s.repo]; Object.assign(s, { part: { ...(await partOf(r, await fetchPr({ ...r, id: s.id }, s, { timeoutMs: 60_000 }))), repo: s.repo, id: s.id } }); } catch (e) { s.error = clip(e.message, 160); }
+  for (const s of sisters.filter((y) => y.repo !== x.name).slice(0, 3)) try { const r = repos[s.repo]; const p = await partOf(r, local ? await hadPr(r, s.id) : await fetchPr({ ...r, id: s.id }, s, { timeoutMs: 60_000 })), { facts } = await factsOf({ files: p.files, before: p.before, after: p.after, delta: p.delta }), real = p.files.filter(worth); Object.assign(s, { part: { ...p, repo: s.repo, id: s.id }, sum: { files: real.length, add: real.reduce((n, y) => n + y.add, 0), del: real.reduce((n, y) => n + y.del, 0), facts: facts.slice(0, 3).map(({ sign, text }) => ({ sign, text })) } }); told(key); } catch (e) { s.error = clip(e.message, 160); }
   const parts = [part, ...sisters.map((s) => s.part).filter(Boolean)], code = part.files.filter((y) => !["auto", "test", "testi", "altro"].includes(y.group)); if (!blast || !(code.length || parts.length > 1) || !still()) return;
   const all = parts.flatMap((p) => p.scope.blast.map((c) => ({ ...c, repo: p.repo }))), names = (p) => p.files.filter((y) => y.group !== "auto" && !y.binary), scope = { blast: all, known: parts.flatMap((p) => p.scope.known) };
   const res = await askBlast(root, { mirror: true, scope: { repos: Object.fromEntries(parts.map((p) => [p.repo, repos[p.repo].rel])), contracts: [], todos: parts.map((p, i) => ({ id: i ? `PR${i}` : "PR", repo: p.repo, allowedFiles: p.files.filter((y) => i === 0 ? y.group !== "auto" : names(p).includes(y)).flatMap((y) => [y.path, y.from]).filter(Boolean) })), blast: all, known: scope.known, versions: Object.fromEntries(parts.map((p) => [p.repo, { head: p.head, base: p.base, files: names(p).filter((y) => y.kind !== "gone").map((y) => y.path), gone: p.files.flatMap((y) => (y.kind === "gone" ? [y.path] : y.from ? [y.from] : [])) }])) } }).done;
@@ -228,8 +250,8 @@ function briefOf(m, r) {
 }
 export function prView(root, key) {
   const m = mem(root, key), r = loadPr(root, key) ?? { repo: null, id: Number(key.match(KEY)?.[2]), notes: [], seen: {}, comments: [] }, repos = findRepos(root), used = Object.values(loadUsage(root, key).sessions).reduce((n, s) => n + (s.used?.input ?? 0) + (s.used?.output ?? 0) + (s.used?.cache ?? 0), 0);
-  return {
-    review: { ...r, key, files: (m.files ?? []).map(({ lines, calm, ...f }) => f), brief: briefOf(m, r), uses: m.uses, sisters: m.sisters, cut: m.cut || undefined, talk: m.talk, task: m.task, here: !!m.here, phase: m.phase, error: m.error, warn: m.warn, searching: !!m.searching, repeats: repeatsOf(root, key, r), rules: loadPrRules(root).filter((x) => x.repo === r.repo && x.status !== "no").map(({ good, ...x }) => x), ruling: m.ruling ?? null, fresh: !!r.read?.sha && r.read.sha !== r.head, used }, groups: GROUPS,
+  const { around: _, ...own } = r; return {
+    review: { ...own, mark: markOf(r, r.head), key, files: (m.files ?? []).map(({ lines, calm, ...f }) => f), brief: briefOf(m, r), uses: m.uses, sisters: m.sisters, cut: m.cut || undefined, talk: m.talk, task: m.task, here: !!m.here, phase: m.phase, error: m.error, warn: m.warn, searching: !!m.searching, repeats: repeatsOf(root, key, r), rules: loadPrRules(root).filter((x) => x.repo === r.repo && x.status !== "no").map(({ good, ...x }) => x), ruling: m.ruling ?? null, fresh: !!r.read?.sha && r.read.sha !== r.head, used }, groups: GROUPS,
     blast: m.blast, comments: r.comments, names: repoNames(root, { repos }), sides: sidesOf(root, repos), dirs: Object.fromEntries(Object.entries(repos).map(([n, rel]) => [n, path.resolve(root, rel).replace(/\\/g, "/")])),
   };
 }
@@ -251,7 +273,17 @@ export const askPr = (root, key, { text, at, cid }) => updatePr(root, key, (r) =
   if (!c) { c = { id: rid("q"), at: m.at, place: name ? { file: name, line: Number(at.line) || null, code: clip(at.code, 300) } : null, note: at?.note, messages: [] }; r.comments.push(c); }
   c.messages.push(m, { by: "agent", text: "", at: now(), status: "running" }); return c;
 });
-export const endAskPr = (root, key, cid, { text = "", status = "done" }) => updatePr(root, key, (r) => { const m = r.comments.find((c) => c.id === cid)?.messages.at(-1); if (m?.status === "running") Object.assign(m, { text: clip(text, 6000), status, at: now() }); });
+export const endAskPr = (root, key, cid, { text = "", status = "done" }) => updatePr(root, key, (r) => { const m = r.comments.find((c) => c.id === cid)?.messages.at(-1); if (m?.status === "running" || (m?.by === "agent" && status === "done" && text.length > m.text.length)) Object.assign(m, { text: clip(text, 6000), status, at: now() }); });
+// The state the user gives by hand. It also ends a reading that seems never to finish.
+export function setMark(root, key, state) {
+  if (state && !["todo", "doing", "done"].includes(state)) throw new Error("stato sconosciuto");
+  if (!loadPr(root, key)) { const x = readJson(listFile(root), null)?.list?.find((y) => y.key === key); if (!x) throw new Error("PR non trovata"); keep(root, key, { repo: x.name, id: x.id, seen: {}, comments: [], notes: [] }); }
+  updatePr(root, key, (r) => { r.mark = state ? { state, head: r.head ?? readJson(listFile(root), null)?.list?.find((y) => y.key === key)?.sha, at: now() } : undefined; });
+}
+export function stopReading(root, key) {
+  const r = loadPr(root, key); if (!r || (r.read?.status !== "running" && !r.comments.some((c) => c.messages.at(-1)?.status === "running"))) return;
+  updatePr(root, key, (x) => { if (x.read?.status === "running") x.read.status = x.read.saved ? "done" : "stopped"; if (x.read?.saved && !x.read.sha) x.read.sha = x.head; for (const c of x.comments) { const m = c.messages.at(-1); if (m?.status === "running") m.status = m.text ? "done" : "stopped"; } });
+}
 export const setRuling = (root, key, x) => { mem(root, key).ruling = x; told(key); };
 export const prHome = (root, key) => mem(root, key).dir;
 export const setRead = (root, key, read) => updatePr(root, key, (r) => { r.read = { ...r.read, ...read }; });
@@ -319,7 +351,7 @@ export async function prLook(root, key, { what, files = [], file: name, from = 1
   throw new Error("what: diff | file | search");
 }
 // plan_review: the notes must stand on lines of the diff, or the agent hears which ones do not
-export async function saveReview(root, key, { summary, why, draw, notes = [], criteria = [], fixed = [], holds, cleared = [], rule }) {
+export async function saveReview(root, key, { about = [], summary, why, draw, notes = [], criteria = [], fixed = [], holds, cleared = [], rule }) {
   if (rule) { const m = mem(root, key), at = m.ruling; if (!at) throw new Error("rule: only when the user asks for one"); return await savePrRule(root, m.dir, { repo: loadPr(root, key).repo, rule, seen: at.seen }); }
   const m = mem(root, key), wrong = [], out = [], KINDS = ["fix", "ask", "idea"], at = (name, line, what) => {
     const f = m.files.find((x) => x.path === name); if (!f) { wrong.push(`${what}: ${name} is not a file of this pull request`); return null; } const l = (f.lines ?? []).filter((x) => x[1] && x[0] !== "@"); if (!l.length) return { file: name, line: null };
@@ -341,7 +373,7 @@ export async function saveReview(root, key, { summary, why, draw, notes = [], cr
   updatePr(root, key, (r) => {
     const adding = r.read?.status !== "running", gone = new Set(fixed), again = adding || r.read?.mode === "new", // adding: a note the user asked for while talking
       was = new Map(r.notes.map((n) => [n.id, n])), had = r.notes.filter((n) => n.by !== "agent" || again || n.status !== "open").map((n) => (gone.has(n.id) ? { ...n, solved: true, status: n.status === "open" ? "no" : n.status } : n)), ids = new Set(had.map((n) => n.id));
-    r.notes = [...had, ...out.filter((n) => !ids.has(n.id)).map((n) => ({ ...n, status: was.get(n.id)?.status ?? "open" }))]; if (!adding) { r.summary = clip(summary, 1200); if (String(why ?? "").trim() || !again) r.why = clip(String(why ?? "").trim(), 300) || undefined; if (pic.draw || !again) r.draw = pic.draw || undefined; if (base) r.holds = base; if (cleared.length || !again) r.cleared = cleared.filter((x) => String(x ?? "").trim()).slice(0, 5).map((x) => clip(x, 140)); } if (crit.length || !again) r.criteria = crit; r.read = { ...r.read, saved: true };
+    r.notes = [...had, ...out.filter((n) => !ids.has(n.id)).map((n) => ({ ...n, status: was.get(n.id)?.status ?? "open" }))]; if (!adding) { r.summary = clip(summary, 1200); if (String(why ?? "").trim() || !again) r.why = clip(String(why ?? "").trim(), 300) || undefined; if (pic.draw || !again) r.draw = pic.draw || undefined; if (base) r.holds = base; if (cleared.length || !again) r.cleared = cleared.filter((x) => String(x ?? "").trim()).slice(0, 5).map((x) => clip(x, 140)); } if (crit.length || !again) r.criteria = crit; r.read = { ...r.read, saved: true }; const said = Object.fromEntries(about.filter((x) => x?.text && m.files.some((f) => f.path === x.file)).slice(0, 30).map((x) => [x.file, clip(x.text, 70)])); if (Object.keys(said).length) r.about = again ? { ...r.about, ...said } : said;
   });
   return `Saved: ${out.length} notes. Stop here, write nothing else.`;
 }

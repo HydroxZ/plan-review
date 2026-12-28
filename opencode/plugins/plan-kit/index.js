@@ -104,7 +104,7 @@ export default {
       return s.id;
     }
     async function continueSession(sessionID, prompt, info) {
-      tracked.set(sessionID, { ...(tracked.get(sessionID) ?? {}), ...info, report: null });
+      tracked.set(sessionID, { ...(tracked.get(sessionID) ?? {}), ...info, report: null, last: null, busy: 0 });
       await ctx.session.prompt({ sessionID, text: prompt });
     }
     async function waitFor(sessionID, signal) {
@@ -112,6 +112,13 @@ export default {
       signal?.addEventListener?.("abort", stop, { once: true });
       try { await ctx.session.wait({ sessionID }); } finally { signal?.removeEventListener?.("abort", stop); await count(sessionID); }
       return tracked.get(sessionID)?.report ?? null;
+    }
+
+    // opencode says when a session is over, but at times late or never. What counts: the work is saved, or the last words are written and nothing follows.
+    async function finished(sessionID, { done, quietMs = 20_000 } = {}) {
+      let over = false; const real = waitFor(sessionID).finally(() => { over = true; }); real.catch(() => {});
+      const seen = (async () => { while (!over) { await new Promise((r) => setTimeout(r, 300)); const t = tracked.get(sessionID); if (done?.() || (t?.last && !t.busy && Date.now() - t.last > quietMs)) { if (!over) count(sessionID)?.catch?.(() => {}); return t?.report ?? null; } } return real; })();
+      return { report: await Promise.race([real, seen]), real };
     }
 
     // One session per repo (and per rollover). The worker may edit only the unit's paths;
@@ -262,6 +269,7 @@ export default {
           try {
             for await (const e of ctx.event.subscribe({ types: ["session.text.delta", "session.text.ended"], signal: ac.signal })) {
               const { live, feed } = tracked.get(e.data?.sessionID) ?? {};
+              const t0 = tracked.get(e.data?.sessionID); if (t0) t0.last = e.type === "session.text.ended" ? Date.now() : null;
               feed?.say(e.data);
               if (!feed) hub.asks.get(e.data?.sessionID)?.feed.say(e.data);
               if (e.type === "session.text.ended") heard(e.data?.sessionID, true);
@@ -299,7 +307,7 @@ export default {
           K.updateState(root, id, (s) => { s.sessions = { ...(s.sessions ?? {}), [cid]: job.sid }; });
         }
         if (job.stopped) await ctx.session.interrupt({ sessionID: job.sid }).catch(() => {});
-        const report = await waitFor(job.sid);
+        const { report } = await finished(job.sid, { done: () => job.stopped });
         await new Promise((r) => setTimeout(r, 120)); // the last words may still be on their way
         // No stream in this opencode, or the agent used plan_report: same answer, all at once.
         answer = now() || report?.summary || (info.proposals.length ? "Ho preparato la modifica." : "");
@@ -312,7 +320,7 @@ export default {
       }
     };
     // A request written in the page: a session of its own, with the same instructions /plan gives. It becomes a plan, an answer, or a question back.
-    const running = async (a, sid) => { try { await waitFor(sid); await new Promise((r) => setTimeout(r, 120)); K.endAsk(root, a, a.stopped ? "stopped" : "ok"); } catch (err) { K.endAsk(root, a, "failed", err.message); } if (a.plan) K.writeStatic(root, a.plan); };
+    const running = async (a, sid) => { try { await finished(sid, { quietMs: 30_000, done: () => a.stopped }); await new Promise((r) => setTimeout(r, 120)); K.endAsk(root, a, a.stopped ? "stopped" : "ok"); } catch (err) { K.endAsk(root, a, "failed", err.message); } if (a.plan) K.writeStatic(root, a.plan); };
     agentApi.ask = async ({ text }) => {
       const r = K.routePlan(root, text);
       if (r.kind === "archive") throw new Error("Scrivi cosa ti serve");
@@ -350,7 +358,7 @@ export default {
         try {
           job.sid = await openSession({ agent: "plan-reviewer", title: `PR ${r.id} · ${K.clip(r.pr.title, 50)}`, cwd: prDir(key), model: opts.models.reviewer ?? opts.models.checker, prompt: await K.prPrompt(root, key, { only: mode }), info: { planId: key, kind: "review", target: key, feed: feedFor({ id: key, key: () => "lettura", dir: prDir(key) }) } });
           if (job.stopped) await ctx.session.interrupt({ sessionID: job.sid }).catch(() => {});
-          await waitFor(job.sid); if (!job.stopped && !K.loadPr(root, key).read.saved) { await ctx.session.prompt({ sessionID: job.sid, text: "Nothing was saved: send the review now with plan_review." }); await waitFor(job.sid); }
+          const done = () => job.stopped || !!K.loadPr(root, key).read.saved; await finished(job.sid, { done, quietMs: 45_000 }); if (!done()) { const t = tracked.get(job.sid); if (t) t.last = null; await ctx.session.prompt({ sessionID: job.sid, text: "Nothing was saved: send the review now with plan_review." }); await finished(job.sid, { done, quietMs: 45_000 }); }
           status = K.loadPr(root, key).read.saved ? "done" : job.stopped ? "stopped" : "failed";
         } catch (e) { error = e.message; } finally {
           prJobs.delete(key); K.setRead(root, key, { status, error, ms: Date.now() - t0, session: job.sid, ...(status === "done" ? { sha: r.head } : {}) });
@@ -365,7 +373,8 @@ export default {
           if (r.read?.session) try { await continueSession(r.read.session, K.askPrompt(root, key, c, { first: false }), info); job.sid = r.read.session; } catch { /* the session is gone: a new one */ }
           job.sid ??= await openSession({ agent: "plan-reviewer", title: `PR ${r.id} · domanda`, cwd: prDir(key), model: opts.models.reviewer ?? opts.models.checker, info, prompt: K.askPrompt(root, key, c, { first: true }) });
           if (r.read?.session !== job.sid) K.setRead(root, key, { session: job.sid }); if (job.stopped) await ctx.session.interrupt({ sessionID: job.sid }).catch(() => {});
-          await waitFor(job.sid); await new Promise((x) => setTimeout(x, 120)); answer = text(); status = job.stopped ? "stopped" : answer ? "done" : "failed";
+          const { real } = await finished(job.sid, { done: () => job.stopped, quietMs: 6000 }); await new Promise((x) => setTimeout(x, 120)); answer = text(); status = job.stopped ? "stopped" : answer ? "done" : "failed";
+          real.then(() => { const more = text(); if (status === "done" && more.length > answer.length) K.endAskPr(root, key, cid, { text: more, status }); }).catch(() => {}); // it had something to add
         } finally { clearTimeout(live.timer); prJobs.delete(`${key}|${cid}`); K.endAskPr(root, key, cid, { text: answer, status }); K.bus.emit("note", { id: key, comment: cid, text: answer, status }); }
       },
       // The same note in more than one review: the agent writes the rule, code proves it before it is saved
@@ -374,7 +383,7 @@ export default {
         const job = { sid: null, stopped: false }; prJobs.set(k, job); K.setRuling(root, key, { note: nid, seen: rep.seen }); K.startFeed(root, key, "regola"); let error;
         try {
           job.sid = await openSession({ agent: "plan-reviewer", title: `Regola · ${K.clip(n.title, 50)}`, cwd: prDir(key), model: opts.models.reviewer ?? opts.models.checker, prompt: await K.rulePrompt(K.prHome(root, key) ?? prDir(key), r, n, rep.seen), info: { planId: key, kind: "review", target: key, feed: feedFor({ id: key, key: () => "regola", dir: prDir(key) }) } });
-          if (job.stopped) await ctx.session.interrupt({ sessionID: job.sid }).catch(() => {}); await waitFor(job.sid);
+          if (job.stopped) await ctx.session.interrupt({ sessionID: job.sid }).catch(() => {}); await finished(job.sid, { done: () => job.stopped, quietMs: 45_000 });
           if (!job.stopped && !K.loadPrRules(root).some((x) => x.seen.some((s) => s.note === nid))) error = "Non sono riuscito a scrivere una regola che trovi l'errore";
         } catch (e) { error = e.message; } finally { prJobs.delete(k); K.setRuling(root, key, error ? { note: nid, seen: [], error } : null); }
       },
@@ -472,10 +481,10 @@ export default {
     await ctx.tool.hook("execute.before", (e) => {
       // A query to a database is read before it leaves. Throwing refuses that call alone.
       const why = tracked.has(e.sessionID) || String(e.agent ?? "").startsWith("plan-") ? K.sqlCallProblem(e, { maxGB: opts.logs.maxGB }) : null; if (why) throw new Error(why);
-      try { const t = tracked.get(e.sessionID); t?.unit?.saw({ ...e, status: "running" }); (t?.feed ?? hub.asks.get(e.sessionID)?.feed)?.tool(e, "running"); } catch { /* the page must never stop the work */ }
+      try { const t = tracked.get(e.sessionID); if (t) { t.last = null; t.busy = (t.busy ?? 0) + 1; } t?.unit?.saw({ ...e, status: "running" }); (t?.feed ?? hub.asks.get(e.sessionID)?.feed)?.tool(e, "running"); } catch { /* the page must never stop the work */ }
     });
     await ctx.tool.hook("execute.after", (e) => {
-      const t = tracked.get(e.sessionID); if (!t) heard(e.sessionID);
+      const t = tracked.get(e.sessionID); if (!t) heard(e.sessionID); else t.busy = Math.max(0, (t.busy ?? 0) - 1);
       try { t?.unit?.saw(e); (t?.feed ?? hub.asks.get(e.sessionID)?.feed)?.tool(e, e.status === "error" ? "error" : "ok"); } catch { /* idem */ }
       if (t) try { const f = e.input?.filePath ?? e.input?.path, seen = (t.seen ??= new Set()), again = e.tool === "read" && !!f && seen.has(f); if (e.tool === "read" && f) seen.add(f); K.noteTool(root, { kind: t.kind ?? "altro", tool: K.toolName(e.tool), back: K.sizeOf(e), sent: JSON.stringify(e.input ?? "").length, again }); } catch { /* only numbers */ }
       t?.live?.step(e);
@@ -590,6 +599,7 @@ export default {
           notes: { type: "array", items: { type: "object", properties: { kind: { type: "string", enum: ["fix", "ask", "idea"] }, title: { type: "string" }, text: { type: "string" }, comment: { type: "string" }, ...PLACE }, required: ["kind", "title", "text", "comment"] } },
           fixed: { type: "array", items: { type: "string" } },
           holds: { type: "object", description: "The one fact the change is safe because of. file and line: the line that shows it, anywhere in the pull request's version; leave them out if you could not find one", properties: { fact: { type: "string" }, file: { type: "string" }, line: { type: "number" }, note: { type: "string", description: "When there is no line: how to check it" } }, required: ["fact"] },
+          about: { type: "array", description: "What changes in each file that matters, for a map: 3 to 8 plain words each, no names of functions", items: { type: "object", properties: { file: { type: "string" }, text: { type: "string" } }, required: ["file", "text"] } },
           cleared: { type: "array", description: "Risks you checked and that are fine, a few words each, at most 5", items: { type: "string" } },
           rule: { type: "object", description: "Only when the user asks for a rule", properties: { title: { type: "string" }, config: { type: "string" }, good: { type: "string" }, impossible: { type: "string" } }, required: ["title"] },
         }, ["summary", "notes"],

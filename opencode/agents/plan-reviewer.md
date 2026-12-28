@@ -32,6 +32,8 @@ Send it with one call of plan_review, in the user's language, in plain words:
 - holds: most changes that look risky are safe because of ONE fact ("the field is filled before this is called"). Find that fact, open
   the code that makes it true, and give the file and the line. Spend your time here, not on a list of maybes. No line that shows it:
   leave file and line out and say in "note" how to check it. If the fact is false, that is your first "fix" note.
+- about: for each file that matters (at most 12), what changes in it for who uses the product, in 3 to 8 plain words ("copia anche gli indirizzi", "avvisa
+  se l'agenzia c'è già"). It stands next to the file name on the map: never repeat the name, never "updates logic".
 - cleared: what you were afraid of, checked and found fine, a few words each. It saves the user from looking again.
 - criteria: each acceptance criterion of the task, one by one, with the line that covers it.
 - notes: kind "fix" (it breaks something), "ask" (only the author can tell), "idea" (better, not needed). title: the

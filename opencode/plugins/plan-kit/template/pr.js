@@ -17,6 +17,17 @@ const kindTag = (n) => n.by === "me" ? h("span", { class: "kind" }, "Commento tu
 const onAzure = (f) => (R().pr?.url ? `${R().pr.url}?_a=files&path=${encodeURIComponent("/" + f)}` : null);
 const tellPr = (fn) => act(async () => { await fn(); D = { ...D, ...(await api("/data", null, "GET")), live: true, token: TOKEN }; render(); });
 
+// ---------- the state: what the page thinks, or what you say
+const MARKS = { todo: ["Da guardare", "you"], doing: ["In corso", "run"], done: ["Fatta", "ok"] };
+function stateMenu(key, [label, tone], { mark, reading, more = [] }) {
+  const on = pv.menu === key, pick = (s) => { pv.menu = null; act(async () => { await call(`/api/${key}/mark`, { state: s }); if (REV) D = { ...D, ...(await api("/data", null, "GET")), live: true, token: TOKEN }; else pv.list = await call("/api/prs", null, "GET"); render(); }); };
+  const item = (t, fn, cur) => h("button", { type: "button", role: "menuitem", class: cur ? "on" : null, onclick: fn }, cur ? icon("ok", { size: 14 }) : h("span", { style: "width:14px" }), t);
+  return h("div", { class: "menu" }, h("button", { type: "button", id: "stato-" + key.replace(/\W+/g, "-"), class: `state ${tone === "live" || tone === "run" ? "" : tone}`, "aria-haspopup": "menu", "aria-expanded": String(on), title: "Cambia lo stato", onclick: (e) => { e.stopPropagation(); pv.menu = on ? null : key; render(); } }, tone === "live" ? h("span", { class: "vivo", "aria-hidden": "true" }) : null, label, icon("ch", { size: 12, cls: "dn" })),
+    on ? h("div", { class: "pop", role: "menu" }, more.map(([t, fn]) => item(t, () => { pv.menu = null; fn(); })), Object.entries(MARKS).map(([k, [t]]) => item(t, () => pick(k), mark === k)), mark || reading ? item(reading ? "Ferma la lettura" : "Decide plan-kit", () => pick(null)) : null) : null);
+}
+addEventListener("click", () => { if (pv.menu) { pv.menu = null; render(); } });
+const since = (at) => { const m = Math.round((Date.now() - Date.parse(at)) / 60000); return !at || isNaN(m) ? "" : m < 1 ? "adesso" : m < 60 ? `${m} min fa` : m < 1440 ? `${Math.round(m / 60)} ${Math.round(m / 60) === 1 ? "ora" : "ore"} fa` : day(at); };
+
 // ---------- your word on a note: then the next one, with its code
 function decide(n, status) {
   const l = openNotes(), i = l.findIndex((x) => x.id === n.id), next = l[i + 1] || l.find((x) => x.id !== n.id); n.status = status;
@@ -27,6 +38,7 @@ const noteActs = (n, keys) => [h("button", { type: "button", class: "sm" + (keys
 
 // ---------- the conversation
 const PHASE = { mcp: "Chiedo all'MCP di Azure che hai in opencode…", azure: "Chiedo ad Azure di questa PR…", git: "Scarico il codice, senza toccare la tua cartella…", look: "Guardo cosa cambia…" };
+const againPr = () => { if (!R().phase) tellPr(() => api("/refresh")); };
 function prWords() {
   const f = filesNow(), real = f.filter(worthIt), mech = f.filter((x) => x.group === "mech").length, add = real.reduce((n, x) => n + x.add, 0), del = real.reduce((n, x) => n + x.del, 0);
   return h("div", { class: "pills" }, h("span", { class: "pill" }, icon("file", { size: 13 }), real.length ? `${real.length} da leggere` : "Niente da leggere con attenzione"), real.length ? h("span", { class: "pill" }, squares(add, del), h("span", { class: "ok" }, `+${num1(add)}`), del ? h("span", { class: "bad" }, `−${num1(del)}`) : null) : null, mech ? h("span", { class: "pill", title: "Cambiano solo nomi, import, commenti o spazi" }, icon("eye", { size: 13 }), `${mech} da saltare`) : null);
@@ -131,6 +143,13 @@ function prCodeSheet() {
 // ---------- in brief: why, what changes, what it can break, where to start; then what is around it
 const link = (u, x) => (/^https?:\/\//.test(u || "") ? h("a", { href: u, target: "_blank", rel: "noopener noreferrer" }, x) : x);
 const signOf = (x) => h("span", { class: "sg " + ({ "+": "ok", "-": "bad" }[x] || ""), "aria-label": { "+": "nuovo", "-": "tolto", "~": "cambia" }[x] }, x === "-" ? "−" : x === "~" ? "→" : x);
+// What happens in a file: in the agent's words when it has read it, before that what the code shows
+const doesWhat = (f) => R().about?.[f.path] || (f.kind === "new" ? "file nuovo" : f.kind === "gone" ? "file tolto" : [f.did?.add.length ? `aggiunge ${f.did.add.slice(0, 2).join(", ")}` : null, f.did?.del.length ? `toglie ${f.did.del.slice(0, 2).join(", ")}` : null].filter(Boolean).join(" · ") || (f.from ? "cambia nome" : `+${num1(f.add)} −${num1(f.del)}`));
+const fitWords = (s) => { const o = s.how, bad = o?.diffs.filter((d) => !d.soft).length || 0; return s.error ? ["non letta", ""] : !o ? ["la confronto…", ""] : bad ? [plural(bad, "campo non torna", "campi non tornano"), "bad"] : o.apart ? ["nessun campo in comune", ""] : [plural(o.same.length || o.diffs.length, "campo uguale di qua e di là", "campi uguali di qua e di là"), "ok"]; };
+function sisterNode(s) {
+  const [t, tone] = fitWords(s), f = s.sum?.facts || [];
+  return h("a", { class: "nd sis", href: `/${s.key}?t=${TOKEN}`, title: s.title }, icon("pr", { size: 14 }), h("span", null, h("b", null, s.title), h("small", null, `PR ${s.id} · ${[s.by, s.draft ? "bozza" : null, s.sum ? plural(s.sum.files, "file", "file") : null].filter(Boolean).join(" · ")}`), f.length ? h("small", { class: "mono" }, f.slice(0, 2).map((x) => h("span", { style: "display:block" }, signOf(x.sign), " ", x.text))) : null, h("span", { class: "pill " + tone }, tone === "ok" ? icon("ok", { size: 12 }) : tone === "bad" ? icon("x", { size: 12 }) : null, t)));
+}
 // The map of the pull request: what it changes, part by part, and who uses it outside, in the part where that code lives
 function prMap(r, b) {
   const open = openNotes(), sev = (file, line) => { const l = open.filter((n) => n.file === file && (line == null || n.line === line)); return l.some((n) => n.kind === "fix") ? "fix" : l.length ? "ask" : null; }, dot = (k) => (k ? h("span", { class: "dot " + k, title: k === "fix" ? "Qui c'è una cosa da sistemare" : "Qui c'è una cosa da chiedere" }) : null);
@@ -138,11 +157,11 @@ function prMap(r, b) {
   // "CustomerDto.email si chiama emailAddress" → email → emailAddress, and under it CustomerDto
   const short = (t) => { const m = t.match(/^(\w+)\.(\w+)(?: · |: |, | )?(.*)$/), slash = (x) => x.split(/(?<=\/)/).flatMap((y) => [y, h("wbr")]); if (!m) return slash(t); const now = m[3].match(/^si chiama (\w+)$/)?.[1]; return [now ? `${m[2]} → ${now}` : m[2], h("small", null, [m[1], now ? null : m[3]].filter(Boolean).join(" · "))]; };
   for (const x of b.facts) if (WHERE[x.k]) { told.add(x.file); lane[WHERE[x.k]].push(node(true, signOf(x.sign), short(x.text), x.file, x.line, sev(x.file, x.line))); }
-  for (const f of filesNow()) if (worthIt(f) && !f.binary && ["logica", "chiamate", "schermate"].includes(f.group) && !told.has(f.path)) { const to2 = f.group === "schermate" || home === "fe" ? "fe" : "be"; lane[to2].push(node(false, squares(f.add, f.del), base(f.path).replace(/\.\w+$/, ""), f.path, null, sev(f.path))); }
+  for (const f of filesNow()) if (worthIt(f) && !f.binary && ["logica", "chiamate", "schermate"].includes(f.group) && !told.has(f.path)) { const to2 = f.group === "schermate" || home === "fe" ? "fe" : "be"; lane[to2].push(node(false, squares(f.add, f.del), [base(f.path).replace(/\.\w+$/, ""), h("small", null, doesWhat(f))], f.path, null, sev(f.path))); }
   const out = new Map(); for (const u of r.uses || []) if (u.out) for (const p of u.points) if (p.where === "out") { const k = `${p.repo}|${p.name}`, v = out.get(k) ?? { p, gone: false }; v.gone ||= u.change === "gone"; out.set(k, v); }
   const byLane = { be: [], fe: [] }; for (const x of out.values()) byLane[(D.sides || {})[x.p.repo] === "fe" ? "fe" : "be"].push(x);
   for (const k of ["be", "fe"]) { const l = byLane[k]; for (const { p, gone } of l.slice(0, 3)) lane[k].push(h("button", { type: "button", class: "nd out", title: `${p.repo}/${p.file}:${p.line}`, onclick: () => { ui.deep = "usa"; render(); document.getElementById("deep-usa")?.scrollIntoView({ block: "nearest", behavior: calm ? "auto" : "smooth" }); } }, icon("spread", { size: 14 }), h("span", null, p.name, h("small", null, gone ? "usa quello di prima" : "lo usa, fuori da qui")))); if (l.length > 3) lane[k].push(h("div", { class: "small muted" }, `e altri ${l.length - 3}`)); }
-  for (const s of r.sisters?.list || []) if (s.repo !== r.repo) { const bad = s.how?.diffs.filter((d) => !d.soft).length || 0; lane[(D.sides || {})[s.repo] === "fe" ? "fe" : "be"].push(h("a", { class: "nd", href: `/${s.key}?t=${TOKEN}`, style: "text-decoration:none", title: s.title }, icon("pr", { size: 14 }), h("span", null, `PR ${s.id}`, h("small", null, s.how ? (bad ? plural(bad, "campo non combacia", "campi non combaciano") : "combacia") : "stesso task")), bad ? h("span", { class: "dot fix" }) : null)); }
+  for (const s of r.sisters?.list || []) if (s.repo !== r.repo) lane[(D.sides || {})[s.repo] === "fe" ? "fe" : "be"].push(sisterNode(s));
   const cut = (l) => (l.length > 7 ? [...l.slice(0, 6), h("div", { class: "small muted", style: "padding:0 4px" }, `e altri ${l.length - 6}, nel codice`)] : l);
   return drawMap(["db", "be", "api", "fe"].map((k) => laneBox(k, cut(lane[k]))).filter((l) => !l.ghost || l.k !== "api"), "Cosa cambia, parte per parte", "minmax(0,1.3fr)");
 }
@@ -211,7 +230,7 @@ function writeSheet() {
 
 // ---------- the frame
 const PR_TABS = () => [["breve", "In breve"], ["codice", "Codice"], ["commenti", `Commenti${keptNotes().length ? ` (${keptNotes().length})` : ""}`]];
-function prState() { const r = R(), n = openNotes().length; return isReading() ? ["La sto leggendo", "live"] : !r.files.length ? [r.error ? "Non si apre" : "Un momento", r.error ? "you" : "live"] : n ? [n === 1 ? "Una da guardare" : `${n} da guardare`, "you"] : r.read?.sha ? ["Guardata", "ok"] : ["Da leggere", ""]; }
+function prState() { const r = R(), n = openNotes().length; return isReading() ? ["La sto leggendo", "live"] : MARKS[r.mark] ? MARKS[r.mark] : !r.files.length ? [r.error ? "Non si apre" : "Un momento", r.error ? "you" : "live"] : n ? [n === 1 ? "Una da guardare" : `${n} da guardare`, "you"] : r.read?.sha ? ["Guardata", "ok"] : ["Da leggere", ""]; }
 function drawPr(app) {
   const r = R(), a = document.activeElement; if (!frame) {
     writeBox = buildWrite(sendPr, () => api("/stop").catch(() => {})); writeBox.after = drawPrWrite; writeBox.aim.style.display = "none";
@@ -224,7 +243,7 @@ function drawPr(app) {
   if (a?.dataset?.keep && a.value && frame.main.contains(a)) { if (!deferred) { deferred = true; a.addEventListener("blur", () => { deferred = false; setTimeout(render, 150); }, { once: true }); } return; }
   const tab = curTab(), [body, bar, cls] = tab === "breve" ? briefSheet() : tab === "commenti" ? writeSheet() : prCodeSheet(), key = tab + (tab === "codice" ? curFile()?.path : ""), state = prState(), same = frame.key === key, at = (id) => document.getElementById(id)?.scrollTop || 0, was = { sheet: at("sheet"), pf: at("pf"), pc: at("pc") }, focus = a && frame.main.contains(a) && a.id, sel = focus && "selectionStart" in a ? a.selectionStart : null;
   frame.main.replaceChildren(...[h("div", { class: "top2" }, h("nav", { "aria-label": "Fogli" }, h("a", { href: "#", class: "only-narrow", onclick: (e) => { e.preventDefault(); ui.side = "talk"; render(); } }, icon("back"), h("span", { class: "sr" }, "Torna alla conversazione")), PR_TABS().map(([k, l]) => h("a", { "aria-current": k === tab ? "page" : null, ...to(k) }, l))),
-      h("div", { class: "end" }, state[1] === "you" && n ? h("button", { type: "button", id: "stato", class: "state you", title: "Vai alla prossima da guardare", onclick: () => { ui.wide = false; showNote(activeNote()); toWaiting(); } }, state[0]) : h("span", { class: "state " + (state[1] === "live" ? "" : state[1]), role: "status" }, state[1] === "live" ? h("span", { class: "vivo", "aria-hidden": "true" }) : null, state[0]), h("button", { type: "button", id: "largo", class: "i", title: ui.wide ? "Mostra la conversazione" : "Solo il foglio, a tutta larghezza", "aria-label": ui.wide ? "Mostra la conversazione" : "Solo il foglio, a tutta larghezza", onclick: () => setWide(!ui.wide) }, icon(ui.wide ? "side" : "wide", { size: 18 })))),
+      h("div", { class: "end" }, LIVE ? h("button", { type: "button", id: "aggiorna", class: "upd", disabled: !!r.phase, title: "Chiede ad Azure se ci sono novità", onclick: againPr }, icon("again", { size: 14 }), r.phase ? "Aggiorno…" : `Aggiorna${r.asked ? ` · ${since(r.asked)}` : ""}`) : null, stateMenu(r.key, state, { mark: r.mark, reading: isReading(), more: n && !isReading() ? [["Vai alla prossima da guardare", () => { ui.wide = false; showNote(activeNote()); toWaiting(); }]] : [] }), h("button", { type: "button", id: "largo", class: "i", title: ui.wide ? "Mostra la conversazione" : "Solo il foglio, a tutta larghezza", "aria-label": ui.wide ? "Mostra la conversazione" : "Solo il foglio, a tutta larghezza", onclick: () => setWide(!ui.wide) }, icon(ui.wide ? "side" : "wide", { size: 18 })))),
     h("div", { class: "in1 " + cls, id: "sheet", tabindex: "-1" }, h("div", { class: "col" }, body)), bar].flat(9).filter(Boolean));
   frame.key = key; const set = (id, y) => { const el = document.getElementById(id); if (el) el.scrollTop = y; }; set("pf", was.pf); if (same) { set("sheet", was.sheet); set("pc", was.pc); }
   if (tab === "codice" && !same) document.querySelector(".pf [aria-current]")?.scrollIntoView({ block: "nearest" });
@@ -236,21 +255,23 @@ function prKeys(e) {
   const k = e.key.toLowerCase(), n = activeNote(), hit = (f) => { e.preventDefault(); f(); }; if (k === "v" && curTab() === "codice") hit(() => document.getElementById("avanti")?.click()); else if (n && k === "n") hit(() => { const l = openNotes(); showNote(pv.note === n.id ? l[(l.indexOf(n) + 1) % l.length] : n); }); else if (n && k === "t") hit(() => decide(n, "keep")); else if (n && k === "x") hit(() => decide(n, "no"));
 }
 
-// Back on this tab after a while: the server looks again if there is something new.
-if (REV) { let at = Date.now(); addEventListener("focus", () => { if (Date.now() - at > 90000) { at = Date.now(); refresh(); } }); }
+// While something is going on, the page asks plan-kit on this PC how it is, in case the news got lost. Azure is never asked from here.
+if (REV) setInterval(() => { if (LIVE && !ui.off && (waitingPr() || R().phase || R().searching)) refresh(); }, 8000);
 
 // ---------- the list
-async function loadPrs(again) { try { pv.listError = null; pv.list = await call("/api/prs" + (again ? "?again=1" : ""), null, "GET"); } catch (e) { pv.listError = e.message; } render(); }
+async function loadPrs(again) { if (again) { pv.busy = true; pv.listError = null; render(); } try { pv.list = await call(again ? "/api/prs/refresh" : "/api/prs", again ? {} : null, again ? "POST" : "GET"); } catch (e) { if (pv.list) toast("✗ " + e.message); else pv.listError = e.message; } pv.busy = false; render(); }
 let prsEl = null;
 function drawPrs(app) {
   document.title = "PR aperte"; app.className = "one"; if (!prsEl) {
     const el = h("input", { type: "text", id: "qualepr", placeholder: "Numero o link di una PR", "aria-label": "Numero o link di una PR" }), find = async (e) => { e.preventDefault(); if (!el.value.trim()) return el.focus(); try { const r = await call("/api/prs/find", { text: el.value }); location.href = `/${r.key}?t=${TOKEN}`; } catch (x) { toast("✗ " + x.message); } };
-    prsEl = { off: h("div"), rest: h("div", { style: "display:contents" }), tip: h("div", { style: "display:contents" }) };
-    app.replaceChildren(prsEl.off, h("main", { class: "home" }, h("div", { style: "display:flex;flex-direction:column;gap:16px" }, h("div", null, h("a", { href: "/?t=" + TOKEN, style: "display:inline-flex;align-items:center;gap:6px;min-height:36px;color:var(--mute);text-decoration:none" }, icon("back"), "Tutti i piani")), h("h1", null, "Quale PR guardiamo?"), h("form", { class: "findpr", onsubmit: find }, el, h("button", { type: "submit" }, "Apri"))), prsEl.rest), prsEl.tip); loadPrs();
+    prsEl = { upd: h("div", { class: "updbox" }), off: h("div"), rest: h("div", { style: "display:contents" }), tip: h("div", { style: "display:contents" }) };
+    app.replaceChildren(prsEl.off, h("main", { class: "home" }, h("div", { style: "display:flex;flex-direction:column;gap:16px" }, h("div", null, h("a", { href: "/?t=" + TOKEN, style: "display:inline-flex;align-items:center;gap:6px;min-height:36px;color:var(--mute);text-decoration:none" }, icon("back"), "Tutti i piani")), h("div", { class: "hrow" }, h("h1", null, "Quale PR guardiamo?"), prsEl.upd), h("form", { class: "findpr", onsubmit: find }, el, h("button", { type: "submit" }, "Apri"))), prsEl.rest), prsEl.tip); loadPrs();
   }
-  const l = pv.list?.list, row = (x) => h("a", { href: `/${x.key}?t=${TOKEN}` }, h("span", null, h("b", null, x.title, h("span", { style: "font-weight:400;color:var(--mute)" }, ` #${x.id}`)), h("span", null, [x.group === "mine" ? null : x.by, x.repo, ago(x.created), x.draft ? "bozza" : null].filter(Boolean).join(", "))), x.reading ? h("span", { class: "state" }, h("span", { class: "vivo", "aria-hidden": "true" }), "La sto leggendo") : h("span", { class: "state" + (x.changed || x.open || (x.group === "you" && !x.read) ? " you" : x.read ? " ok" : "") }, x.changed ? "Modifiche nuove" : x.open ? `${x.open} da guardare` : x.read ? "Guardata" : "Rivedi"));
-  const part = (t, g) => { const y = (l || []).filter((x) => x.group === g); return y.length ? h("section", { class: "plans" }, h("h2", null, t), y.map(row)) : null; };
+  const l = pv.list?.list, stateOf = (x) => x.reading ? ["La sto leggendo", "live"] : MARKS[x.mark] ? MARKS[x.mark] : x.changed ? ["Modifiche nuove", "you"] : x.open ? [`${x.open} da guardare`, "you"] : x.read ? ["Guardata", "ok"] : ["Da leggere", x.group === "you" ? "you" : ""];
+  const row = (x) => h("div", { class: "row" }, h("a", { href: `/${x.key}?t=${TOKEN}` }, h("b", null, x.title, h("span", { style: "font-weight:400;color:var(--mute)" }, ` #${x.id}`)), h("span", null, [x.group === "mine" ? null : x.by, x.repo, ago(x.created), x.draft ? "bozza" : null].filter(Boolean).join(", "))), stateMenu(x.key, stateOf(x), { mark: x.mark, reading: x.reading }));
+  const part = (t, g) => { const y = (l || []).filter((x) => (g === "done" ? x.mark === "done" : x.group === g && x.mark !== "done")); return y.length ? h("section", { class: "plans" }, h("h2", null, t), y.map(row)) : null; };
   prsEl.off.replaceChildren(...[offline()].filter(Boolean)); prsEl.tip.replaceChildren(...(ui.toast ? [h("div", { class: "toast" + (ui.toast.startsWith("✗") ? " bad" : ""), role: "status" }, ui.toast)] : []));
   prsEl.rest.replaceChildren(...(pv.listError ? [h("section", { class: "ask1" }, h("b", null, "Non riesco a leggere le PR"), h("p", null, pv.listError), h("div", { class: "actions" }, btn("Riprova", () => { pv.list = null; pv.listError = null; render(); loadPrs(true); }, { main: true })))] : !l ? [h("section", { class: "plans", "aria-busy": "true" }, h("h2", { class: "doing" }, "Chiedo ad Azure"), [62, 48, 55].map((w) => h("div", { class: "wait1" }, h("span", { class: "skel", style: `width:${w}%` }), h("span", { class: "skel", style: `width:${w / 2}%` }))))]
-    : [part("Aspettano te", "you"), part("Di altri", "other"), part("Le tue", "mine"), l.length ? null : h("p", { class: "lead" }, "Non c'è nessuna PR aperta nei repo di questa cartella."), pv.list.errors.length ? h("p", { class: "small warn", style: "margin:0" }, "Non ho potuto leggere " + pv.list.errors.join("; ")) : null, h("div", null, btn("Aggiorna", () => { pv.list = null; render(); loadPrs(true); }))]).filter(Boolean));
+    : [part("Aspettano te", "you"), part("Di altri", "other"), part("Le tue", "mine"), part("Fatte", "done"), l.length ? null : h("p", { class: "lead" }, "Non c'è nessuna PR aperta nei repo di questa cartella."), pv.list.errors.length ? h("p", { class: "small warn", style: "margin:0" }, "Non ho potuto leggere " + pv.list.errors.join("; ")) : null]).filter(Boolean));
+  prsEl.upd.replaceChildren(...(LIVE && (l || pv.busy) ? [h("button", { type: "button", id: "aggiorna", class: "upd", disabled: !!pv.busy, onclick: () => loadPrs(true) }, icon("again", { size: 14 }), pv.busy ? "Chiedo ad Azure…" : "Aggiorna"), pv.list?.at && !pv.busy ? h("span", { class: "small muted" }, since(pv.list.at)) : null].filter(Boolean) : []));
 }

@@ -85,7 +85,7 @@ export function writeStatic(root, id) {
 }
 
 // The archive uses the same page, with the list instead of a plan.
-export const archiveHtml = (items, { token = "", asks = [], agents = false } = {}) => renderHtml({ archive: items, asks, agents }, { live: true, token });
+export const archiveHtml = (items, { token = "", asks = [], openPrs = null, agents = false } = {}) => renderHtml({ archive: items, asks, openPrs, agents }, { live: true, token });
 // A request written in the page, until it has a plan.
 export const askHtml = (ask, live) => renderHtml({ ask }, live);
 

@@ -145,7 +145,8 @@ export function mcpAzure(tools, context) {
   let n = 0;
   const call = async (entry, input) => {
     const ctx = { ...context, id: `${context?.id ?? "plan-kit"}-ado-${++n}`, progress: context?.progress ?? (async () => {}) };
-    return parseToolResult(await entry.tool.execute(input, ctx));
+    let timer; const late = new Promise((_, no) => { timer = setTimeout(() => no(new Error("nessuna risposta in un minuto: sei collegato alla VPN?")), 60_000); timer.unref?.(); });
+    try { return parseToolResult(await Promise.race([entry.tool.execute(input, ctx), late])); } finally { clearTimeout(timer); }
   };
   // The earlier server takes the repository id only, not its name.
   const repoId = async (cfg) => {

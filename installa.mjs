@@ -43,7 +43,7 @@ console.log(`  ${created} file nuovi, ${updated} aggiornati, ${same} già uguali
 
 // ---------- controlli
 console.log("Controlli:");
-const run = (cmd) => { const r = spawnSync(cmd, { shell: true, encoding: "utf8", timeout: 20_000 }); return r.status === 0 ? (r.stdout || r.stderr).trim() : null; };
+const run = (cmd) => { const r = spawnSync(cmd, { shell: true, windowsHide: true, encoding: "utf8", timeout: 20_000 }); return r.status === 0 ? (r.stdout || r.stderr).trim() : null; };
 const nodeMajor = Number(process.versions.node.split(".")[0]);
 nodeMajor >= 20 ? ok(`Node ${process.versions.node}`) : warn(`Node ${process.versions.node}: serve Node 20 o più recente`);
 const gitV = run("git --version");

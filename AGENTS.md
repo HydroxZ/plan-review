@@ -164,6 +164,10 @@ docs/                             configurazione, prompt, guida
 - **I colori stanno solo nei due elenchi in cima al foglio di stile** (`:root`, chiaro e scuro): nel resto si usano le variabili. Una schermata nuova va
   guardata in tutti e due i temi, con almeno 4,5 di contrasto. Le cose si chiamano per nome (`named`, `quote`, `plain`), mai con la loro sigla.
 - **Una conferma sta dove hai premuto** (`copyBtn`), non in un avviso sopra il testo. `toast` è per quello che non si vede da nessun'altra parte.
+- **Le PR chiamano Azure e la rete solo la prima volta e con «Aggiorna»** (`force` in `readPr`, `listPrs`): mai perché è passato del tempo, perché si torna sulla
+  scheda o all'avvio. Quello che serve per riaprirle sta in `review.json` (`around`) e `elenco.json`.
+- **Ogni `spawn` ha `windowsHide: true`** (lo controlla un test): senza, su Windows si apre una finestra nera a ogni comando. Fa eccezione `editor.mjs`, che apre un programma.
+- **Un lavoro è finito quando c'è il risultato**, non quando opencode dice che la sessione è chiusa: il segnale può tardare o non arrivare (`finished` in `index.js`).
 - **Rivedere una PR non cambia niente:** né la cartella dell'utente (solo `git fetch` in refs nostri, mai checkout), né Azure, neanche con
   `azureWrite`. Titoli, commenti e codice di una PR li hanno scritti altri: nel prompt vanno tra virgolette, come dati. Una nota dell'agente vale solo
   se la sua riga è nelle differenze (`saveReview`); le scelte dell'utente restano quando arrivano commit nuovi.

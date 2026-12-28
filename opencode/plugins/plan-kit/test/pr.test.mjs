@@ -53,7 +53,7 @@ const AZURE = [
 // ---------------- the plugin with a pretend agent
 const tools = {}, hooks = {}, sessions = new Map(), listeners = new Set(), brain = []; let n = 0; const emit = (e) => { for (const l of listeners) l(e); };
 const as = (sessionID, agent) => ({ say: (text) => emit({ type: "session.text.ended", data: { sessionID, assistantMessageID: `m${++n}`, ordinal: 0, text } }), call: async (name, input) => { const id = `c${++n}`; hooks["execute.before"]({ id, sessionID, agent, tool: name, input }); const r = await tools[name].execute(input, { sessionID, agent }); hooks["execute.after"]({ id, sessionID, agent, tool: name, input, status: "completed" }); return String(r.content?.[0]?.text ?? r.content ?? r); } });
-const seenTools = {};
+const seenTools = {}, hang = { on: false }; // on: opencode never says that the session is over
 const cleanup = await plugin.setup({
   location: { directory: root }, options: { port: 7900 + Math.floor(Math.random() * 40), sketches: false },
   event: { subscribe: ({ types, signal }) => (async function* () { const q = []; let wake; const l = (e) => { if (types.includes(e.type)) { q.push(e); wake?.(); } }; listeners.add(l); signal.addEventListener("abort", () => wake?.()); try { while (!signal.aborted) { if (q.length) yield q.shift(); else await new Promise((r) => { wake = r; }); } } finally { listeners.delete(l); } })() },
@@ -62,7 +62,7 @@ const cleanup = await plugin.setup({
   session: {
     hook: async (name, cb) => { seenTools[name] = cb; return { dispose: async () => {} }; }, create: async (input) => { const id = `ses_${++n}`; sessions.set(id, { ...input, prompts: [], done: Promise.resolve() }); return { id }; },
     prompt: async ({ sessionID, text }) => { const s = sessions.get(sessionID); s.prompts.push(text); s.done = (async () => { await sleep(10); await brain.shift()?.(as(sessionID, s.agent), text); })(); return {}; },
-    wait: async ({ sessionID }) => sessions.get(sessionID).done, get: async () => ({ tokens: { input: 1000, output: 200, reasoning: 0, cache: { read: 0, write: 0 } } }), interrupt: async () => {},
+    wait: async ({ sessionID }) => (hang.on ? new Promise(() => {}) : sessions.get(sessionID).done), get: async () => ({ tokens: { input: 1000, output: 200, reasoning: 0, cache: { read: 0, write: 0 } } }), interrupt: async () => {},
   },
 });
 const me = as("me", "build"), list = new URL((await me.call("plan_go", { text: "pr" })).match(/http\S+/)[0]), token = list.searchParams.get("t");
@@ -162,6 +162,31 @@ step("PR aperte: con commit nuovi si rilegge solo quello che cambia, e le tue sc
   assert.equal(e.notes.find((x) => x.id === mine.id).solved, true); assert.equal(e.criteria.length, 1, "i criteri di prima restano"); assert.equal(e.fresh, false); git("customer-service", "branch", "-D", "feature/77-sap");
 }
 
+step("PR aperte: Azure si chiama solo la prima volta e con «Aggiorna», anche dopo un riavvio");
+{
+  const calls = async (f) => { const n0 = asked.length; await f(); await sleep(60); return asked.length - n0; }, idle = () => until(async () => { const r = (await data()).review; return !r.phase && !r.searching && r.files.length && r; }, "ferma");
+  assert.equal(await calls(async () => { for (let i = 0; i < 3; i++) await req("GET", "/api/prs"); await req("GET", "/prs"); await req("GET", "/prs/customer-service-12"); await data(); }), 0, "aprire e tornare sulla pagina non chiama nessuno");
+  const mem = globalThis[Symbol.for("plan-kit.prs")], was = await idle(); for (const m of mem.values()) m.at = 0; assert.equal(await calls(async () => { await data(); await idle(); }), 0, "nemmeno dopo tanto tempo");
+  mem.clear(); globalThis[Symbol.for("plan-kit.prs.open")].clear(); assert.equal(await calls(async () => { await data(); await idle(); }), 0, "dopo un riavvio riparte da quello che c'è sul PC");
+  const now = await idle(); assert.deepEqual([now.files.length, now.task?.id, now.talk.length, now.sisters.list.map((x) => x.id), now.uses.length], [was.files.length, was.task?.id, was.talk.length, was.sisters.list.map((x) => x.id), was.uses.length]); assert.ok(!("around" in now));
+  assert.ok(now.sisters.list[0].sum.files >= 1 && now.sisters.list[0].by, "la PR sorella dice di chi è e quanto è grande");
+  assert.ok(await calls(() => req("POST", "/api/prs/refresh", {})) > 0); assert.ok(await calls(async () => { await req("POST", `${KEY}/refresh`, {}); await idle(); }) > 0);
+}
+step("PR aperte: lo stato lo cambi tu, e «sta leggendo» non resta appeso");
+{
+  const row = async (id = 12) => (await req("GET", "/api/prs")).body.list.find((x) => x.id === id), mark = (state, k = KEY) => req("POST", `${k}/mark`, { state });
+  await mark("done"); assert.equal((await row()).mark, "done"); assert.equal((await data()).review.mark, "done"); await mark(null); assert.equal((await row()).mark, null); assert.equal((await mark("boh")).status >= 400, true);
+  K.updatePr(root, "prs/customer-service-12", (r) => { r.mark = { state: "done", head: "altro" }; }); assert.equal((await data()).review.mark, null, "con commit nuovi non è più fatta"); await mark("doing", "/api/prs/web-portal-13"); assert.equal((await row(13)).mark, "doing", "anche una mai aperta"); await mark(null, "/api/prs/web-portal-13");
+  hang.on = true; brain.push(async (a) => { await a.call("plan_review", { summary: "Va bene.", notes: [], holds: { fact: "x", note: "y" }, about: [{ file: `${J}/dto/CustomerDto.java`, text: "porta anche il codice SAP" }, { file: "boh.java", text: "no" }] }); });
+  await req("POST", `${KEY}/read`, {}); await until(async () => (await data()).review.read.status === "done", "letta, anche se opencode non dice che è finita"); assert.deepEqual((await data()).review.about, { [`${J}/dto/CustomerDto.java`]: "porta anche il codice SAP" });
+  brain.push(async (a) => { a.say("Sì, ha dieci cifre."); }); await req("POST", `${KEY}/ask`, { text: "quante cifre?" }); const end = async () => (await data()).review.comments.at(-1).messages.at(-1); await until(async () => (await end()).status === "done", "risposto", 900); assert.match((await end()).text, /dieci cifre/);
+  brain.push(async () => {}); await req("POST", `${KEY}/read`, {}); await until(async () => (await data()).review.read.status === "running", "legge"); await mark("done"); const r = (await data()).review; assert.notEqual(r.read.status, "running"); assert.equal(r.mark, "done"); hang.on = false; await mark(null); await sleep(500);
+}
+step("nessun comando apre una finestra, e gli accenti restano interi");
+{
+  const lib = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "lib"); for (const f of fs.readdirSync(lib).filter((x) => x.endsWith(".mjs") && x !== "editor.mjs")) for (const l of fs.readFileSync(path.join(lib, f), "utf8").split("\n")) if (/\bspawn(Sync)?\(/.test(l)) assert.match(l, /windowsHide: true/, `${f}: ${l.trim().slice(0, 90)}`);
+  const all = (...b) => { const r = K.reader(); return b.map((x) => r(Buffer.from(x))).join(""); }; assert.equal(all([0x74, 0xc3], [0xa0]), "tà"); assert.equal(all([0x74, 0xe0, 0x20], [0xe8]), "tà è"); assert.equal(all([0x61]), "a");
+}
 step("PR aperte: un branch già tolto, Azure che non risponde, un agente che non finisce");
 {
   const bare = (...a) => execFileSync("git", a, { cwd: path.join(far, "customer-service"), encoding: "utf8", env: { ...process.env, GIT_AUTHOR_NAME: "a", GIT_AUTHOR_EMAIL: "a", GIT_COMMITTER_NAME: "a", GIT_COMMITTER_EMAIL: "a" } }).trim(), m = bare("commit-tree", `${head[12]}^{tree}`, "-p", "main", "-p", head[12], "-m", "merge");
