@@ -35,9 +35,11 @@ const TITLE = {
   permesso: /\b(permess[oi]|autorizzazion\w+|ruol[oi]|abilita\w*|profil[oi])\b/i,
   alert: /\b(alert|avvis[oi]|banner|toast|notifica|warning)\b/i,
 };
+// A script that changes the database, wherever the repo keeps it: src/main/resources/ddl/DDL_105_x_Changelog.yaml counts too
+export const isDbScript = (f) => /\.sql$/i.test(f) || (/\.(xml|ya?ml|json)$/i.test(f) && /changelog|liquibase|\/migrations?\/|(^|\/)d[dm]l[_-]/i.test(f) && !/(^|\/)(application|bootstrap|pom|package|tsconfig|docker)[^/]*$/i.test(f));
 // What kind of file a change touched: the base of the template statistics.
 export const CATEGORIES = [
-  ["changeset Liquibase", (f) => /db\/changelog|liquibase|\/migrations?\//i.test(f)],
+  ["changeset Liquibase", (f) => /db\/changelog|\/migrations?\//i.test(f) || (isDbScript(f) && !/\.sql$/i.test(f))],
   ["entità JPA", (f) => /\/(entity|entities|domain|model)\/[^/]+\.java$/.test(f)],
   ["DTO", (f) => /(Dto|DTO|Request|Response)\.java$/.test(f)],
   ["mapper", (f) => /Mapper(Impl)?\.java$/.test(f)],

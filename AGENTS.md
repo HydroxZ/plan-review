@@ -169,6 +169,7 @@ docs/                             configurazione, prompt, guida
 - **Le PR chiamano Azure e la rete solo la prima volta e con «Aggiorna»** (`force` in `readPr`, `listPrs`): mai perché è passato del tempo, perché si torna sulla
   scheda o all'avvio. Quello che serve per riaprirle sta in `review.json` (`around`) e `elenco.json`.
 - **Ogni `spawn` ha `windowsHide: true`** (lo controlla un test): senza, su Windows si apre una finestra nera a ogni comando. Fa eccezione `editor.mjs`, che apre un programma.
+- Un file è uno script del database se lo dice `isDbScript` (history.mjs), per tutta la revisione delle PR: niente altre regex. Se lo script non si capisce, la mappa mostra il suo nome: «non cambia» solo quando di script non ce ne sono. Yaml e SQL si leggono da `raw`, con gli a capo.
 - **Un lavoro è finito quando c'è il risultato**, non quando opencode dice che la sessione è chiusa: il segnale può tardare o non arrivare (`finished` in `index.js`).
 - **Rivedere una PR non cambia niente:** né la cartella dell'utente (solo `git fetch` in refs nostri, mai checkout), né Azure, neanche con
   `azureWrite`. Titoli, commenti e codice di una PR li hanno scritti altri: nel prompt vanno tra virgolette, come dati. Una nota dell'agente vale solo

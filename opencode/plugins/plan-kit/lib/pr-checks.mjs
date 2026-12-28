@@ -2,7 +2,7 @@
 // and which contracts really change. A note here is a fact with a line, never an opinion.
 //
 // note: { id, kind: fix | ask | idea, title, text, comment, file, line, code, by: code | agent | me, status: open | keep | no }
-import { categoriesOf } from "./history.mjs";
+import { categoriesOf, isDbScript } from "./history.mjs";
 import { rulesDelta, rulesIn } from "./rulekeep.mjs";
 import { isTest, parseJava as readJava } from "./codeindex.mjs";
 import { parseJava as readDtos } from "./contract.mjs";
@@ -11,12 +11,12 @@ import { breather, clip, hash } from "./util.mjs";
 
 // ---------- the order: from the database to the screen, as the data goes. Tests after what they test, generated files last.
 export const GROUPS = { db: "Database", dati: "Dati che viaggiano", logica: "Logica", chiamate: "Chiamate", schermate: "Schermate", testi: "Testi", test: "Test", altro: "Configurazione e altro", mech: "Solo rinomine, import e simili", auto: "Generati, si possono saltare" };
-const ORDER = Object.keys(GROUPS), LIQUIBASE = /db\/changelog|liquibase|\/migrations?\//i;
+const ORDER = Object.keys(GROUPS);
 export function groupOf(f) {
   const c = categoriesOf(f), has = (...n) => n.some((x) => c.includes(x));
   if (dull(f)) return "auto";
   if (isTest(f) || has("test BE", "test FE", "e2e", "mock MSW", "stories")) return "test";
-  if (has("changeset Liquibase") || /\.sql$/i.test(f)) return "db";
+  if (isDbScript(f)) return "db";
   if (has("i18n") || /messages(_\w+)?\.properties$/.test(f)) return "testi";
   if (has("DTO", "spec OpenAPI") || /(^|\/)(types?|schemas?|models?|contracts?)\/[^/]+\.ts$|\.(types?|schema)\.ts$/i.test(f)) return "dati";
   if (has("entità JPA")) return "db";
@@ -27,9 +27,10 @@ export function groupOf(f) {
 }
 export const inOrder = (files) => files.map((f) => ({ ...f, group: f.binary ? "auto" : groupOf(f.path) })).sort((a, b) => ORDER.indexOf(a.group) - ORDER.indexOf(b.group) || a.path.localeCompare(b.path));
 
+// body: to compare two versions, spaces do not count · raw: to read what it does, in yaml and sql the lines count
 // ---------- changesets: one that already ran must not change, or Liquibase stops wherever it already passed
 export function changesets(text, file) {
-  const out = new Map(), t = text.replace(/\r/g, ""), at = (i) => t.slice(0, i).split("\n").length, put = (id, body, i) => { if (id && !/runOnChange["']?\s*[:=]\s*["']?true/i.test(body)) out.set(id, { body: body.replace(/<!--[\s\S]*?-->/g, "").replace(/\s+/g, " ").replace(/ ?([<>]) ?/g, "$1").trim(), l: at(i) }); };
+  const out = new Map(), t = text.replace(/\r/g, ""), at = (i) => t.slice(0, i).split("\n").length, put = (id, body, i) => { if (id && !/runOnChange["']?\s*[:=]\s*["']?true/i.test(body)) out.set(id, { body: body.replace(/<!--[\s\S]*?-->/g, "").replace(/\s+/g, " ").replace(/ ?([<>]) ?/g, "$1").trim(), raw: body, l: at(i) }); };
   if (/\.xml$/i.test(file)) for (const m of t.matchAll(/<changeSet\b([^>]*)>([\s\S]*?)<\/changeSet>/g)) put(m[1].match(/\bid\s*=\s*["']([^"']+)/)?.[1], `${m[1]}>${m[2]}<`, m.index);
   else if (/\.ya?ml$/i.test(file)) { const l = [...t.matchAll(/^[ \t]*- changeSet:.*$/gm)]; l.forEach((m, i) => { const body = t.slice(m.index, l[i + 1]?.index); put(body.match(/^\s*id:\s*["']?([^\s"']+)/m)?.[1], body, m.index); }); }
   else if (/\.sql$/i.test(file)) { const l = [...t.matchAll(/^--\s*changeset\s+(\S+)/gim)]; l.forEach((m, i) => put(m[1], t.slice(m.index, l[i + 1]?.index), m.index)); }
@@ -72,7 +73,7 @@ export async function lookAtPr({ repo, files, before, after, rules = [] }) {
     if (!test) for (const [, n, text] of plus(f)) if (SECRET.test(text)) { add("fix", "Sembra una password scritta nel codice", "Resta nella storia di git anche dopo averla tolta: va messa tra i segreti e cambiata.", f.path, n, "", "Qui c'è una credenziale in chiaro: spostiamola tra i segreti e cambiamola, perché nella storia di git resta."); break; }
     // a line that holds a business rule the team confirmed
     for (const r of rules) if (r.code && r.repo === repo && r.file === f.path && f.lines.some((l) => l[0] === "-" && l[2].trim() === String(r.code).replace(/…$/, ""))) add("ask", "Qui cambia una regola di business", `La riga di prima diceva: «${r.text}».`, f.path, f.at ?? 1, r.code, `Questa riga conteneva una regola: «${r.text}». Il cambiamento è voluto?`);
-    if (LIQUIBASE.test(f.path) && f.kind !== "gone") {
+    if (isDbScript(f.path) && f.kind !== "gone") {
       const now = await after(f), sets = changesets(now, f.path), was = f.kind === "new" ? new Map() : changesets(await before(f), f.path);
       for (const [id, s] of sets) {
         const old = was.get(id), line = plus(f).find((l) => l[1] >= s.l)?.[1] ?? s.l;
