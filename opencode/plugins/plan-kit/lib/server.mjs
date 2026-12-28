@@ -38,6 +38,7 @@ import { momentOf } from "./journey.mjs";
 import { loadOutcome } from "./outcome.mjs";
 import { prApi } from "./pr-api.mjs";
 import { savedPrs } from "./pr.mjs";
+import { askToLeave } from "./open.mjs";
 
 /**
  * agent (optional, given by the opencode plugin):
@@ -50,7 +51,7 @@ import { savedPrs } from "./pr.mjs";
  *   pr: { read({ key, only }), ask({ key, cid }), stop({ key }) }   an open pull request (pr.mjs)
  *   azure() → an azure.mjs client over opencode's MCP server, or null
  */
-export function startServer({ root, port = 7420, token = randomBytes(12).toString("hex"), agent = null, azureWrite = false, blast = true, editor, ideaPath, sketches = true, checkpoint = "commit", onError = console.error }) {
+export function startServer({ root, port = 7420, token = randomBytes(12).toString("hex"), agent = null, azureWrite = false, blast = true, editor, ideaPath, sketches = true, checkpoint = "commit", onError = console.error, idleMs = 0, onLeave = null }) {
   const json = (res, code, body) => { res.writeHead(code, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }); res.end(JSON.stringify(body)); };
   const html = (res, body) => { res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" }); res.end(body); };
   const readBody = (req) => new Promise((resolve, reject) => {
@@ -76,7 +77,7 @@ export function startServer({ root, port = 7420, token = randomBytes(12).toStrin
 
   if (agent) settleComments(root);
   const prs = prApi({ root, live, agent, azureClient, background, json, html, readBody, ideaPath, blast });
-  let actualPort = port;
+  let actualPort = port, last = Date.now(), out = null, idle = null;
   const server = http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url, `http://127.0.0.1:${actualPort}`);
@@ -88,10 +89,12 @@ export function startServer({ root, port = 7420, token = randomBytes(12).toStrin
       if (t !== token) return json(res, 401, { error: "token mancante o errato" });
 
       const parts = url.pathname.split("/").filter(Boolean).map(decodeURIComponent);
-      const method = req.method;
+      const method = req.method; last = Date.now();
+      if (parts[0] === "api" && parts[1] === "hello") return json(res, 200, { planKit: true, agents: !!agent });
+      if (parts[0] === "api" && parts[1] === "leave" && method === "POST") { if (agent) return json(res, 409, { error: "qui ci sono gli agenti" }); json(res, 200, { ok: true }); setTimeout(() => out.close().then(() => onLeave?.()), 50); return; } // opencode is here: the address is its own
 
       if (method === "GET" && parts.length === 0) {
-        return html(res, archiveHtml(await archive(root), { token, asks: agent?.asks?.() ?? [], openPrs: agent?.pr ? savedPrs(root) : null, agents: !!agent?.ask }));
+        return html(res, archiveHtml(await archive(root), { token, asks: agent?.asks?.() ?? [], openPrs: savedPrs(root), agents: !!agent?.ask }));
       }
       if (method === "GET" && parts[0] === "plans" && parts[1]) {
         look(parts[1], 50);
@@ -339,19 +342,20 @@ export function startServer({ root, port = 7420, token = randomBytes(12).toStrin
   });
 
   return new Promise((resolve, reject) => {
-    let tries = 0;
+    let tries = 0; const asked = new Set();
     server.keepAliveTimeout = 65_000; // a page left still for some seconds never meets a connection that is being closed
     const listen = () => server.listen(actualPort, "127.0.0.1");
     server.on("error", (err) => {
-      if (err.code === "EADDRINUSE" && tries++ < 10) { actualPort++; listen(); }
+      if (err.code === "EADDRINUSE" && agent && !asked.has(actualPort)) { asked.add(actualPort); askToLeave(actualPort, token).then((left) => { if (!left) { tries++; actualPort++; } setTimeout(listen, left ? 300 : 0); }); }
+      else if (err.code === "EADDRINUSE" && tries++ < 10) { actualPort++; listen(); }
       else reject(err);
     });
-    server.on("listening", () => resolve({
+    server.on("listening", () => { if (agent) server.unref(); if (idleMs) { idle = setInterval(() => { if (Date.now() - last > idleMs) server.getConnections((e, n) => { if (!e && !n) out.close().then(() => onLeave?.()); }); }, Math.min(idleMs, 60_000)); } resolve(out = {
       port: actualPort, token,
       url: (id) => `http://127.0.0.1:${actualPort}/${id ? `plans/${encodeURIComponent(id)}` : ""}?t=${token}`,
       page: (p) => `http://127.0.0.1:${actualPort}/${p}?t=${token}`,
-      close: () => { bus.off("change", onChange); for (const t of [...later.values(), ...rules.values()]) clearTimeout(t); stopBlast(root); server.closeAllConnections?.(); return new Promise((r) => server.close(() => r())); },
-    }));
+      close: () => { clearInterval(idle); bus.off("change", onChange); for (const t of [...later.values(), ...rules.values()]) clearTimeout(t); stopBlast(root); server.closeAllConnections?.(); return new Promise((r) => server.close(() => r())); },
+    }); });
     listen();
   });
 }

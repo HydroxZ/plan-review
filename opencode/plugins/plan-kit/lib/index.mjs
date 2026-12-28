@@ -55,6 +55,7 @@ export * from "./steps.mjs";
 export * from "./level.mjs";
 export * from "./before.mjs";
 export * from "./undo.mjs";
+export * from "./open.mjs";
 export * from "./editor.mjs";
 export * from "./blast.mjs";
 export * from "./blast-run.mjs";

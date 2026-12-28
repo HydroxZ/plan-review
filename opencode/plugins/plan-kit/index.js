@@ -937,8 +937,8 @@ export default {
         async ({ base }) => K.driftMarkdown(await K.driftReport(root, { base: base ?? "origin/main" })));
     });
 
-    // A page left open on a plan in progress finds opencode again by itself.
-    if (path.resolve(ctx.location.directory) === path.resolve(root) && K.pageExpected(root)) ensureServer().catch(() => {});
+    // The page is ready with opencode: a bookmark opens it, and one left open finds it again. No tokens.
+    if (K.pageExpected(root)) ensureServer().catch(() => {});
 
     return async () => {
       for (const ac of started) ac.abort();

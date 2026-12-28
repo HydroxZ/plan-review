@@ -65,20 +65,17 @@ export const planLock = (id) => `plan ${id}`;
 export const repoLock = (dir) => `repo ${process.platform === "win32" ? dir.toLowerCase() : dir}`;
 
 // ---------- the page's key: kept in the user's own folder, never in the repos, so a page left open works again after a
-// restart. It only opens the local page of this folder; a page not used for two weeks needs a new one.
+// restart. It only opens the local page of this folder; a page not used for two months needs a new one.
 const keyFile = (root) => path.join(homeDir(), `${hash(process.platform === "win32" ? path.resolve(root).toLowerCase() : path.resolve(root))}.json`);
-const KEEP = 14 * 24 * 3600_000;
+const KEEP = 60 * 24 * 3600_000;
 export function pageKey(root) {
   let k = null; try { k = JSON.parse(fs.readFileSync(keyFile(root), "utf8")); } catch { /* first time */ }
   if (!/^[0-9a-f]{24,}$/.test(k?.token ?? "") || !(Date.now() - k.at < KEEP)) k = { token: randomBytes(16).toString("hex") };
   try { fs.mkdirSync(path.dirname(keyFile(root)), { recursive: true, mode: 0o700 }); fs.writeFileSync(keyFile(root), JSON.stringify({ ...k, root: path.resolve(root), at: Date.now() }), { mode: 0o600 }); } catch { /* read-only home: the key lasts as long as opencode */ }
   return k.token;
 }
-// Is there a page worth being back for? A key used lately, and a plan not finished.
-export function pageExpected(root) {
-  try { if (!(Date.now() - JSON.parse(fs.readFileSync(keyFile(root), "utf8")).at < KEEP)) return false; } catch { return false; }
-  return listPlans(root).some((id) => { try { const s = loadState(root, id).execution?.status; return loadPlan(root, id).approval && s && !["idle", "done"].includes(s); } catch { return false; } });
-}
+// Does this folder use plan-kit? Then its page is ready as soon as opencode is open, so a bookmark always works. It costs no tokens.
+export const pageExpected = (root) => fs.existsSync(plansDir(root));
 
 // ---------- plans left "running" by an opencode that is no longer there: the page must say so, and the work goes on from where it was
 export function settleExecutions(root) {

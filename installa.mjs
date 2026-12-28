@@ -7,7 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const source = path.join(here, "opencode");
@@ -40,6 +40,13 @@ const OLD = ["bootstrap", "calibrate", "close", "drift", "fix", "learn", "legacy
 for (const f of OLD) fs.rmSync(f);
 console.log(`plan-kit installato in ${dest}`);
 console.log(`  ${created} file nuovi, ${updated} aggiornati, ${same} già uguali. ${OLD.length ? `Tolti ${OLD.length} vecchi comandi /plan-… sostituiti da /plan. ` : ""}Nient'altro è stato toccato.\n`);
+
+// L'icona per aprire la pagina senza passare da opencode. Dentro .opencode se la cartella è essa stessa un repo git: lì non sporca niente.
+let icon = null;
+if (process.platform === "win32") {
+  const { launcher } = await import(pathToFileURL(path.join(source, "plugins", "plan-kit", "lib", "open.mjs")).href), up = fs.existsSync(path.join(target, ".git"));
+  icon = path.join(up ? dest : target, "plan-kit.cmd"); fs.writeFileSync(icon, launcher({ up }));
+}
 
 // ---------- controlli
 console.log("Controlli:");
@@ -96,3 +103,4 @@ if (had("stack.json") && had("history.json")) {
   console.log(`  3. riavvia opencode in "${target}". Non serve calibrare di nuovo: ${kept.join(", ")} ${kept.length > 1 ? "ci sono" : "c'è"} già.`);
   console.log("     /plan calibra, se lo lanci, scarica solo le novità.");
 } else console.log(`  3. apri opencode in "${target}" e lancia /plan calibra${azure ? " (task e PR già scaricati non si riscaricano)" : ""}`);
+console.log(icon ? `  4. per aprire piani e PR senza scrivere niente: doppio clic su ${icon}\n     (tasto destro, Invia a, Desktop: così ce l'hai sempre a portata)` : `  4. per aprire piani e PR senza scrivere niente: node .opencode/plugins/plan-kit/bin/plan.mjs open`);

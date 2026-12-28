@@ -33,6 +33,7 @@ const out = (x) => console.log(typeof x === "string" ? x : JSON.stringify(x, nul
 
 const HELP = `plan-kit · comandi senza AI
 
+  open [pr]                        apre la pagina nel browser: i piani, o le PR; anche con opencode chiuso
   validate <id>                    controlla il piano
   status <id>                      stato delle voci
   render <id>                      scrive .plans/<id>/plan.html (versione statica)
@@ -172,8 +173,10 @@ try {
       break;
     }
     case "registry": out(K.decisionRegistry(root, { repo: flags.repo })); break;
+    case "open": { const r = await K.openPage(root, { page: id === "pr" ? "prs" : "" }); out(r.shown ? "Apro plan-kit nel browser." : `Apri questo indirizzo: ${r.url}`); break; }
     case "serve": {
-      const s = await K.startServer({ root, port: Number(flags.port ?? 7420) });
+      if (flags.alone) { await K.startServer({ root, port: Number(flags.port ?? 7420), token: K.pageKey(root), idleMs: 20 * 60_000, onLeave: () => process.exit(0), onError: () => {} }); break; } // opened by "open"
+      const s = await K.startServer({ root, port: Number(flags.port ?? 7420), token: K.pageKey(root) });
       out(`plan-kit runner (senza agenti): ${s.url()}`);
       break;
     }

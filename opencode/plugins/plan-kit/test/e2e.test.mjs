@@ -527,7 +527,7 @@ function fakeAgent(sessions) {
   write(dir, "src/b.txt", "mia\n"); await assert.rejects(K.undoStep(root, "1", "T2"), /non committate in src\/b\.txt/); write(dir, "src/b.txt", "b\n");
   out = await K.runPlan({ root, id: "1", executor }); assert.equal(out.status, "done"); assert.deepEqual((await K.stepDiff(root, "1", "T1")).files.map((f) => [f.path, f.add, f.del]), [["src/a.txt", 1, 1]], "conta solo l'ultima volta");
   step("chiave della pagina: la stessa dopo un riavvio, fuori dai repo");
-  const k = K.pageKey(root); assert.equal(K.pageKey(root), k); assert.notEqual(K.pageKey(dir), k); assert.ok(!fs.readdirSync(path.join(root, ".plans")).some((f) => fs.statSync(path.join(root, ".plans", f)).isFile() && fs.readFileSync(path.join(root, ".plans", f), "utf8").includes(k))); assert.equal(K.pageExpected(root), false, "piano finito: nessuno aspetta");
+  const k = K.pageKey(root); assert.equal(K.pageKey(root), k); assert.notEqual(K.pageKey(dir), k); assert.ok(!fs.readdirSync(path.join(root, ".plans")).some((f) => fs.statSync(path.join(root, ".plans", f)).isFile() && fs.readFileSync(path.join(root, ".plans", f), "utf8").includes(k))); assert.equal(K.pageExpected(root), true, "la pagina è pronta con opencode, anche a piano finito"); assert.equal(K.pageExpected(os.tmpdir()), false);
   console.log("✓ diff, annulla, pausa");
 }
 
@@ -1339,4 +1339,5 @@ await import("./domain.test.mjs");
 await import("./checks.test.mjs");
 await import("./habits.test.mjs");
 await import("./undo.test.mjs");
+await import("./open.test.mjs");
 console.log("TUTTO OK");

@@ -45,6 +45,7 @@ opencode/plugins/plan-kit/
     codeindex.mjs, blast.mjs      indice dei sorgenti e ricerca di chi usa cosa (blast radius)
     blast-run.mjs, blast-worker.mjs   la stessa ricerca in un processo a parte, con tempo massimo
     steps.mjs                     differenze e annullamento di un passo
+    open.mjs                      apre la pagina da fuori opencode; quando opencode parte le lascia l'indirizzo
     undo.mjs                      annulla tutto il piano e lo rimette: tutti i repo o nessuno
     level.mjs                     patch, minor o major: dal piano prima, dal codice scritto dopo; il nome del branch
     before.mjs                    cosa hanno cambiato gli altri piani negli stessi file, e le loro righe tolte (git blame)
@@ -85,6 +86,7 @@ opencode/plugins/plan-kit/
   test/pr.test.mjs                le PR aperte, con git vero e un Azure finto (lo lancia anche e2e)
   test/domain.test.mjs            regole trovate nel codice, casi simili, novità senza riscaricare (lo lancia anche e2e)
   test/habits.test.mjs            prima il bug, test non addolciti, cambio strada, note che diventano regole (lo lancia anche e2e)
+  test/open.test.mjs              la pagina senza opencode (lo lancia anche e2e)
   test/undo.test.mjs              nome del branch, lavori di prima, annulla tutto, ripresa della conversazione (lo lancia anche e2e)
   test/checks.test.mjs            errori, controlli, scheletro, modifiche, campo gemello, referto (lo lancia anche e2e)
   test/dml-postgres.mjs           gli script di bonifica su un PostgreSQL vero (serve PGlite, non fa parte del plugin)

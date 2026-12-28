@@ -277,7 +277,8 @@ let es = null, again = null, retry = null;
 function connect() {
   clearTimeout(retry); es?.close();
   es = new EventSource("/api/events?t=" + TOKEN);
-  es.addEventListener("open", () => { const was = ui.off; ui.off = null; if (ARCH) { if (was) location.reload(); return; } if (ASK) return void reloadAsk(); if (REPORT) return; if (REV) refresh(); for (const k of Object.keys(feeds)) loadFeed(k, true); if (was) { toast("✓ ricollegato"); refresh(); } });
+  es.addEventListener("open", () => { const was = ui.off; ui.off = null; if (was && !D.agents) return void location.reload(); // it was the page alone: now opencode may be there
+    if (ARCH) { if (was) location.reload(); return; } if (ASK) return void reloadAsk(); if (REPORT) return; if (REV) refresh(); for (const k of Object.keys(feeds)) loadFeed(k, true); if (was) { toast("✓ ricollegato"); refresh(); } });
   es.addEventListener("error", async () => {
     es.close(); retry = setTimeout(connect, 3000);
     if (!ui.off) { ui.off = "gone"; render(); }
@@ -1495,10 +1496,10 @@ function drawHome(app) {
   document.title = "Piani"; app.className = "one";
   if (!homeEl) {
     writeBox = buildWrite(async (text) => { const r = await call("/api/ask", { text }); location.href = r.plan ? `/plans/${encodeURIComponent(r.plan)}?t=${TOKEN}` : `/ask/${encodeURIComponent(r.key)}?t=${TOKEN}`; return true; }, () => {});
-    writeBox.aim.style.display = "none"; writeBox.area.setAttribute("aria-label", "Cosa ti serve"); writeBox.area.placeholder = D.agents ? "Scrivi una modifica, una domanda o incolla un errore" : "Per iniziare scrivi /plan e la richiesta in opencode"; writeBox.area.disabled = writeBox.send.disabled = !D.agents;
+    writeBox.aim.style.display = "none"; writeBox.area.setAttribute("aria-label", "Cosa ti serve"); writeBox.area.placeholder = D.agents ? "Scrivi una modifica, una domanda o incolla un errore" : "Per chiedere o far partire qualcosa apri opencode"; writeBox.area.disabled = writeBox.send.disabled = !D.agents;
     const ex = (t, x) => h("button", { type: "button", disabled: !D.agents, onclick: () => { writeBox.area.value = x; writeBox.fit(); writeBox.area.focus(); } }, h("b", null, t), h("span", null, x));
     homeEl = { off: h("div"), rest: h("div", { style: "display:contents" }), tip: h("div", { style: "display:contents" }) };
-    const prs = D.agents ? h("a", { href: "/prs?t=" + TOKEN, class: "big", style: "align-self:flex-start" }, "Rivedi una PR aperta") : null;
+    const prs = D.agents || D.openPrs ? h("a", { href: "/prs?t=" + TOKEN, class: "big", style: "align-self:flex-start" }, "Rivedi una PR aperta") : null;
     homeEl.main = h("main", { class: "home" }, h("div", { style: "display:flex;flex-direction:column;gap:20px" }, h("h1", null, "Cosa ti serve oggi?"), writeBox.el, h("div", { class: "exs" }, ex("Cambia qualcosa", "aggiungi il codice SAP alla scheda cliente"), ex("Capisci perché", "perché il cliente 125 ha l'email vuota?"), ex("Tira fuori un elenco", "mi serve un elenco dei clienti attivi senza email")), prs), homeEl.rest, h("p", { class: "small muted", style: "margin:0" }, h("a", { href: "/referto?t=" + TOKEN }, "Come sta andando plan-kit"), ": tempi, token e controlli, solo numeri"));
     app.replaceChildren(homeEl.off, homeEl.main, homeEl.tip); if (D.agents && innerWidth > 700) writeBox.area.focus();
   }

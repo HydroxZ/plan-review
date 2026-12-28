@@ -313,6 +313,15 @@ solo il foglio, comode per leggere il codice. Il tema chiaro o scuro è quello d
 
 **Da tastiera**: `1`, `2`, `3` scelgono una risposta, `Ctrl+Invio` approva, `C` indica un punto del foglio, `Esc` lascia stare.
 
+**Aprirla senza passare da opencode, senza token.** Due modi:
+
+- **Segnalibro.** Apri la prima pagina una volta con `/plan` e salvala nei preferiti (Ctrl+D). La pagina parte insieme a opencode, quindi il
+  segnalibro funziona ogni volta che opencode è aperto, senza scrivere comandi. Ci sono i piani e, sotto, le PR. Vale finché la usi almeno
+  una volta ogni due mesi. È solo tuo: contiene la chiave della pagina, non mandarlo a nessuno.
+- **Icona.** `installa.mjs` crea `plan-kit.cmd` nella cartella dei repo: doppio clic e si apre il browser, **anche con opencode chiuso**. In quel
+  caso vedi piani, storico e PR già aperte, ma non puoi fare domande né far partire agenti, e «Aggiorna» funziona solo con `az login`. Quando
+  apri opencode, la stessa pagina si ricollega e torna completa. Da terminale: `node .opencode/plugins/plan-kit/bin/plan.mjs open` (o `open pr`).
+
 **Si può partire da qui.** `/plan` senza altro apre la prima pagina, «Cosa ti serve oggi?»: scrivi la richiesta come la scriveresti in
 opencode. Parte una sessione nuova, vedi cosa legge, e quando il piano è pronto la pagina ci passa da sola. Se manca qualcosa te lo chiede
 lì. Sotto trovi i piani: quelli che aspettano te, quelli in corso, quelli già fatti. opencode deve restare aperto.
