@@ -5,12 +5,38 @@ import { isTest } from "./codeindex.mjs";
 
 const uniq = (l) => [...new Set(l)], list = (l, n = 3) => (l.length > n ? `${l.slice(0, n).join(", ")} e altri ${l.length - n}` : l.length > 1 ? `${l.slice(0, -1).join(", ")} e ${l.at(-1)}` : l[0] ?? ""), up = (s) => s && s[0].toUpperCase() + s.slice(1);
 const COMMON = /^(main|master|develop(ment)?|dev|release\/.*)$/i;
-// The numbers of the tasks a pull request speaks of
-export const ticketsOf = (pr) => new Set([...(pr.workItems ?? []).map(Number), ...[...`${pr.title ?? ""}\n${pr.branch ?? ""}`.matchAll(/(?:AB)?#(\d{2,7})\b|(?:^|[/_-])(\d{3,7})(?=[-_]|$)/gm)].map((m) => Number(m[1] ?? m[2])), ...[...String(pr.description ?? "").matchAll(/AB#(\d{2,7})\b/g)].map((m) => Number(m[1]))]);
-// open: [{ key, repo, id, title, branch, … }] → those of the same task, or on a branch with the same name
-// near: { prs: the pull requests linked to the task, tasks: the other tasks of the same story }
-export function sistersOf(open, key, pr, { prs = [], tasks = [] } = {}) {
-  const mine = new Set([...ticketsOf(pr), ...tasks]); return open.filter((p) => p.key !== key && (prs.includes(p.id) || (p.branch === pr.branch && !COMMON.test(p.branch)) || [...ticketsOf(p)].some((n) => mine.has(n)))).slice(0, 5);
+const numbers = (text, rx) => [...String(text ?? "").matchAll(rx)].map((m) => Number(m[1] ?? m[2])).filter(Boolean);
+// What a pull request says of itself, in the title and in the branch (a year is not a task) · all: also what it is linked to in Azure
+const named = (pr) => new Set(numbers(`${pr.title ?? ""}\n${pr.branch ?? ""}`, /(?:AB)?#(\d{2,7})\b|(?:^|[/_-])(?!(?:19|20)\d\d(?:[-_]|$))(\d{3,7})(?=[-_]|$)/gm));
+export const ticketsOf = (pr) => new Set([...(pr.workItems ?? []).map(Number), ...named(pr), ...numbers(pr.description, /AB#(\d{2,7})\b/g)]);
+// The tasks written in the messages of the commits: "task #363135", "AB#12", "298247: …"
+export const ticketsIn = (commits = []) => new Set(commits.flatMap((c) => numbers(`${c.subject ?? ""}\n${c.body ?? ""}`, /#(\d{2,7})\b|^\s*\[?(\d{5,7})\b/gm)));
+/**
+ * open: [{ key, repo, id, title, branch, … }] → [{ …, why, sure }], the ones that go with this pull request, and how we know it.
+ * near: { prs: linked to the task in Azure, tasks: the other tasks of the same story, commits: of this one, cited: keys of those whose commits speak of this task }
+ * Being under the same story, or linked to the same item while speaking of another task, is not enough: sure is false, and what they
+ * change has to say it (inCommon). A story can hold fifty jobs that have nothing to do with each other.
+ */
+export function sistersOf(open, key, pr, { prs = [], tasks = [], commits = [], cited = [] } = {}) {
+  const own = named(pr), all = ticketsOf(pr), said = ticketsIn(commits), family = new Set([...all, ...tasks]), out = [];
+  for (const p of open) {
+    if (p.key === key) continue; const A = named(p), B = ticketsOf(p), hit = (a, b) => [...a].find((n) => b.has(n)), clash = own.size && A.size && !hit(own, A), put = (sure, why) => out.push({ ...p, sure, why });
+    const same = hit(own, A) ?? (clash ? null : hit(all, B)), told = hit(said, A);
+    if (same) put(true, `stesso task ${same}`); else if (p.branch === pr.branch && !COMMON.test(p.branch)) put(true, "stesso nome del branch"); else if (cited.includes(p.key)) put(true, "i suoi commit parlano di questo task");
+    else if (told) put(true, `il task ${told} è scritto nei commit di questa PR`); else if (prs.includes(p.id) && !clash) put(true, "collegata allo stesso task su Azure"); else if (prs.includes(p.id) || hit(family, B)) put(false, "stessa storia");
+  }
+  return out.sort((a, b) => b.sure - a.sure).slice(0, 8);
+}
+// Names that are everywhere: two pull requests that both write "status" have nothing in common
+const PLAIN = /^(id|ids|name|type|types|status|state|code|value|values|label|description|title|date|data|key|note|notes|text|list|item|items|content|page|size|total|count|user|users|order|kind|active|enabled|message|error|errors|result|results|response|request|loading|start|end|from|to|created|updated|(created|updated|start|end)(At|By|Date)|version|url|path|filter|filters|sort|index|options|children)$/i;
+/** What one changes and the other one writes or takes away: the fields and the calls. Empty: they do not touch each other. */
+export function inCommon(a, b) {
+  const lines = (p) => (p.files ?? []).filter((f) => !["auto", "mech"].includes(f.group)).flatMap((f) => (f.lines ?? []).filter((l) => l[0] === "+" || l[0] === "-").map((l) => l[2])).join("\n"), out = [];
+  for (const [p, text] of [[a, lines(b)], [b, lines(a)]]) for (const c of p.scope?.blast ?? []) {
+    if (c.field && c.field.length > 3 && !PLAIN.test(c.field) && new RegExp(`(?<![\\w$])${c.field.replace(/[$]/g, "\\$&")}(?![\\w$])`).test(text)) out.push(c.field);
+    const url = c.endpoint?.split(" ").at(-1).split("{")[0].replace(/\/$/, ""); if (url && url.split("/").filter(Boolean).length > 1 && c.change !== undefined && new RegExp(`${url.replace(/[^\w/]/g, "\\$&")}(?![\\w-])`).test(text)) out.push(url);
+  }
+  return uniq(out);
 }
 
 // ---------- what each change is used by: → [{ file, line, name, field, change, points, total, out, tone }]
@@ -38,7 +64,7 @@ export function notesFromUse({ repo, files, scope, blast, sisters = [], asked = 
   for (const c of scope.blast ?? []) {
     const t = targetOf(blast, c); if (!t || c.change === "new") continue; const who = t.points.filter((p) => !p.service && (p.status === "out" || (p.status === "in" && p.repo !== c.repo))), what = c.field ?? c.endpoint, it = c.dto ? `Il campo «${c.field}»` : `La chiamata ${c.endpoint}`, lo = c.dto ? "lo" : "la"; if (!who.length) continue;
     if ((c.repo ?? repo) !== repo) { // the other pull request takes away something this one still uses
-      if (c.change === "new") continue; for (const p of who.filter((x) => x.repo === repo).slice(0, 4)) { const f = files.find((x) => x.path === p.file), s = by.get(c.repo); out.push(say(c.change === "gone" ? "fix" : "ask", c.change === "gone" ? `«${what}» non ci sarà più, ma ${p.name} ${lo} usa ancora` : c.change === "type" ? `«${what}» cambia tipo` : `«${what}» diventa obbligatorio`, `${c.change === "gone" ? `Lo toglie` : c.change === "type" ? `Da ${c.from} a ${c.to}, nella` : `Lo chiede`}${c.change === "type" ? "" : " la"} PR #${s?.id} (${nm(c.repo)}), dello stesso task.${f ? "" : ` Il punto è ${p.file}, che questa PR non tocca.`}`, f ? p.file : null, f ? p.line : null, f ? p.text ?? what : `${what} ${p.file}`, c.change === "gone" ? `La PR #${s?.id} di ${c.repo} toglie «${what}», ma ${p.name} (${p.file}) lo usa ancora.` : c.change === "type" ? `La PR #${s?.id} di ${c.repo} cambia «${what}» da ${c.from} a ${c.to}: ${p.name} lo gestisce già?` : `La PR #${s?.id} di ${c.repo} rende «${what}» obbligatorio: ${p.name} lo manda sempre?`)); }
+      if (c.change === "new") continue; for (const p of who.filter((x) => x.repo === repo).slice(0, 4)) { const f = files.find((x) => x.path === p.file), s = by.get(c.repo); out.push(say(c.change === "gone" ? "fix" : "ask", c.change === "gone" ? `«${what}» non ci sarà più, ma ${p.name} ${lo} usa ancora` : c.change === "type" ? `«${what}» cambia tipo` : `«${what}» diventa obbligatorio`, `${c.change === "gone" ? `Lo toglie` : c.change === "type" ? `Da ${c.from} a ${c.to}, nella` : `Lo chiede`}${c.change === "type" ? "" : " la"} PR #${s?.id} (${nm(c.repo)}), ${s?.sure === false ? "della stessa storia" : "dello stesso task"}.${f ? "" : ` Il punto è ${p.file}, che questa PR non tocca.`}`, f ? p.file : null, f ? p.line : null, f ? p.text ?? what : `${what} ${p.file}`, c.change === "gone" ? `La PR #${s?.id} di ${c.repo} toglie «${what}», ma ${p.name} (${p.file}) lo usa ancora.` : c.change === "type" ? `La PR #${s?.id} di ${c.repo} cambia «${what}» da ${c.from} a ${c.to}: ${p.name} lo gestisce già?` : `La PR #${s?.id} di ${c.repo} rende «${what}» obbligatorio: ${p.name} lo manda sempre?`)); }
       continue;
     }
     const names = list(uniq(who.map((p) => p.name))), where = uniq(who.map((p) => p.repo)), here = uniq(where.map(nm)), line = c.line ?? near(c.at), one = who.length === 1, others = where.filter((r) => r !== repo), withPr = others.filter((r) => by.has(r)), alone = others.filter((r) => !by.has(r));

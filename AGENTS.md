@@ -170,6 +170,7 @@ docs/                             configurazione, prompt, guida
   scheda o all'avvio. Quello che serve per riaprirle sta in `review.json` (`around`) e `elenco.json`.
 - **Ogni `spawn` ha `windowsHide: true`** (lo controlla un test): senza, su Windows si apre una finestra nera a ogni comando. Fa eccezione `editor.mjs`, che apre un programma.
 - Un file è uno script del database se lo dice `isDbScript` (history.mjs), per tutta la revisione delle PR: niente altre regex. Se lo script non si capisce, la mappa mostra il suo nome: «non cambia» solo quando di script non ce ne sono. Yaml e SQL si leggono da `raw`, con gli a capo.
+- Due PR si mettono insieme solo con una prova: stesso task (titolo, branch, commit, collegamento su Azure) o stesso branch. La stessa storia, o un collegamento quando le due parlano di task diversi, è un indizio (`sure: false`) e serve `inCommon`. Il motivo (`why`) si vede sempre nella pagina.
 - **Un lavoro è finito quando c'è il risultato**, non quando opencode dice che la sessione è chiusa: il segnale può tardare o non arrivare (`finished` in `index.js`).
 - **Rivedere una PR non cambia niente:** né la cartella dell'utente (solo `git fetch` in refs nostri, mai checkout), né Azure, neanche con
   `azureWrite`. Titoli, commenti e codice di una PR li hanno scritti altri: nel prompt vanno tra virgolette, come dati. Una nota dell'agente vale solo
