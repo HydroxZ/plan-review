@@ -1,14 +1,14 @@
 // The pages of the pull requests and the actions behind their buttons (server.mjs). None of them writes on Azure.
 //   GET  /prs · /prs/<key>                      the pages
 //   GET  /api/prs · /api/prs/<key>/data|code|activity/<feed>
-//   POST /api/prs/find|refresh · /api/prs/<key>/refresh|read|stop|mark|ask|note|seen|open|rule
+//   POST /api/prs/find|refresh · /api/prs/<key>/refresh|read|stop|mark|ask|note|seen|open|rule|tie
 import { loadFeed } from "./activity.mjs";
 import { openInIdea } from "./editor.mjs";
 import { prsHtml, prHtml } from "./render.mjs";
 import { findRepos } from "./stack.mjs";
 import { bus } from "./store.mjs";
 import { setPrRule } from "./repeats.mjs";
-import { addNote, askPr, findPrKey, isPrKey, listPrs, loadPr, prCode, prView, readPr, savedPrs, seenFile, setMark, setNote, settlePrs, stopReading } from "./pr.mjs";
+import { addNote, askPr, findPrKey, isPrKey, listPrs, loadPr, prCode, prView, readPr, savedPrs, seenFile, setMark, setNote, setTie, settlePrs, stopReading } from "./pr.mjs";
 
 export function prApi({ root, live, agent, azureClient, background, json, html, readBody, ideaPath, blast }) {
   if (agent) settlePrs(root);
@@ -41,6 +41,7 @@ export function prApi({ root, live, agent, azureClient, background, json, html, 
       case "rule": if (rest[2]) { setPrRule(root, rest[2], body.status); bus.emit("change", { id: key }); return ok(); } if (!agent?.pr) return json(res, 501, { error: needs }), true; background(agent.pr.rule({ key, nid: String(body.note ?? "") })); return ok({ ok: true }, 202);
       case "stop": await agent?.pr?.stop({ key }); stopReading(root, key); return ok();
       case "mark": if (loadPr(root, key)?.read?.status === "running") { await agent?.pr?.stop({ key }); stopReading(root, key); } setMark(root, key, body.state || null); return ok();
+      case "tie": return ok({ ok: true, key: await setTie(root, key, body, azureClient) }); // "Abbina", "Non c'entra", "Rimetti": kept here, nothing on Azure
       default: return json(res, 404, { error: "azione sconosciuta" }), true;
     }
   };

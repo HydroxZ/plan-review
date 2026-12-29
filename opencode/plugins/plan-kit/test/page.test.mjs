@@ -39,7 +39,7 @@ const as = (sessionID, agent) => ({
   call: async (name, input) => { const id = `c${++n}`; hooks["execute.before"]({ id, sessionID, agent, tool: name, input }); const r = await tools[name].execute(input, { sessionID, agent }); hooks["execute.after"]({ id, sessionID, agent, tool: name, input, status: "completed" }); return String(r.content?.[0]?.text ?? r.content ?? r); },
 });
 const cleanup = await plugin.setup({
-  location: { directory: root }, options: { port: 7950 + Math.floor(Math.random() * 40), sketches: false },
+  location: { directory: root }, options: { port: 8050 + Math.floor(Math.random() * 40), sketches: false },
   event: { subscribe: ({ types, signal }) => (async function* () { const q = []; let wake; const l = (e) => { if (types.includes(e.type)) { q.push(e); wake?.(); } }; listeners.add(l); signal.addEventListener("abort", () => wake?.()); try { while (!signal.aborted) { if (q.length) yield q.shift(); else await new Promise((r) => { wake = r; }); } } finally { listeners.delete(l); } })() },
   tool: { hook: async (name, cb) => { hooks[name] = cb; return { dispose: async () => {} }; }, transform: async (cb) => { cb({ add: (t) => { tools[t.name] = t; } }); return { dispose: async () => {} }; }, list: async () => [] },
   permission: { hook: async () => ({ dispose: async () => {} }) },

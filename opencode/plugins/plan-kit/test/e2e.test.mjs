@@ -1112,7 +1112,7 @@ export const clienteSchema = base.extend({
   const ctx = {
     event: { subscribe: ({ types, signal }) => (async function* () { const q = []; let wake; const l = (e) => { if (types.includes(e.type)) { q.push(e); wake?.(); } }; listeners.add(l); signal.addEventListener("abort", () => wake?.()); try { while (!signal.aborted) { if (q.length) yield q.shift(); else await new Promise((r) => { wake = r; }); } } finally { listeners.delete(l); } })() },
     location: { directory: root },
-    options: { port: 7600 + Math.floor(Math.random() * 300), parallel: 2 },
+    options: { port: 7600 + Math.floor(Math.random() * 200), parallel: 2 },
     tool: {
       hook: async (name, cb) => { hooks[name] = cb; return { dispose: async () => {} }; },
       transform: async (cb) => { cb({ add: (t) => { tools[t.name] = t; } }); return { dispose: async () => {} }; },

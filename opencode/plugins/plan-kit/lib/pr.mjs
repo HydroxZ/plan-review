@@ -69,6 +69,22 @@ async function openOf(root, client, on, { again = false } = {}) {
   const lists = Promise.all(on.map(async (r) => ({ r, a: await client.openPrs(r.cfg) }))); OPEN.set(k, { at: Date.now(), lists }); lists.then((l) => { if (l.some((x) => !x.a.ok)) OPEN.delete(k); }, () => OPEN.delete(k)); return lists;
 }
 const listFile = (root) => path.join(plansDir(root), "prs", "elenco.json");
+// The pairs the user made or took apart: { on: { "a|b": { key: what it is } }, off: { "a|b": … } }. They hold from both sides, and after a restart.
+const tieFile = (root) => path.join(plansDir(root), "prs", "legami.json"), pairOf = (a, b) => [a, b].sort().join("|");
+function tiesOf(root, key) { const t = readJson(tieFile(root), {}), of = (side) => new Map(Object.entries(t[side] ?? {}).filter(([k]) => k.split("|").includes(key)).map(([k, who]) => { const other = k.split("|").find((x) => x !== key); return [other, who[other] ?? {}]; })); return { on: of("on"), off: of("off") }; }
+/** state: "on" they go together, "off" they do not · other: the key, or what the user typed (a number, a link) */
+export async function setTie(root, key, { other, text, state }, client) {
+  if (!["on", "off"].includes(state)) throw new Error("Stato sconosciuto"); const said = String(text ?? "").trim(), id = Number(said.match(/pullrequest\/(\d+)/i)?.[1] ?? said.match(/^[#!]?(\d+)$/)?.[1]);
+  if (!isPrKey(other)) { if (!id) throw new Error("Scrivi il numero della PR o incolla il suo link"); other = await findPrKey(root, { id, url: /^https?:/i.test(said) ? said : undefined }, await client?.()); }
+  if (other === key) throw new Error("È la PR che stai guardando"); if (!loadPr(root, key)?.pr) throw new Error("Questa PR non è ancora aperta");
+  const m = mem(root, key), x = repoOf(await prRepos(root), other); if (!x) throw new Error("Il repo di quella PR non è in questa cartella");
+  const about = async (k, r) => { const had = loadPr(root, k)?.pr ?? readJson(listFile(root), null)?.open?.[r.name]?.find((p) => p.id === r.id); if (had) return had; const c = await client?.(), a = r.cfg && (await c?.prInfo?.(r.cfg, r.id)); if (!a?.ok) throw new Error(a ? whyAzure(a.error, c.kind === "mcp") : NO_AZURE); return a.data; };
+  const thin = ({ id: n, title, by, branch, target, draft, url }) => ({ id: n, title, by, branch, target, draft, url }), info = state === "on" ? { [other]: thin(await about(other, x)), [key]: thin(loadPr(root, key).pr) } : { [other]: thin(m.sisters?.list.find((s) => s.key === other) ?? loadPr(root, other)?.pr ?? { id: x.id }), [key]: thin(loadPr(root, key).pr) };
+  keepDir(root); const t = readJson(tieFile(root), {}), k = pairOf(key, other); t.on ??= {}; t.off ??= {}; delete t.on[k]; delete t.off[k]; t[state][k] = info; writeJson(tieFile(root), t);
+  // what is on the screen follows at once, then everything is worked out again from what is on this PC: Azure is not asked
+  if (state === "off" && m.sisters) m.sisters = { ...m.sisters, list: m.sisters.list.filter((s) => s.key !== other) }; const twin = mem(root, other); if (twin.files) again(root, other); again(root, key); return other;
+}
+async function again(root, key) { const m = mem(root, key); await m.job?.catch(() => {}); return readPr(root, key, { again: true, blast: m.blastOn !== false }).catch(() => {}); }
 // What is yours in the row of the list: files seen, notes open, the state you gave. Read every time, the rest is what Azure said the last time.
 const markOf = (r, head) => (!r?.mark || (r.mark.state === "done" && head && r.mark.head && r.mark.head !== head) ? null : r.mark.state);
 const mineOf = (root, x) => { const was = loadPr(root, x.key); return { seen: Object.keys(was?.seen ?? {}).length, open: (was?.notes ?? []).filter((n) => n.status === "open" && !n.gone).length, read: was?.read?.status === "done", reading: was?.read?.status === "running", changed: !!(was?.head && x.sha && was.head !== x.sha), mark: markOf(was, x.sha ?? was?.head) }; };
@@ -110,7 +126,7 @@ async function tidy(root, repos, open) {
 export async function findPrKey(root, { id, url }, client) {
   const repos = Object.values(await prRepos(root)), name = url?.match(/\/_git\/([^/?#]+)\/pullrequest\//i)?.[1], want = name && decodeURIComponent(name).toLowerCase();
   if (want) { const r = repos.find((x) => x.cfg?.repo.toLowerCase() === want || x.name.toLowerCase() === want); if (!r) throw new Error(`Il repo «${decodeURIComponent(name)}» non è tra quelli in questa cartella`); return prKey(r.name, id); }
-  const seen = repos.find((r) => loadPr(root, prKey(r.name, id))); if (seen) return prKey(seen.name, id);
+  const open = readJson(listFile(root), null)?.open ?? {}, seen = repos.find((r) => loadPr(root, prKey(r.name, id)) || open[r.name]?.some((p) => p.id === id)); if (seen) return prKey(seen.name, id);
   if (repos.filter((r) => r.cfg).length === 1) return prKey(repos.find((r) => r.cfg).name, id);
   if (!client) throw new Error(NO_AZURE);
   for (const r of repos.filter((x) => x.cfg)) { const a = client.prInfo && await client.prInfo(r.cfg, id); if (a?.ok && (!a.data.repository || a.data.repository.toLowerCase() === r.cfg.repo.toLowerCase())) return prKey(r.name, id); }
@@ -155,9 +171,9 @@ export async function prCode(root, key, name, { full = false } = {}) {
 
 // ---------- everything about one PR. One reading at a time; the page follows it.
 // Azure and the network are asked the first time and when the user presses «Aggiorna» (force), never because time passed or the page came back.
-export function readPr(root, key, { client, force = false, blast = true } = {}) {
-  const m = mem(root, key); if (m.job) return m.job; if (!force && (m.files || m.error)) return Promise.resolve();
-  m.error = null; m.phase = "look";
+export function readPr(root, key, { client, force = false, blast = true, again: redo = false } = {}) {
+  const m = mem(root, key); if (m.job) return m.job; if (!force && !redo && (m.files || m.error)) return Promise.resolve();
+  m.error = null; m.blastOn = blast; m.phase = "look";
   return m.job = load(root, key, m, client, blast, force).catch((e) => { if (m.files) m.warn = `${e.message}. Ti mostro quello che avevo.`; else m.error = e.message; m.at = Date.now(); }).finally(() => { m.job = null; m.phase = null; told(key); });
 }
 // The task it names, if it is linked to more than one
@@ -168,13 +184,16 @@ async function load(root, key, m, getClient, blast, force) {
   const client = local ? null : await getClient?.(); let pr = had?.pr; m.dir = x.dir; m.warn = null; if (local) Object.assign(m, { talk: had.around.talk ?? [], task: had.around.task ?? null, links: had.around.links ?? null }); else go(client?.kind === "mcp" ? "mcp" : "azure");
   if (client?.prInfo && x.cfg) { const r = await client.prInfo(x.cfg, x.id); if (r.ok) pr = r.data; else if (!pr) throw new Error(whyAzure(r.error, client.kind === "mcp")); else m.warn = `${whyAzure(r.error, client.kind === "mcp")}. Ti mostro quello che avevo.`; }
   if (!pr) throw new Error(x.cfg ? NO_AZURE : `Il repo «${x.name}» non è su Azure DevOps`);
-  const n = TICKET(pr), quiet = (p) => Promise.resolve(p).catch(() => null);
-  const more = client && x.cfg ? Promise.all([quiet(client.prTalk?.(x.cfg, x.id)).then((r) => { if (r?.ok) m.talk = r.data; }), n ? quiet(client.workItem(x.cfg, n)).then((r) => { m.links = r?.ok ? { prs: r.data.prs ?? [], parent: r.data.parent } : null; m.task = r?.ok && r.data.title ? { id: r.data.id, title: r.data.title, type: r.data.type, state: r.data.state, url: r.data.url, acceptance: clip(r.data.acceptance, 4000), description: clip(r.data.descriptionFull, 2000) } : null; }) : null]) : null;
+  let n = TICKET(pr); const quiet = (p) => Promise.resolve(p).catch(() => null);
+  const askTask = (id) => quiet(client.workItem(x.cfg, id)).then((r) => { m.links = r?.ok ? { prs: r.data.prs ?? [], parent: r.data.parent } : null; m.task = r?.ok && r.data.title ? { id: r.data.id, title: r.data.title, type: r.data.type, state: r.data.state, url: r.data.url, acceptance: clip(r.data.acceptance, 4000), description: clip(r.data.descriptionFull, 2000) } : null; });
+  const more = client && x.cfg ? Promise.all([quiet(client.prTalk?.(x.cfg, x.id)).then((r) => { if (r?.ok) m.talk = r.data; }), n ? askTask(n) : null]) : null;
   if (!local) go("git"); const f = local ? { head: had.head, base: had.base, to: (await sha(x.dir, REF(x.id, "base"))) ?? had.base } : await fetchPr(x, pr); await more;
   if (f.old && !m.warn) m.warn = "Non sono riuscito a scaricare le ultime modifiche: questa è la versione che era già sul tuo PC.";
   m.here = (await currentBranch(x.dir)) === pr.branch && (await git(x.dir, ["rev-parse", "HEAD"])).out === f.head; m.at = Date.now();
   go("look"); if (had?.head !== f.head || had?.base !== f.base) m.code.clear();
   const part = await partOf(x, f, { rules: loadBusinessRules(root).filter((r) => r.status === "confirmed") }), { files, scope } = part, commits = await commitsOf(x.dir, f.base, f.head);
+  if (!n) { n = [...ticketsIn(commits)][0] ?? null; if (n && client && x.cfg) await askTask(n); } // nobody wrote it in the title: the commits may say it
+  if (!n && !m.task) part.notes.push(say("ask", "Non trovo il task di questa PR", "Il numero non è nel titolo, nel branch, nei commit o nei collegamenti. Tra qualche mese sarà difficile capire perché è stata fatta.", null, null, "senza task", "A quale task si riferisce questa PR? Se la colleghi su Azure, o metti il numero nel titolo, poi la ritroviamo."));
   const { facts, more: others } = await factsOf({ files, before: part.before, after: part.after, delta: part.delta });
   m.files = files; m.cut = part.cut; m.blast = null; m.uses = []; m.sisters = null; m.bugs ??= bugsIn(loadHistory(root), x.name); m.commits = commits;
   m.brief = { why: whyOf({ pr, task: m.task, commits }), facts, more: others, commits: commits.length, lessons: quietly(() => lessonsOf(root, { repo: x.name, pr, task: m.task, files })) ?? [], origin: m.brief?.head === f.head ? m.brief.origin : null, head: f.head };
@@ -182,10 +201,10 @@ async function load(root, key, m, getClient, blast, force) {
   if (!local) inList(root, key, { title: pr.title, sha: f.head, draft: pr.draft });
   keep(root, key, { ...mine, pr: slim(pr), base: f.base, head: f.head, at: now(), asked: local ? had.asked : now(), around: local ? had.around : { talk: m.talk, task: m.task, links: m.links ?? null }, notes: merge(mine.notes, part.notes, files, "diff") });
   // The rest comes while the user already reads: where the branch starts, the pull requests of the same task, who uses what changes
-  const still = () => loadPr(root, key)?.head === f.head;
+  const run = m.run = (m.run ?? 0) + 1, still = () => m.run === run && loadPr(root, key)?.head === f.head;
   originOf(x, { head: f.head, to: f.to, branch: pr.branch, target: pr.target }).then((o) => { if (!still()) return; const n = originNote(o, pr.target); m.brief.origin = originWords(o, pr.target); updatePr(root, key, (r) => { r.notes = merge(r.notes, n ? [say(n.kind, n.title, n.text, null, null, "origine", n.comment)] : [], files, "origin"); }); }).catch(() => {});
   rulesOnPr(root, x.name, files, part.after).then((hits) => { if (still()) updatePr(root, key, (r) => { r.notes = merge(r.notes, hits.slice(0, 20).map((h) => say("ask", h.rule.title, "La vostra regola lo segnala: l'avevate già scritto in altre PR.", h.file, h.line, h.code, `${h.rule.title}: lo segnala la nostra regola «${h.rule.name}».`)), files, "rules"); }); }).catch(() => {});
-  m.searching = true; around(root, key, m, { x, pr, part: { ...part, repo: x.name, id: x.id }, client, blast, still, local }).catch(() => {}).finally(() => { m.searching = false; told(key); });
+  m.searching = true; around(root, key, m, { x, pr, part: { ...part, repo: x.name, id: x.id }, client, blast, still, local }).catch(() => {}).finally(() => { if (m.run !== run) return; m.searching = false; told(key); });
 }
 // The row of the list follows what was just read, without asking for all of it
 function inList(root, key, more) { const s = readJson(listFile(root), null), i = s?.list?.findIndex((x) => x.key === key) ?? -1; if (i >= 0) { s.list[i] = { ...s.list[i], ...more }; writeJson(listFile(root), s); } }
@@ -226,11 +245,12 @@ async function citedIn(repos, open, task) {
 }
 // Who uses what this pull request changes, and the ones of the same task in the other repos, read as if all of them were already merged
 async function around(root, key, m, { x, pr, part, client, blast, still, local }) {
-  const repos = await prRepos(root), on = Object.values(repos).filter((r) => r.cfg), lists = local || client?.openPrs ? await openOf(root, client, on).catch(() => null) : null, asked = !!lists?.every((l) => l.a.ok), open = (lists ?? []).flatMap(({ r, a }) => (a.ok ? a.data.filter(Boolean).map((p) => ({ ...p, repo: r.name, key: prKey(r.name, p.id) })) : []));
+  const repos = await prRepos(root), on = Object.values(repos).filter((r) => r.cfg), lists = local || client?.openPrs ? await openOf(root, client, on).catch(() => null) : null, asked = !!lists?.every((l) => l.a.ok), ties = tiesOf(root, key), listed = (lists ?? []).flatMap(({ r, a }) => (a.ok ? a.data.filter(Boolean).map((p) => ({ ...p, repo: r.name, key: prKey(r.name, p.id) })) : []));
   const family = m.links?.parent && client?.workItem ? await client.workItem(x.cfg, m.links.parent).catch(() => null) : null, tasks = family?.ok ? [family.data.id, ...family.data.children] : m.links?.tasks ?? [], near = { prs: m.links?.prs ?? [], tasks }; if (family?.ok && still()) { m.links.tasks = tasks; const r = loadPr(root, key); if (r?.around) keep(root, key, { ...r, around: { ...r.around, links: m.links } }); } // the task of the frontend is often another child of the same story
-  const task = Number(m.task?.id ?? TICKET(pr)) || null, cited = await citedIn(repos, open, task), found = sistersOf(open, key, pr, { ...near, commits: m.commits, cited }).map((s) => ({ ...slim(s), repo: s.repo, key: s.key })), sisters = found.filter((s) => s.sure).slice(0, 5); if (!still()) return; m.sisters = { asked, list: sisters }; told(key);
+  const open = [...listed, ...[...ties.on].filter(([k]) => !listed.some((p) => p.key === k)).map(([k, p]) => ({ ...p, key: k, repo: repoOf(repos, k)?.name })).filter((p) => p.repo)].filter((p) => !ties.off.has(p.key)); // a pair made by hand may already be closed
+  const task = Number(m.task?.id ?? TICKET(pr)) || null, cited = await citedIn(repos, open, task), found = sistersOf(open, key, pr, { ...near, commits: m.commits, cited, on: ties.on }).map((s) => ({ ...slim(s), repo: s.repo, key: s.key })), sisters = found.filter((s) => s.sure).slice(0, 5); if (!still()) return; m.sisters = { asked, list: sisters, off: [...ties.off].map(([k, p]) => ({ key: k, repo: repoOf(repos, k)?.name, id: p.id, title: p.title })).filter((p) => p.repo) }; told(key);
   for (const s of found.filter((y) => y.repo !== x.name && (y.sure ? sisters.includes(y) : true)).slice(0, 5)) try {
-    if (!s.sure && sisters.length >= 3) break; const r = repos[s.repo]; const p = await partOf(r, local ? await hadPr(r, s.id) : await fetchPr({ ...r, id: s.id }, s, { timeoutMs: 60_000 })), { facts } = await factsOf({ files: p.files, before: p.before, after: p.after, delta: p.delta }), real = p.files.filter(worth);
+    if (!s.sure && sisters.length >= 3) break; const r = repos[s.repo]; const p = await partOf(r, local ? await hadPr(r, s.id).catch((e) => { if (!ties.on.has(s.key)) throw e; return fetchPr({ ...r, id: s.id }, s, { timeoutMs: 60_000 }); }) : await fetchPr({ ...r, id: s.id }, s, { timeoutMs: 60_000 })), { facts } = await factsOf({ files: p.files, before: p.before, after: p.after, delta: p.delta }), real = p.files.filter(worth);
     if (!s.sure) { // only of the same story: it stays if what the two change says so
       const says = task && ticketsIn(await commitsOf(r.dir, p.base, p.head)).has(task), both = inCommon(part, p); if (!says && !both.length) continue;
       if (!still()) return; s.why = says ? "i suoi commit parlano di questo task" : `stessa storia, e toccano entrambe «${both.slice(0, 2).join("» e «")}»`; sisters.push(s);

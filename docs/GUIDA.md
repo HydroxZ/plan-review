@@ -175,7 +175,7 @@ una chiamata che spariscono, cambiano tipo o diventano obbligatori mentre qualcu
 tacere (`eslint-disable`, `@ts-ignore`, `NOSONAR`), stampe, password scritte nel codice; molta logica nuova senza test; una regola di business confermata che cambia; un campo che non combacia tra il DTO
 Java e lo schema zod; un branch che porta con sé i commit di un altro.
 
-**Due PR insieme.** Le PR che vanno insieme si riconoscono dal numero del task (nel titolo, nel branch, nei messaggi dei commit), dai collegamenti su Azure o dal nome uguale del branch, e accanto c'è scritto perché. Stare sotto la stessa user story non basta: la PR compare solo se il codice tocca gli stessi campi o le stesse chiamate. Il
+**Due PR insieme.** Le PR che vanno insieme si riconoscono dal numero del task (nel titolo, nel branch, nei messaggi dei commit), dai collegamenti su Azure o dal nome uguale del branch, e accanto c'è scritto perché. Stare sotto la stessa user story non basta: la PR compare solo se il codice tocca gli stessi campi o le stesse chiamate. L'ultima parola è tua: «Non c'entra» toglie una PR (si rimette da «Le altre PR»), «Abbina» ne aggiunge una dal numero o dal link. Vale da tutte e due le PR, resta sul tuo PC e su Azure non cambia niente. Se il numero del task non c'è da nessuna parte, una nota te lo dice con la domanda già pronta. Il
 confronto legge i file **come sono nelle due PR**, non quelli sul tuo PC.
 
 **Cosa non può sapere.** Git non scrive da dove nasce un branch: si ricava dai commit. Se un tag e main erano sullo stesso commit li dice tutti e due. Una

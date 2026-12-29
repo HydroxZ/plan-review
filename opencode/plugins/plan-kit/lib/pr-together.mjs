@@ -14,18 +14,19 @@ export const ticketsIn = (commits = []) => new Set(commits.flatMap((c) => number
 /**
  * open: [{ key, repo, id, title, branch, … }] → [{ …, why, sure }], the ones that go with this pull request, and how we know it.
  * near: { prs: linked to the task in Azure, tasks: the other tasks of the same story, commits: of this one, cited: keys of those whose commits speak of this task }
+ * on: the keys the user paired by hand, first of all.
  * Being under the same story, or linked to the same item while speaking of another task, is not enough: sure is false, and what they
  * change has to say it (inCommon). A story can hold fifty jobs that have nothing to do with each other.
  */
-export function sistersOf(open, key, pr, { prs = [], tasks = [], commits = [], cited = [] } = {}) {
+export function sistersOf(open, key, pr, { prs = [], tasks = [], commits = [], cited = [], on = new Set() } = {}) {
   const own = named(pr), all = ticketsOf(pr), said = ticketsIn(commits), family = new Set([...all, ...tasks]), out = [];
   for (const p of open) {
     if (p.key === key) continue; const A = named(p), B = ticketsOf(p), hit = (a, b) => [...a].find((n) => b.has(n)), clash = own.size && A.size && !hit(own, A), put = (sure, why) => out.push({ ...p, sure, why });
     const same = hit(own, A) ?? (clash ? null : hit(all, B)), told = hit(said, A);
     if (same) put(true, `stesso task ${same}`); else if (p.branch === pr.branch && !COMMON.test(p.branch)) put(true, "stesso nome del branch"); else if (cited.includes(p.key)) put(true, "i suoi commit parlano di questo task");
-    else if (told) put(true, `il task ${told} è scritto nei commit di questa PR`); else if (prs.includes(p.id) && !clash) put(true, "collegata allo stesso task su Azure"); else if (prs.includes(p.id) || hit(family, B)) put(false, "stessa storia");
+    else if (told) put(true, `il task ${told} è scritto nei commit di questa PR`); else if (prs.includes(p.id) && !clash) put(true, "collegata allo stesso task su Azure"); else if (on.has(p.key)) put(true, "l'hai abbinata tu"); else if (prs.includes(p.id) || hit(family, B)) put(false, "stessa storia");
   }
-  return out.sort((a, b) => b.sure - a.sure).slice(0, 8);
+  return out.sort((a, b) => on.has(b.key) - on.has(a.key) || b.sure - a.sure).slice(0, 8);
 }
 // Names that are everywhere: two pull requests that both write "status" have nothing in common
 const PLAIN = /^(id|ids|name|type|types|status|state|code|value|values|label|description|title|date|data|key|note|notes|text|list|item|items|content|page|size|total|count|user|users|order|kind|active|enabled|message|error|errors|result|results|response|request|loading|start|end|from|to|created|updated|(created|updated|start|end)(At|By|Date)|version|url|path|filter|filters|sort|index|options|children)$/i;
